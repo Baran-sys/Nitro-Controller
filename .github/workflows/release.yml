@@ -58,5 +58,8 @@ jobs:
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/PreySense.exe
+          files: |
+            dist/PreySense.exe
+            dist/SHA256SUMS
+            dist/PreySense.exe.sha256
           body_path: release_notes.txt
