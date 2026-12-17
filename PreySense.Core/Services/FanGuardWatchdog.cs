@@ -196,6 +196,43 @@ public static class FanGuardClient
 
     public static void RestoreSystemFansToAuto()
     {
+        // 1. Release any latched Compal Direct-EC override (INIT=0 / DirectOverrideBit=1) first,
+        // because Compal ENE 8051 EC firmware ignores WMI SetFanBehavior(0) while INIT=0 is latched.
+        try
+        {
+            var candidate = PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile(
+                PreySense.Core.Hardware.AcerModel.ProductName,
+                PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
+                PreySense.Core.Hardware.AcerModel.EcVersion);
+            if (candidate is not null)
+            {
+                var mmio = PreySense.Core.Hardware.CpuDriverRuntime.DirectEcMmioBackend;
+                if (mmio is not null)
+                {
+                    var qual = PreySense.Core.Hardware.CompalDirectEcFanController.TryCreate(
+                        mmio,
+                        PreySense.Core.Hardware.AcerModel.ProductName,
+                        PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
+                        PreySense.Core.Hardware.AcerModel.EcVersion,
+                        out var ecCtrl,
+                        allowUnverifiedCandidateForQualification: true);
+                    using (ecCtrl)
+                    {
+                        if (qual.Qualified && ecCtrl is not null && ecCtrl.IsHardwareOverrideEngaged())
+                        {
+                            bool ok = ecCtrl.RestoreAuto();
+                            AppLogger.Log($"[FanGuard] Parent lost; Compal Direct-EC override detected and {(ok ? "released to EC Auto" : "release attempted")}.");
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Log($"[FanGuard] Direct-EC fan restore attempt failed: {ex.Message}");
+        }
+
+        // 2. Always restore Acer WMI fan behavior to Auto as well.
         try
         {
             using var wmi = new WmiController();

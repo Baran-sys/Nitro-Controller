@@ -328,6 +328,11 @@ namespace PreySense.Frontend.Services
                 if (ctrl is not null)
                 {
                     AppLogger.Log($"[DirectEC] {qual.Reason}");
+                    if (ctrl.IsHardwareOverrideEngaged())
+                    {
+                        bool released = ctrl.RestoreAuto();
+                        AppLogger.Log($"[DirectEC] Orphaned EC Direct-EC override (INIT=0 / DirectOverrideBit=1) detected at startup; {(released ? "released to EC Auto" : "release failed — will retry")}.");
+                    }
                     AppDomain.CurrentDomain.ProcessExit -= OnProcessExitRestoreDirectEc;
                     AppDomain.CurrentDomain.ProcessExit += OnProcessExitRestoreDirectEc;
                 }
@@ -407,13 +412,16 @@ namespace PreySense.Frontend.Services
 
         public bool RestoreDirectEcFansToAuto()
         {
-            PreySense.Core.Hardware.CompalDirectEcFanController? ctrl;
-            lock (_directEcGate) { ctrl = _directEcFans; }
-            if (ctrl is null || !ctrl.IsOverrideActive)
+            var ctrl = EnsureDirectEcController();
+            if (ctrl is null)
+                return true;
+            // Check BOTH in-process state and live EC hardware registers (INIT=0 / DirectOverrideBit=1)
+            // so orphaned 0-RPM locks left by a prior crash or restart are always released.
+            if (!ctrl.IsOverrideActive && !ctrl.IsHardwareOverrideEngaged())
                 return true;
             bool ok = ctrl.RestoreAuto();
             if (!ok)
-                AppLogger.Log("[DirectEC] Warning: RestoreAuto reported an MMIO error.");
+                AppLogger.Log("[DirectEC] Warning: RestoreAuto could not verify INIT=1 / override clear.");
             return ok;
         }
 

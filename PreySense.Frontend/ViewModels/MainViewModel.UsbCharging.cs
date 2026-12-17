@@ -9,9 +9,11 @@ public partial class MainViewModel
 {
     private int _usbChargingCutoffPercent;
     private bool _usbChargingBusy;
+    private bool _isUsbChargingSupported = true;
     private string _usbChargingStatus = string.Empty;
     public string UsbChargingStatus => LocalizationService.Translate(_usbChargingStatus);
-    public bool CanChangeUsbCharging => !_usbChargingBusy;
+    public bool IsUsbChargingSupported => _isUsbChargingSupported;
+    public bool CanChangeUsbCharging => !_usbChargingBusy && _isUsbChargingSupported;
     public int UsbChargingCutoffPercent => _usbChargingCutoffPercent;
 
     public async Task SetUsbChargingAsync(int percent)
@@ -46,13 +48,28 @@ public partial class MainViewModel
             _hw.SetUsbChargingLevel(percent);
             if (_hw.GetUsbChargingLevel() != percent)
                 throw new InvalidOperationException("USB power-off charging readback failed.");
+            SetUsbChargingSupported(true);
             SetUsbChargingStatus(string.Empty);
         }
         catch
         {
+            SetUsbChargingSupported(false);
             SetUsbChargingStatus("USB charging: N/A.");
             throw;
         }
+    }
+
+    private void SetUsbChargingSupported(bool supported)
+    {
+        if (!_dispatcher.CheckAccess())
+        {
+            _dispatcher.BeginInvoke(() => SetUsbChargingSupported(supported));
+            return;
+        }
+        if (_isUsbChargingSupported == supported) return;
+        _isUsbChargingSupported = supported;
+        OnPropertyChanged(nameof(IsUsbChargingSupported));
+        OnPropertyChanged(nameof(CanChangeUsbCharging));
     }
 
     private void SetUsbChargingStatus(string status)

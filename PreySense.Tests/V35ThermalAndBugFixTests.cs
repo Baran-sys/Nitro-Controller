@@ -65,6 +65,15 @@ public class V35ThermalAndBugFixTests
         Assert.AreEqual(83, evalTick2);
         Assert.AreEqual(83.0, loadFilter.FilteredTemp, 0.01);
 
+        // Sudden +29°C surge from cool 0-RPM idle (56 -> 85°C): must bypass immediately so fans never stay at 0 RPM at 85°C.
+        var coldSurgeFilter = new TempSpikeFilter();
+        coldSurgeFilter.Step(56, 1.0, useSpikeFilter: true, hardOverrideTempC: 93, criticalTempC: 100);
+        coldSurgeFilter.Step(56, 1.0, useSpikeFilter: true, hardOverrideTempC: 93, criticalTempC: 100);
+        int evalColdSurge = coldSurgeFilter.Step(85, 3.0, useSpikeFilter: true, hardOverrideTempC: 93, criticalTempC: 100, allowInstantJumpBypass: true, fanIsStopped: true);
+        Assert.IsTrue(coldSurgeFilter.LastBypassed, "56 -> 85°C surge from 0-RPM idle must bypass median lag immediately.");
+        Assert.AreEqual(85, evalColdSurge);
+        Assert.AreEqual(85.0, coldSurgeFilter.FilteredTemp, 0.01);
+
         // Small ±3°C oscillation at moderate temps must stay smoothed (not bypassed).
         var idleFilter = new TempSpikeFilter();
         idleFilter.Step(58, 1.0, useSpikeFilter: true, hardOverrideTempC: 93, criticalTempC: 100);

@@ -863,4 +863,36 @@ public class NitroEcAndSilentIdleTests
             StringAssert.Contains(err ?? string.Empty, "ctrl=0x03");
         }
     }
+
+    [TestMethod]
+    public void CompalDirectEcFanController_DetectsAndReleasesOrphanedZeroRpmLockAcrossRestarts()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio(cpuTempC: 88);
+        // Simulate a prior killed process leaving INIT=0 and both DirectOverrideBit=1 with 0-RPM levels latched.
+        mem[CompalEcMmioReader.OffsetControlFlags] = 0x00;
+        mem[0x106] = 0x15; // CPU flags: boot low nibble 0x05 + DirectOverrideBit 0x10
+        mem[0x125] = 0;    // CPU 0 RPM
+        mem[0x12D] = 0x10; // GPU flags: DirectOverrideBit 0x10
+        mem[0x14C] = 0;    // GPU 0 RPM
+
+        using var fake = new ReadWriteFakeMemory(CompalEcMmioReader.ExpectedAn51558Base, mem);
+        var qual = CompalDirectEcFanController.TryCreate(fake, "Nitro AN515-58", "Jimny_ADH", "2.12", out var ctrl, 0xFE0B0800UL, 0x1000UL);
+        Assert.IsTrue(qual.Qualified, qual.Reason);
+        Assert.IsNotNull(ctrl);
+
+        using (ctrl)
+        {
+            Assert.IsTrue(ctrl.IsHardwareOverrideEngaged(), "Orphaned INIT=0 / DirectOverrideBit=1 must be detected live.");
+            Assert.IsTrue(ctrl.IsOverrideActive, "TryCreate must sync _overrideActive=true when hardware override is latched.");
+
+            // Even with a transient mailbox busy delay on attempt 1, RestoreAuto must retry and verify clean readback.
+            fake.BusyDurationMs = 115;
+            Assert.IsTrue(ctrl.RestoreAuto(), "RestoreAuto must recover and verify INIT=1 + cleared override bits.");
+            Assert.IsFalse(ctrl.IsOverrideActive);
+            Assert.IsFalse(ctrl.IsHardwareOverrideEngaged());
+            Assert.AreEqual((byte)0x08, (byte)(mem[CompalEcMmioReader.OffsetControlFlags] & 0x08), "INIT bit 3 must be restored to 1.");
+            Assert.AreEqual((byte)0x05, mem[0x106], "CPU override bit cleared while preserving low boot bits.");
+            Assert.AreEqual((byte)0x00, mem[0x12D], "GPU override bit cleared.");
+        }
+    }
 }

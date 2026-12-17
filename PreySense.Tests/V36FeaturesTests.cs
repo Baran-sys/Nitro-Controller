@@ -348,4 +348,60 @@ public class V36FeaturesTests
             TelemetryCoordinator.Reset();
         }
     }
+
+    private class SupportedModesHwProxy : System.Reflection.DispatchProxy
+    {
+        public System.Collections.Generic.IReadOnlyList<byte> Modes { get; set; } = new byte[] { 0x00, 0x01, 0x04, 0x05 };
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod?.Name == nameof(IHardwareService.GetSupportedPowerModes))
+                return Modes;
+            if (targetMethod is null || targetMethod.ReturnType == typeof(void))
+                return null;
+            return targetMethod.ReturnType.IsValueType ? Activator.CreateInstance(targetMethod.ReturnType) : null;
+        }
+    }
+
+    [TestMethod]
+    public void MainViewModel_HidesUnsupportedPowerModesEverywhere_WhenEcoNotSupported()
+    {
+        var proxy = System.Reflection.DispatchProxy.Create<IHardwareService, SupportedModesHwProxy>();
+        ((SupportedModesHwProxy)(object)proxy).Modes = new byte[] { 0x00, 0x01, 0x04, 0x05 }; // AN515-58 mask 0x33 (no Eco 0x06)
+
+        var vm = (PreySense.Frontend.ViewModels.MainViewModel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+            typeof(PreySense.Frontend.ViewModels.MainViewModel));
+        typeof(PreySense.Frontend.ViewModels.MainViewModel)
+            .GetField("_hw", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(vm, proxy);
+        typeof(PreySense.Frontend.ViewModels.MainViewModel)
+            .GetField("<KeyboardModeColorEditors>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(vm, new System.Collections.ObjectModel.ObservableCollection<PreySense.Frontend.ViewModels.ModePowerModeColorEditor>());
+
+        Assert.IsFalse(vm.IsEcoModeSupported);
+        Assert.IsTrue(vm.IsQuietModeSupported);
+        Assert.IsTrue(vm.IsBalancedModeSupported);
+        Assert.IsTrue(vm.IsPerformanceModeSupported);
+        Assert.IsTrue(vm.IsTurboModeSupported);
+        Assert.AreEqual(4, vm.SupportedModeTileColumns);
+
+        string[] expected = ["Quiet", "Balanced", "Performance", "Turbo"];
+        CollectionAssert.AreEqual(expected, new System.Collections.Generic.List<string>(vm.AvailableSourceProfileNames));
+        CollectionAssert.AreEqual(expected, vm.FanCurveModeNames);
+        CollectionAssert.AreEqual(expected, new System.Collections.Generic.List<string>(vm.GameModeNames));
+
+        // Cycling from Turbo (0x05) must wrap directly to Quiet (0x00), skipping unsupported Eco (0x06).
+        Assert.AreEqual((byte)0x00, vm.CyclePerformanceMode(0x05));
+        Assert.AreEqual((byte)0x01, vm.CyclePerformanceMode(0x00));
+        // Battery fallback from unsupported Eco (0x06) resolves to Quiet (0x00).
+        Assert.AreEqual((byte)0x00, vm.ResolveSupportedPowerMode(0x06, preferLowest: true));
+        Assert.AreEqual((byte)0x01, vm.ResolveSupportedPowerMode(0x06, preferLowest: false));
+
+        // Lighting mode color editors must also exclude unsupported Eco.
+        typeof(PreySense.Frontend.ViewModels.MainViewModel)
+            .GetMethod("LoadKeyboardModeColors", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(vm, [new System.Collections.Generic.Dictionary<string, string>()]);
+        Assert.HasCount(4, vm.KeyboardModeColorEditors);
+        Assert.IsFalse(System.Linq.Enumerable.Any(vm.KeyboardModeColorEditors, e => e.PowerMode == 0x06));
+    }
 }

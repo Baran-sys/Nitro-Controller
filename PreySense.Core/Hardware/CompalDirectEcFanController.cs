@@ -277,6 +277,39 @@ public sealed class CompalDirectEcFanController : IDisposable
         get { lock (_gate) return _overrideActive; }
     }
 
+    /// <summary>
+    /// Checks live EC MMIO registers (sub-microsecond read) to detect whether Direct-EC control
+    /// (INIT=0 or either fan's DirectOverrideBit=1) is physically latched in hardware, even if
+    /// this process did not initiate it (e.g. orphaned state after a prior crash or forced restart).
+    /// </summary>
+    public bool IsHardwareOverrideEngaged()
+    {
+        lock (_gate)
+        {
+            if (_disposed) return false;
+            try
+            {
+                if (_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte ctrl)
+                    && (ctrl & InitAutoBit) == 0)
+                    return true;
+
+                if (_linearExtendedAvailable)
+                {
+                    if (_profile.CpuFlagsXram is >= 0xF500 and <= 0xF5FF
+                        && ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte cf, out _)
+                        && (cf & DirectOverrideBit) != 0)
+                        return true;
+                    if (_profile.GpuFlagsXram is >= 0xF500 and <= 0xF5FF
+                        && ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gf, out _)
+                        && (gf & DirectOverrideBit) != 0)
+                        return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+    }
+
     /// <summary>Number of orphaned host ECTB (0x01) busy locks recovered while ECTE (0x02) was idle.</summary>
     public int StaleBusyRecoveryCount => Volatile.Read(ref _staleBusyRecoveryCount);
     private int _staleBusyRecoveryCount;
@@ -491,6 +524,10 @@ public sealed class CompalDirectEcFanController : IDisposable
         }
 
         controller = new CompalDirectEcFanController(memory, profile, mmioBase, mmioLength, linearExtendedAvailable);
+        // Sync initial _overrideActive with live EC registers so an orphaned INIT=0 / DirectOverrideBit=1
+        // left behind by a killed process or crash is immediately recognized and released by RestoreAuto().
+        if (controller.IsHardwareOverrideEngaged())
+            controller._overrideActive = true;
         return new DirectEcQualificationResult(
             Qualified: true,
             MmioBase: mmioBase,
@@ -708,46 +745,71 @@ public sealed class CompalDirectEcFanController : IDisposable
         if (_disposed)
             return true;
 
-        bool ok = true;
-        if (ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte cpuFlags, out _))
+        // Retry up to 3 times with readback verification: if the EC mailbox was momentarily busy,
+        // a single failed write must NEVER clear _overrideActive and leave INIT=0 / 0 RPM latched.
+        const int maxAttempts = 3;
+        bool verifiedClean = false;
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            byte cleared = (byte)(cpuFlags & ~DirectOverrideBit);
-            if (cleared != cpuFlags)
-                ok &= WriteEcXramByteViaMailboxLocked(_profile.CpuFlagsXram, cleared, out _);
-        }
-        else
-        {
-            ok = false;
+            bool cpuCleared = false;
+            if (ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte cpuFlags, out _))
+            {
+                byte cleared = (byte)(cpuFlags & ~DirectOverrideBit);
+                if (cleared == cpuFlags)
+                    cpuCleared = true;
+                else if (WriteEcXramByteViaMailboxLocked(_profile.CpuFlagsXram, cleared, out _)
+                    && ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte postCpu, out _)
+                    && (postCpu & DirectOverrideBit) == 0)
+                    cpuCleared = true;
+            }
+
+            bool gpuCleared = false;
+            if (ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gpuFlags, out _))
+            {
+                byte cleared = (byte)(gpuFlags & ~DirectOverrideBit);
+                if (cleared == gpuFlags)
+                    gpuCleared = true;
+                else if (WriteEcXramByteViaMailboxLocked(_profile.GpuFlagsXram, cleared, out _)
+                    && ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte postGpu, out _)
+                    && (postGpu & DirectOverrideBit) == 0)
+                    gpuCleared = true;
+            }
+
+            bool initRestored = false;
+            if (_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte controlFlags))
+            {
+                byte restored = (byte)(controlFlags | InitAutoBit);
+                if (restored == controlFlags)
+                    initRestored = true;
+                else if (_memory.WritePhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, restored)
+                    && _memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte postCtrl)
+                    && (postCtrl & InitAutoBit) != 0)
+                    initRestored = true;
+            }
+
+            if (cpuCleared && gpuCleared && initRestored)
+            {
+                verifiedClean = true;
+                break;
+            }
+
+            if (attempt < maxAttempts)
+                Thread.Sleep(25 * attempt);
         }
 
-        if (ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gpuFlags, out _))
-        {
-            byte cleared = (byte)(gpuFlags & ~DirectOverrideBit);
-            if (cleared != gpuFlags)
-                ok &= WriteEcXramByteViaMailboxLocked(_profile.GpuFlagsXram, cleared, out _);
-        }
-        else
-        {
-            ok = false;
-        }
-
-        if (_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte controlFlags))
-        {
-            byte restored = (byte)(controlFlags | InitAutoBit);
-            if (restored != controlFlags)
-                ok &= _memory.WritePhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, restored);
-        }
-        else
-        {
-            ok = false;
-        }
-
-        _overrideActive = false;
         _lastVerifiedCpuLevel = null;
         _lastVerifiedGpuLevel = null;
-        if (!ok)
-            error = "One or more MMIO/mailbox operations failed while restoring EC Auto.";
-        return ok;
+        if (verifiedClean)
+        {
+            _overrideActive = false;
+            return true;
+        }
+
+        // Keep _overrideActive = true so subsequent ticks/restores keep retrying until EC truly releases INIT=1.
+        _overrideActive = true;
+        error = "Failed to verify Direct-EC Auto restore (INIT=1 / override bits clear) after retries.";
+        return false;
     }
 
     private bool WriteDirectLevelWithVerifyLocked(ushort xramAddress, byte level, out string? error)

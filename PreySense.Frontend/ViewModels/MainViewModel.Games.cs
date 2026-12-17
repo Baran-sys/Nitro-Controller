@@ -11,7 +11,7 @@ public partial class MainViewModel
 {
     public ObservableCollection<GameProfile> GameProfiles { get; } = new();
     public double GameListHeight => 5 * 32 + 2;
-    public IReadOnlyList<string> GameModeNames => ProfileManager.SourceProfileNames;
+    public IReadOnlyList<string> GameModeNames => AvailableSourceProfileNames;
     public IReadOnlyList<string> GameCpuBoostNames => CpuBoostModeNames.Select(LocalizationService.Translate).ToArray();
     [ObservableProperty] private bool _isGameModeEnabled;
     [ObservableProperty] private GameProfile? _selectedGameProfile;

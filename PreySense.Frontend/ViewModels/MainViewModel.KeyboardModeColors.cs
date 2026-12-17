@@ -49,6 +49,8 @@ public partial class MainViewModel
         var settings = new DeviceLightingConfig { PowerModeColors = _keyboardPowerModeColors };
         foreach (var slot in ModeKeyLighting.Slots)
         {
+            if (!IsPowerModeSupported(slot.PowerMode))
+                continue;
             var editor = new ModePowerModeColorEditor(slot.PowerMode, slot.Name, slot.DefaultHex,
                 ModeKeyLighting.ColorFor(settings, slot.PowerMode));
             editor.PropertyChanged += OnKeyboardModeColorEdited;

@@ -48,6 +48,7 @@ namespace PreySense.Frontend.ViewModels
                 byte mode = (byte)Math.Clamp((int)cfg.Session.ActivePowerMode, 0, 6);
                 if (mode is 0 or 1 or 4 or 5 or 6)
                 {
+                    mode = ResolveSupportedPowerMode(mode);
                     ActivePowerMode = mode;
                     UpdateModeName(mode);
                 }
@@ -75,10 +76,11 @@ namespace PreySense.Frontend.ViewModels
 
                 _suppressPowerProfile = true;
                 if (cfg.Session.AcPowerMode is 0 or 1 or 4 or 5 or 6)
-                    AcPowerModeIndex = ProfileManager.SourceProfileIndex(cfg.Session.AcPowerMode);
-                BatteryPowerModeIndex = cfg.Session.BatteryPowerMode is 0 or 1 or 4 or 5 or 6
-                    ? ProfileManager.SourceProfileIndex(cfg.Session.BatteryPowerMode)
-                    : ProfileManager.SourceProfileIndex(ProfileManager.DefaultBatterySourceMode);
+                    AcPowerModeIndex = ProfileManager.SourceProfileIndex(ResolveSupportedPowerMode(cfg.Session.AcPowerMode));
+                byte savedBatMode = cfg.Session.BatteryPowerMode is 0 or 1 or 4 or 5 or 6
+                    ? cfg.Session.BatteryPowerMode
+                    : ProfileManager.DefaultBatterySourceMode;
+                BatteryPowerModeIndex = ProfileManager.SourceProfileIndex(ResolveSupportedPowerMode(savedBatMode, preferLowest: true));
 
                 IsBatteryEnergySaverEnabled = cfg.Battery.BatteryEnergySaver;
 
@@ -205,8 +207,8 @@ namespace PreySense.Frontend.ViewModels
                         return;
                     }
                     mode = source == PowerSourceKind.Battery
-                        ? ProfileManager.BatterySourceProfileModeOrDefault(BatteryPowerModeIndex)
-                        : ProfileManager.SourceProfileMode(AcPowerModeIndex);
+                        ? ResolveSupportedPowerMode(ProfileManager.BatterySourceProfileModeOrDefault(BatteryPowerModeIndex), preferLowest: true)
+                        : ResolveSupportedPowerMode(ProfileManager.SourceProfileMode(AcPowerModeIndex));
                     if (IsBatteryEnergySaverEnabled)
                         PowerLimitController.SetEnergySaverOnBattery(true);
 

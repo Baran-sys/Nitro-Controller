@@ -38,8 +38,9 @@
                 <Run Text="{Binding BatteryPowerText, Mode=OneWay}"/>
               </TextBlock>
             </Grid>
-            <UniformGrid Columns="5" Rows="1" Margin="0,2,0,2">
+            <UniformGrid Columns="{Binding SupportedModeTileColumns}" Rows="1" Margin="0,2,0,2">
               <Button AutomationProperties.AutomationId="BtnModeEco" Command="{Binding SetModeCommand}" CommandParameter="6"
+                      Visibility="{Binding IsEcoModeSupported, Converter={StaticResource BoolToVis}}"
                       ToolTip="Maximum battery savings with minimal power limits and quiet fan behavior.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">
@@ -58,6 +59,7 @@
                 </StackPanel>
               </Button>
               <Button AutomationProperties.AutomationId="BtnModeQuiet" Command="{Binding SetModeCommand}" CommandParameter="0"
+                      Visibility="{Binding IsQuietModeSupported, Converter={StaticResource BoolToVis}}"
                       ToolTip="Low-noise profile with moderate performance and restrained fan speeds.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">
@@ -76,6 +78,7 @@
                 </StackPanel>
               </Button>
               <Button AutomationProperties.AutomationId="BtnModeBalanced" CommandParameter="1" Command="{Binding SetModeCommand}"
+                      Visibility="{Binding IsBalancedModeSupported, Converter={StaticResource BoolToVis}}"
                       ToolTip="Everyday balanced profile optimizing efficiency, acoustics, and responsiveness.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">
@@ -94,6 +97,7 @@
                 </StackPanel>
               </Button>
               <Button AutomationProperties.AutomationId="BtnModePerformance" CommandParameter="4" Command="{Binding SetModeCommand}"
+                      Visibility="{Binding IsPerformanceModeSupported, Converter={StaticResource BoolToVis}}"
                       ToolTip="High CPU/GPU power limits and faster fan response for demanding workloads and gaming.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">
@@ -112,7 +116,7 @@
                 </StackPanel>
               </Button>
               <Button AutomationProperties.AutomationId="BtnModeTurbo" CommandParameter="5" Command="{Binding SetModeCommand}"
-                      IsEnabled="{Binding IsTurboSupported}"
+                      Visibility="{Binding IsTurboModeSupported, Converter={StaticResource BoolToVis}}"
                       ToolTip="Maximum power delivery and aggressive cooling for peak gaming and rendering performance.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">

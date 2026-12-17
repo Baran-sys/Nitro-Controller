@@ -74,7 +74,8 @@ public sealed class TempSpikeFilter
         double tauTempSec = DefaultTauSeconds,
         int bypassTempC = DefaultBypassTempC,
         int bypassDeltaC = DefaultBypassDeltaC,
-        bool allowInstantJumpBypass = false)
+        bool allowInstantJumpBypass = false,
+        bool fanIsStopped = false)
     {
         bool hadPrev = _hasPrevRaw;
         int prevRaw = _prevRaw;
@@ -107,6 +108,12 @@ public sealed class TempSpikeFilter
             && prevRaw >= DefaultWarmInstantBaseTempC
             && rawTemp >= bypassTempC
             && rawDelta >= bypassDeltaC;
+        // When a fan is physically stopped at 0 RPM and load suddenly surges from cool idle
+        // (e.g. 56°C -> 85°C in a single 1-3s poll), never hold the fan at 0 RPM waiting for
+        // a 2nd/3rd median sample (while keeping spinning EC-Auto fans spike-immune).
+        bool isZeroRpmSurge = fanIsStopped
+            && rawTemp >= 82
+            && rawDelta >= 15;
 
         if (isCritical || isConfirmedHardOverride)
         {
@@ -115,9 +122,9 @@ public sealed class TempSpikeFilter
             return rawTemp;
         }
 
-        if (isSustainedLoadJump || isWarmInstantJump)
+        if (isSustainedLoadJump || isWarmInstantJump || isZeroRpmSurge)
         {
-            // Real load confirmed (or 0-RPM warm sudden jump): bypass EMA drag and Math.Min clamp.
+            // Real load confirmed (or 0-RPM warm/cold sudden surge): bypass EMA drag and Math.Min clamp.
             _filtered = Math.Max(_filtered, rawTemp);
             _lastBypassed = true;
             return rawTemp;

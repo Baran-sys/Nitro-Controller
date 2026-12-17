@@ -91,18 +91,46 @@ namespace PreySense.Frontend.Views
             }
         }
 
+        private static byte ModeByteForEditorIndex(int index) => index switch
+        {
+            0 => 0x06,
+            1 => 0x00,
+            2 => 0x01,
+            3 => 0x04,
+            4 => 0x05,
+            _ => 0x01
+        };
+
+        private static int EditorIndexForModeByte(byte mode) => mode switch
+        {
+            0x06 => 0,
+            0x00 => 1,
+            0x04 => 3,
+            0x05 => 4,
+            _ => 2
+        };
+
+        private void ApplySupportedModeVisibility(MainViewModel vm)
+        {
+            if (ComboModeSelect == null) return;
+            for (int i = 0; i < ComboModeSelect.Items.Count && i < 5; i++)
+            {
+                if (ComboModeSelect.Items[i] is System.Windows.Controls.ComboBoxItem item)
+                {
+                    bool supported = vm.IsPowerModeSupported(ModeByteForEditorIndex(i));
+                    item.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+                    item.IsEnabled = supported;
+                }
+            }
+        }
+
         internal void SyncFromViewModel()
         {
             if (DataContext is MainViewModel vm)
             {
-                _selectedModeIndex = vm.ActivePowerMode switch
-                {
-                    0x06 => 0,
-                    0x00 => 1,
-                    0x04 => 3,
-                    0x05 => 4,
-                    _ => 2
-                };
+                ApplySupportedModeVisibility(vm);
+                byte resolvedMode = vm.ResolveSupportedPowerMode(vm.ActivePowerMode);
+                _selectedModeIndex = EditorIndexForModeByte(resolvedMode);
             }
 
             RowProchotOffset.Value = (DataContext as MainViewModel)?.TuningEditorProchotOffset is int offset ? offset : double.NaN;
@@ -118,6 +146,13 @@ namespace PreySense.Frontend.Views
         private void ComboModeSelect_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
         {
             if (ComboModeSelect == null || _isUpdatingUi || !IsLoaded || ComboModeSelect.SelectedIndex < 0) return;
+            if (DataContext is MainViewModel vm && !vm.IsPowerModeSupported(ModeByteForEditorIndex(ComboModeSelect.SelectedIndex)))
+            {
+                _isUpdatingUi = true;
+                ComboModeSelect.SelectedIndex = _selectedModeIndex;
+                _isUpdatingUi = false;
+                return;
+            }
             _selectedModeIndex = ComboModeSelect.SelectedIndex;
             LoadModeData();
         }

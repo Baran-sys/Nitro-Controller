@@ -11,7 +11,23 @@ public partial class MainViewModel
 {
     private static readonly int[] DefaultFanWriteBackoffMs = [200, 500, 1000];
 
-    public string[] FanCurveModeNames { get; } = { "Eco", "Quiet", "Balanced", "Performance", "Turbo" };
+    public string[] FanCurveModeNames => GetSupportedProfileNamesArray();
+
+    /// <summary>
+    /// Releases Compal Direct-EC override and only clears <see cref="_directEcOverrideActive"/> when hardware
+    /// readback confirms INIT=1 and override bits are cleared — guaranteeing transient mailbox busy failures
+    /// are retried on the next tick rather than abandoning a stuck 0-RPM lock.
+    /// </summary>
+    private bool RestoreDirectEcToAutoLocked()
+    {
+        bool ok = false;
+        try { ok = _hw.RestoreDirectEcFansToAuto(); } catch { }
+        _sentDirectEcCpuLevel = null;
+        _sentDirectEcGpuLevel = null;
+        if (ok)
+            _directEcOverrideActive = false;
+        return ok;
+    }
 
     private readonly object _fanControlGate = new();
     private readonly FanCurveFollower _fanFollower = new();
@@ -572,17 +588,17 @@ public partial class MainViewModel
                     _hotZeroRpmLockStartUtc ??= nowUtc;
                     bool urgent = telemetry.CpuTemp >= 85 || gpuTemp >= 80;
                     double elapsedSec = (nowUtc - _hotZeroRpmLockStartUtc.Value).TotalSeconds;
+                    // Allow >= 2.0s (urgent) / >= 4.0s (moderate) so a fan that was legitimately in 0-RPM idle
+                    // and just commanded to spin up on this sample has time to report non-zero tachometer RPM.
+                    double requiredStallSec = urgent ? 2.0 : 4.0;
                     bool cooldownReady = !_lastHotZeroRpmRecoveryUtc.HasValue
                         || (nowUtc - _lastHotZeroRpmRecoveryUtc.Value).TotalSeconds >= 4.0;
-                    if ((urgent || elapsedSec >= 3.0) && cooldownReady)
+                    if (elapsedSec >= requiredStallSec && cooldownReady)
                     {
                         _lastHotZeroRpmRecoveryUtc = nowUtc;
                         AppLogger.Error(
                             $"[FanSafety] Hot 0-RPM stall detected (CPU={telemetry.CpuTemp}°C/{telemetry.CpuRpm} RPM, GPU={gpuTemp}°C/{telemetry.GpuRpm} RPM); forcing Direct-EC unlock + active cooling.");
-                        try { _hw.RestoreDirectEcFansToAuto(); } catch { }
-                        _directEcOverrideActive = false;
-                        _sentDirectEcCpuLevel = null;
-                        _sentDirectEcGpuLevel = null;
+                        RestoreDirectEcToAutoLocked();
                         _hw.InvalidateFanTargets();
                         _sentCpuFan = null;
                         _sentGpuFan = null;
@@ -621,10 +637,7 @@ public partial class MainViewModel
                 ResetMaxSoftRampState();
                 if (_directEcOverrideActive)
                 {
-                    _hw.RestoreDirectEcFansToAuto();
-                    _directEcOverrideActive = false;
-                    _sentDirectEcCpuLevel = null;
-                    _sentDirectEcGpuLevel = null;
+                    RestoreDirectEcToAutoLocked();
                 }
 
                 if (hasValidTemp)
@@ -745,10 +758,7 @@ public partial class MainViewModel
                 ResetAutoSoftReleaseState();
                 if (_directEcOverrideActive)
                 {
-                    _hw.RestoreDirectEcFansToAuto();
-                    _directEcOverrideActive = false;
-                    _sentDirectEcCpuLevel = null;
-                    _sentDirectEcGpuLevel = null;
+                    RestoreDirectEcToAutoLocked();
                 }
 
                 if (hasValidTemp)
@@ -1014,10 +1024,7 @@ public partial class MainViewModel
                     // Always release Direct-EC INIT=0 unconditionally on thermal emergency,
                     // even if _directEcOverrideActive was false after a restart or mode glitch.
                     AppLogger.Log($"[DirectEC] Thermal emergency guard (CPU {telemetry.CpuTemp}°C, GPU {gpuTemp}°C); restoring EC Auto unconditionally.");
-                    _hw.RestoreDirectEcFansToAuto();
-                    _directEcOverrideActive = false;
-                    _sentDirectEcCpuLevel = null;
-                    _sentDirectEcGpuLevel = null;
+                    RestoreDirectEcToAutoLocked();
                     _hw.InvalidateFanTargets();
                     // Fall through to standard WMI emergency cooling path below.
                 }
@@ -1030,9 +1037,12 @@ public partial class MainViewModel
                         ? _fanFollower.LastMedianGpuTemp
                         : gpuTemp;
 
-                    if (directCpuTemp >= 65 || (directGpuTemp > 0 && directGpuTemp >= 58))
+                    if (directCpuTemp >= 65
+                        || telemetry.CpuTemp >= 78
+                        || (directGpuTemp > 0 && directGpuTemp >= 58)
+                        || (gpuTemp > 0 && gpuTemp >= 70))
                         _directEcZeroRpmAllowed = false;
-                    else if (directCpuTemp > 0 && directCpuTemp <= 61 && (directGpuTemp <= 0 || directGpuTemp <= 54))
+                    else if (directCpuTemp > 0 && directCpuTemp <= 61 && telemetry.CpuTemp <= 63 && (directGpuTemp <= 0 || directGpuTemp <= 54))
                         _directEcZeroRpmAllowed = true;
 
                     bool allowZeroHere = _runningFanProfile.AllowZeroRpmSilentIdle
@@ -1087,10 +1097,7 @@ public partial class MainViewModel
             }
             else if (_directEcOverrideActive)
             {
-                _hw.RestoreDirectEcFansToAuto();
-                _directEcOverrideActive = false;
-                _sentDirectEcCpuLevel = null;
-                _sentDirectEcGpuLevel = null;
+                RestoreDirectEcToAutoLocked();
             }
 
             bool canUseQuietSpinManualZero = _runningFanProfile.SafeQuietIdleBase
@@ -1897,10 +1904,7 @@ public partial class MainViewModel
         DisengageQuietIdleBaseIfEngaged(mode);
         if (_directEcOverrideActive)
         {
-            _hw.RestoreDirectEcFansToAuto();
-            _directEcOverrideActive = false;
-            _sentDirectEcCpuLevel = null;
-            _sentDirectEcGpuLevel = null;
+            RestoreDirectEcToAutoLocked();
         }
         _hw.InvalidateFanTargets();
         if (!ExecuteFanWriteWithRetry(() => _hw.SetFanMode(0, 0)))
@@ -2009,10 +2013,7 @@ public partial class MainViewModel
             DisengageQuietIdleBaseIfEngaged(_runningFanProfileMode);
             if (_directEcOverrideActive)
             {
-                _hw.RestoreDirectEcFansToAuto();
-                _directEcOverrideActive = false;
-                _sentDirectEcCpuLevel = null;
-                _sentDirectEcGpuLevel = null;
+                RestoreDirectEcToAutoLocked();
             }
             if (!_fanOverrideActive) return;
             try
@@ -2101,10 +2102,7 @@ public partial class MainViewModel
         if (zeroRpmLatchDetected)
         {
             AppLogger.Log($"[DirectEC] Sustained 0-RPM latch detected (CPU {telemetry.CpuRpm} RPM, GPU {telemetry.GpuRpm} RPM); resetting WMI Auto and re-applying Direct-EC levels ({cpuLevel}/{gpuLevel}).");
-            _hw.RestoreDirectEcFansToAuto();
-            _directEcOverrideActive = false;
-            _sentDirectEcCpuLevel = null;
-            _sentDirectEcGpuLevel = null;
+            RestoreDirectEcToAutoLocked();
             _wmiFanOverrideLatched = true;
             _lastWatchdogRewriteUtc = nowUtc;
             _watchdogCpuDivergeStartUtc = null;
@@ -2132,10 +2130,7 @@ public partial class MainViewModel
             else
             {
                 AppLogger.Log($"[DirectEC] {(severeOverSpeedLatch ? "Severe over-speed latch" : "Consecutive RPM divergence")} detected (CPU {telemetry.CpuRpm}/{_fanFollower.LastTargetCpuRpm:F0}, GPU {telemetry.GpuRpm}/{_fanFollower.LastTargetGpuRpm:F0}); resetting WMI Auto and re-applying Direct-EC levels ({cpuLevel}/{gpuLevel}).");
-                _hw.RestoreDirectEcFansToAuto();
-                _directEcOverrideActive = false;
-                _sentDirectEcCpuLevel = null;
-                _sentDirectEcGpuLevel = null;
+                RestoreDirectEcToAutoLocked();
                 _wmiFanOverrideLatched = true;
                 _lastWatchdogRewriteUtc = nowUtc;
                 _watchdogCpuDivergeStartUtc = null;
@@ -2191,19 +2186,13 @@ public partial class MainViewModel
         }
         else if (_hw.LastDirectEcRejectedByThermalGuard)
         {
-            _hw.RestoreDirectEcFansToAuto();
-            _directEcOverrideActive = false;
-            _sentDirectEcCpuLevel = null;
-            _sentDirectEcGpuLevel = null;
+            RestoreDirectEcToAutoLocked();
             _fanWriteInBackoff = false;
             AppLogger.Log($"[DirectEC] Live EC thermal guard active (CPU {telemetry.CpuTemp}°C); temporarily deferring to EC Auto without write-error backoff.");
         }
         else
         {
-            _hw.RestoreDirectEcFansToAuto();
-            _directEcOverrideActive = false;
-            _sentDirectEcCpuLevel = null;
-            _sentDirectEcGpuLevel = null;
+            RestoreDirectEcToAutoLocked();
             FanWriteFailed(nowUtc);
         }
 

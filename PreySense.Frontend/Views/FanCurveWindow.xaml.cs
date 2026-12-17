@@ -51,7 +51,7 @@ public partial class FanCurveWindow : Window
             ConstrainWindowHeight();
             if (Vm == null) return;
             _loading = true;
-            _mode = Vm.ActivePowerMode;
+            _mode = Vm.ResolveSupportedPowerMode(Vm.ActivePowerMode);
             ProfileRow.SelectedItem = ProfileManager.ModeToProfileName(_mode);
             SyncAllModesRow.IsChecked = ConfigurationService.Instance.GetCurrent().General.SyncAllFanModes;
             var currentLimits = Vm.HardwareService.GetThermalLimits();
@@ -746,14 +746,29 @@ public partial class FanCurveWindow : Window
         ConstrainWindowHeight();
     }
 
+    private static bool TryParseProfileName(string? name, out byte mode)
+    {
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            int idx = Array.IndexOf(ProfileManager.SourceProfileNames, name);
+            if (idx >= 0)
+            {
+                mode = ProfileManager.SourceProfileMode(idx);
+                return true;
+            }
+        }
+        mode = 0x01;
+        return false;
+    }
+
     private async void Profile_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || _applying || !IsLoaded || Vm == null) return;
-        int index = Array.IndexOf(Vm.FanCurveModeNames, ProfileRow.SelectedItem as string);
-        if (index < 0 || Modes[index] == _mode) return;
+        if (!TryParseProfileName(ProfileRow.SelectedItem as string, out byte targetMode)) return;
+        if (!Vm.IsPowerModeSupported(targetMode) || targetMode == _mode) return;
         CommitActiveFields();
         SaveDraft();
-        _mode = Modes[index];
+        _mode = targetMode;
         LoadProfile();
         await Vm.SetModeAsync(_mode);
     }
@@ -784,7 +799,7 @@ public partial class FanCurveWindow : Window
             _drafts[_mode] = defaultProfile;
             if (SyncAllModesRow.IsChecked == true)
             {
-                foreach (byte m in Modes)
+                foreach (byte m in Vm.GetSupportedPowerModesSafe())
                 {
                     var clone = defaultProfile.Copy();
                     _drafts[m] = clone;
@@ -836,7 +851,7 @@ public partial class FanCurveWindow : Window
         bool syncAll = SyncAllModesRow.IsChecked == true;
         if (syncAll && _drafts.TryGetValue(_mode, out var activeProfile))
         {
-            foreach (byte m in Modes)
+            foreach (byte m in vm.GetSupportedPowerModesSafe())
             {
                 _drafts[m] = activeProfile.Copy();
             }

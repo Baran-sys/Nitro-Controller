@@ -552,7 +552,8 @@ public sealed class FanCurveFollower
             cpuHardOverrideC,
             CriticalEmergencyCpuTempC,
             tauTempSec: TempSpikeFilter.DefaultTauSeconds,
-            allowInstantJumpBypass: _cpuLoop.WasEcAuto && profile.UseEcAutoBelowMin);
+            allowInstantJumpBypass: _cpuLoop.WasEcAuto && profile.UseEcAutoBelowMin,
+            fanIsStopped: profile.AllowZeroRpmSilentIdle && measuredCpuRpm == 0);
 
         int gpuEvalTempFromSensor;
         if (gpuTemp > 0)
@@ -564,7 +565,8 @@ public sealed class FanCurveFollower
                 gpuHardOverrideC,
                 CriticalEmergencyGpuTempC,
                 tauTempSec: TempSpikeFilter.DefaultTauSeconds,
-                allowInstantJumpBypass: _gpuLoop.WasEcAuto && profile.UseEcAutoBelowMin);
+                allowInstantJumpBypass: _gpuLoop.WasEcAuto && profile.UseEcAutoBelowMin,
+                fanIsStopped: profile.AllowZeroRpmSilentIdle && measuredGpuRpm == 0);
         }
         else
         {

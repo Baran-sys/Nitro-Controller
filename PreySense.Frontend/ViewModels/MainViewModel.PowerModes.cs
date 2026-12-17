@@ -43,25 +43,123 @@ namespace PreySense.Frontend.ViewModels
         public bool IsEcoActive => ActivePowerMode == 6;
         public bool IsQuietActive => ActivePowerMode == 0;
         public bool IsBalancedActive => ActivePowerMode == 1;
-        public bool IsTurboSupported
+        public bool IsPerformActive => ActivePowerMode == 4;
+        public bool IsTurboActive => ActivePowerMode == 5;
+
+        internal IReadOnlyList<byte> GetSupportedPowerModesSafe()
+        {
+            try
+            {
+                var modes = _hw?.GetSupportedPowerModes();
+                if (modes is { Count: > 0 })
+                    return modes;
+            }
+            catch { }
+            return ProfileManager.AllModes;
+        }
+
+        public bool IsPowerModeSupported(byte mode)
+        {
+            if (!ProfileManager.IsSupportedMode(mode))
+                return false;
+            var modes = GetSupportedPowerModesSafe();
+            for (int i = 0; i < modes.Count; i++)
+            {
+                if (modes[i] == mode) return true;
+            }
+            return false;
+        }
+
+        internal byte ResolveSupportedPowerMode(byte preferred, bool preferLowest = false)
+        {
+            if (IsPowerModeSupported(preferred))
+                return preferred;
+            var supported = GetSupportedPowerModesSafe();
+            if (preferLowest)
+            {
+                foreach (byte candidate in ProfileManager.AllModes)
+                {
+                    if (IsPowerModeSupported(candidate))
+                        return candidate;
+                }
+            }
+            if (IsPowerModeSupported(0x01)) return 0x01; // Balanced
+            if (IsPowerModeSupported(0x00)) return 0x00; // Quiet
+            return supported.Count > 0 ? supported[0] : (byte)0x01;
+        }
+
+        public bool IsEcoModeSupported => IsPowerModeSupported(0x06);
+        public bool IsQuietModeSupported => IsPowerModeSupported(0x00);
+        public bool IsBalancedModeSupported => IsPowerModeSupported(0x01);
+        public bool IsPerformanceModeSupported => IsPowerModeSupported(0x04);
+        public bool IsTurboModeSupported => IsPowerModeSupported(0x05);
+        public bool IsTurboSupported => IsTurboModeSupported;
+        public int SupportedModeTileColumns
         {
             get
             {
-                var modes = _hw.GetSupportedPowerModes();
-                for (int i = 0; i < modes.Count; i++)
+                int count = 0;
+                foreach (byte mode in ProfileManager.AllModes)
                 {
-                    if (modes[i] == 5) return true;
+                    if (IsPowerModeSupported(mode))
+                        count++;
                 }
-                return false;
+                return Math.Max(1, count);
             }
         }
-        public bool IsPerformActive => ActivePowerMode == 4;
-        public bool IsTurboActive => ActivePowerMode == 5;
-        public bool IsEcoOrQuietActive => IsAcConnected ? IsQuietActive : (IsEcoActive || IsQuietActive);
-        public string EcoOrQuietModeName => Services.LocalizationService.Translate(IsAcConnected ? "Quiet" : "Eco");
-        public string EcoOrQuietModeParam => IsAcConnected ? "0" : "6";
+
+        public bool IsEcoOrQuietActive => IsAcConnected ? IsQuietActive : (IsEcoModeSupported ? (IsEcoActive || IsQuietActive) : IsQuietActive);
+        public string EcoOrQuietModeName => Services.LocalizationService.Translate((IsAcConnected || !IsEcoModeSupported) ? "Quiet" : "Eco");
+        public string EcoOrQuietModeParam => (IsAcConnected || !IsEcoModeSupported) ? "0" : "6";
 
         public IReadOnlyList<string> SourceProfileNames => ProfileManager.SourceProfileNames;
+
+        public IReadOnlyList<string> AvailableSourceProfileNames => GetSupportedProfileNamesArray();
+
+        internal string[] GetSupportedProfileNamesArray()
+        {
+            var names = new System.Collections.Generic.List<string>(ProfileManager.AllModes.Count);
+            foreach (byte mode in ProfileManager.AllModes)
+            {
+                if (IsPowerModeSupported(mode))
+                    names.Add(ProfileManager.ModeToProfileName(mode));
+            }
+            if (names.Count == 0)
+                return ProfileManager.SourceProfileNames;
+            return names.ToArray();
+        }
+
+        public string SelectedAcPowerModeName
+        {
+            get
+            {
+                byte raw = AcPowerModeIndex >= 0 && AcPowerModeIndex < ProfileManager.SourceProfileNames.Length
+                    ? ProfileManager.SourceProfileMode(AcPowerModeIndex)
+                    : (byte)0x01;
+                return ProfileManager.ModeToProfileName(ResolveSupportedPowerMode(raw));
+            }
+            set
+            {
+                int idx = Array.IndexOf(ProfileManager.SourceProfileNames, value);
+                if (idx >= 0 && IsPowerModeSupported(ProfileManager.SourceProfileMode(idx)) && AcPowerModeIndex != idx)
+                    AcPowerModeIndex = idx;
+            }
+        }
+
+        public string SelectedBatteryPowerModeName
+        {
+            get
+            {
+                byte raw = ProfileManager.BatterySourceProfileModeOrDefault(BatteryPowerModeIndex);
+                return ProfileManager.ModeToProfileName(ResolveSupportedPowerMode(raw, preferLowest: true));
+            }
+            set
+            {
+                int idx = Array.IndexOf(ProfileManager.SourceProfileNames, value);
+                if (idx >= 0 && IsPowerModeSupported(ProfileManager.SourceProfileMode(idx)) && BatteryPowerModeIndex != idx)
+                    BatteryPowerModeIndex = idx;
+            }
+        }
 
         [ObservableProperty] private int _acPowerModeIndex = ProfileManager.SourceProfileIndex(0x01);
         [ObservableProperty] private int _batteryPowerModeIndex = ProfileManager.SourceProfileIndex(0x06);
@@ -83,7 +181,7 @@ namespace PreySense.Frontend.ViewModels
                 string s when byte.TryParse(s, out byte parsed) => parsed,
                 _ => 0xFF
             };
-            if (!ProfileManager.IsSupportedMode(mode)) return;
+            if (!IsPowerModeSupported(mode)) return;
             if (mode == PeekPendingOrActiveMode())
                 return;
 
@@ -226,18 +324,24 @@ namespace PreySense.Frontend.ViewModels
         }
 
         /// <summary>
-        /// Chassis / turbo key order on AC and battery:
-        /// Eco → Quiet → Balanced → Performance → Turbo → Eco.
+        /// Chassis / turbo key order across supported hardware modes in canonical order:
+        /// Eco → Quiet → Balanced → Performance → Turbo → wrap (skipping unsupported modes).
         /// </summary>
-        internal byte CyclePerformanceMode(byte current) => current switch
+        internal byte CyclePerformanceMode(byte current)
         {
-            0x06 => 0x00, // Eco → Quiet
-            0x00 => 0x01, // Quiet → Balanced
-            0x01 => 0x04, // Balanced → Performance
-            0x04 => 0x05, // Performance → Turbo
-            0x05 => 0x06, // Turbo → Eco
-            _ => 0x01
-        };
+            var ordered = new System.Collections.Generic.List<byte>(ProfileManager.AllModes.Count);
+            foreach (byte m in ProfileManager.AllModes)
+            {
+                if (IsPowerModeSupported(m))
+                    ordered.Add(m);
+            }
+            if (ordered.Count == 0)
+                return 0x01;
+            int idx = ordered.IndexOf(current);
+            if (idx < 0)
+                return ordered[0];
+            return ordered[(idx + 1) % ordered.Count];
+        }
 
         internal async Task ApplyModeSwitchAsync(byte mode, bool applyCustomLimits = true)
         {
@@ -317,7 +421,7 @@ namespace PreySense.Frontend.ViewModels
 
         private async Task<bool> ApplyModeSwitchCoreAsync(byte mode, bool applyCustomLimits = true)
         {
-            if (!ProfileManager.IsSupportedMode(mode)) return false;
+            if (!IsPowerModeSupported(mode)) return false;
             if (applyCustomLimits && IsHardwareTuningEnabled)
             {
                 IsBusy = true;
@@ -454,7 +558,8 @@ namespace PreySense.Frontend.ViewModels
             if (source == PowerSourceKind.Unknown || _suppressPowerProfile || _isRestoringSession || _disposed)
                 return;
 
-            byte mode = ProfileManager.SourceProfileMode(ProfileIndexFor(source));
+            byte rawMode = ProfileManager.SourceProfileMode(ProfileIndexFor(source));
+            byte mode = ResolveSupportedPowerMode(rawMode, preferLowest: source == PowerSourceKind.Battery);
             if (PeekPendingOrActiveMode() == mode)
             {
                 _ = Task.Run(RestoreFanMode);
@@ -494,6 +599,7 @@ namespace PreySense.Frontend.ViewModels
 
         partial void OnAcPowerModeIndexChanged(int value)
         {
+            OnPropertyChanged(nameof(SelectedAcPowerModeName));
             if (_suppressPowerProfile || value < 0)
                 return;
 
@@ -505,13 +611,15 @@ namespace PreySense.Frontend.ViewModels
 
         partial void OnBatteryPowerModeIndexChanged(int value)
         {
+            OnPropertyChanged(nameof(SelectedBatteryPowerModeName));
             if (_suppressPowerProfile)
                 return;
 
             if (value < 0 || value >= ProfileManager.SourceProfileNames.Length)
             {
                 _suppressPowerProfile = true;
-                BatteryPowerModeIndex = ProfileManager.SourceProfileIndex(ProfileManager.DefaultBatterySourceMode);
+                BatteryPowerModeIndex = ProfileManager.SourceProfileIndex(
+                    ResolveSupportedPowerMode(ProfileManager.DefaultBatterySourceMode, preferLowest: true));
                 _suppressPowerProfile = false;
                 PersistSessionSettings();
                 if (_currentPowerSource == PowerSourceKind.Battery)
