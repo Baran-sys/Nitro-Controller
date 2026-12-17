@@ -295,6 +295,18 @@
                                 </StackPanel.Style>
                                 <controls:ColorSwatchPicker ItemsSource="{Binding ZoneColorChoices}"
                                     SelectedIndex="{Binding SelectedZoneColorIndex, Mode=TwoWay}" Margin="0,0,0,8"/>
+                                <Grid Margin="0,2,0,8" ToolTip="Adjust brightness for the currently selected keyboard zone (0–100%).">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <Grid Grid.Row="0">
+                                        <TextBlock Text="Zone Brightness" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding SelectedZoneBrightness, StringFormat='{}{0}%'}" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </Grid>
+                                    <Slider Grid.Row="1" Minimum="0" Maximum="100" Value="{Binding SelectedZoneBrightness, Mode=TwoWay, Delay=120}"
+                                            SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True" IsMoveToPointEnabled="True" Margin="0,2,0,0"/>
+                                </Grid>
                             </StackPanel>
 
                             <!-- Centered Color Wheel & Editable Hex Color Textbox -->
@@ -400,6 +412,7 @@
                                     <ComboBoxItem Content="Solar Flare" Tag="DYN:SolarFlare"/>
                                     <ComboBoxItem Content="Screen Ambient" Tag="DYN:ScreenAmbient"/>
                                     <ComboBoxItem Content="Ambient + Beat" Tag="DYN:AmbientBeat"/>
+                                    <ComboBoxItem Content="Reactive Typing" Tag="DYN:ReactiveTyping"/>
                                 </ComboBox>
                             </Grid>
 

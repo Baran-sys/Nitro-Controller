@@ -447,4 +447,80 @@ public class V36FeaturesTests
         // Proxy returns default(bool) == false for IsDirectHidRgbAvailable -> WMI warning visible.
         Assert.IsTrue(vm.IsWmiRgbLatencyWarningVisible);
     }
+
+    [TestMethod]
+    public void KeyboardLightingConfig_BuildEffectiveZoneColors_AppliesPerZoneBrightnessWhenNotSynced()
+    {
+        var cfg = new PreySense.Core.Configuration.KeyboardLightingConfig
+        {
+            SyncZones = false,
+            Zone1ColorHex = "#FF0000",
+            Zone2ColorHex = "#00FF00",
+            Zone3ColorHex = "#0000FF",
+            Zone4ColorHex = "#FFFFFF",
+            Zone1Brightness = 100,
+            Zone2Brightness = 50,
+            Zone3Brightness = 0,
+            Zone4Brightness = 25
+        };
+
+        Color[] scaled = cfg.BuildEffectiveZoneColors();
+        Assert.AreEqual(255, scaled[0].R);
+        Assert.AreEqual(128, scaled[1].G);
+        Assert.AreEqual(0, scaled[2].B);
+        Assert.AreEqual(64, scaled[3].R);
+
+        // When SyncZones is true, per-zone brightness is ignored (uniform 100%).
+        cfg.SyncZones = true;
+        Color[] unsynced = cfg.BuildEffectiveZoneColors();
+        Assert.AreEqual(255, unsynced[2].B);
+    }
+
+    [TestMethod]
+    public void KeyboardActivity_MapVkCodeToZone_CoversAllFourZones()
+    {
+        Assert.AreEqual(0, PreySense.Helpers.KeyboardActivity.MapVkCodeToZone(0x51)); // Q -> Zone 0
+        Assert.AreEqual(1, PreySense.Helpers.KeyboardActivity.MapVkCodeToZone(0x20)); // Space -> Zone 1
+        Assert.AreEqual(2, PreySense.Helpers.KeyboardActivity.MapVkCodeToZone(0x4B)); // K -> Zone 2
+        Assert.AreEqual(3, PreySense.Helpers.KeyboardActivity.MapVkCodeToZone(0x0D)); // Enter -> Zone 3
+    }
+
+    [TestMethod]
+    public void CompalDirectEcFanController_ExpandedProfiles_MatchExpectedModelsAndStayGated()
+    {
+        // Verified AN515-58 EC 2.12 stays immediately qualified.
+        var verified = PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile("Nitro AN515-58", "Jimny_ADH", "2.12");
+        Assert.IsNotNull(verified);
+        Assert.IsFalse(verified.RequiresLiveQualification);
+
+        // Newly added sibling/Predator candidates match strictly and require live qualification.
+        var phn16 = PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile("Predator PHN16-71", "AnyBoard", "1.15");
+        Assert.IsNotNull(phn16);
+        Assert.IsTrue(phn16.RequiresLiveQualification);
+        Assert.AreEqual((byte)99, phn16.MaxDirectLevel);
+
+        var an515Ec214 = PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile("Nitro AN515-58", "Jimny_ADH", "2.14");
+        Assert.IsNotNull(an515Ec214);
+        Assert.IsTrue(an515Ec214.RequiresLiveQualification);
+
+        // Unsupported / mismatched EC versions still stay blocked.
+        Assert.IsNull(PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile("Nitro AN515-46", "AnyBoard", "1.10"));
+        Assert.IsNull(PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile("Predator PHN16-71", "AnyBoard", "9.99"));
+    }
+
+    [TestMethod]
+    public void MainViewModel_ComputeThermalBar_MapsProgressAndSeverity()
+    {
+        Assert.AreEqual((0.0, -1), PreySense.Frontend.ViewModels.MainViewModel.ComputeThermalBar(null, 68, 83, 100));
+        var cool = PreySense.Frontend.ViewModels.MainViewModel.ComputeThermalBar(50, 68, 83, 100);
+        Assert.AreEqual(0, cool.Severity);
+        Assert.IsGreaterThan(20.0, cool.Progress);
+
+        var warm = PreySense.Frontend.ViewModels.MainViewModel.ComputeThermalBar(75, 68, 83, 100);
+        Assert.AreEqual(1, warm.Severity);
+
+        var hot = PreySense.Frontend.ViewModels.MainViewModel.ComputeThermalBar(92, 68, 83, 100);
+        Assert.AreEqual(2, hot.Severity);
+        Assert.IsGreaterThan(80.0, hot.Progress);
+    }
 }

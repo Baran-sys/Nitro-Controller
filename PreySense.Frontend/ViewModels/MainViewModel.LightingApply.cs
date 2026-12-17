@@ -59,6 +59,8 @@ public partial class MainViewModel
                 Brightness = brightness, Speed = RgbSpeed, BacklightTimeoutSeconds = KbdTimeoutSeconds,
                 SelectedColorHex = selected, SelectedZone = SelectedRgbZone, SyncZones = IsRgbSyncZonesEnabled,
                 Zone1ColorHex = z1, Zone2ColorHex = z2, Zone3ColorHex = z3, Zone4ColorHex = z4,
+                Zone1Brightness = ZoneBrightnessArray[0], Zone2Brightness = ZoneBrightnessArray[1],
+                Zone3Brightness = ZoneBrightnessArray[2], Zone4Brightness = ZoneBrightnessArray[3],
                 EffectTag = _lightingEffectTag, PresetTheme = _selectedZonePreset,
                 PowerModeColors = new(),
                 Direction = HasKeyboardLightingDirection ? KeyboardLightingDirection : _keyboardLightingDirection,
@@ -135,9 +137,10 @@ public partial class MainViewModel
                         mode is 3 or 4 && keyboard.Direction is int direction ? AcerHidLightingProtocol.NativeDirection(direction) : (byte)1);
                 else
                 {
+                    var scaledZones = keyboard.BuildEffectiveZoneColors();
                     _hw.SetRgbAllZones(
-                        ColorTranslator.FromHtml(keyboard.Zone1ColorHex), ColorTranslator.FromHtml(keyboard.Zone2ColorHex),
-                        ColorTranslator.FromHtml(keyboard.Zone3ColorHex), ColorTranslator.FromHtml(keyboard.Zone4ColorHex), brightness);
+                        scaledZones[0], scaledZones[1],
+                        scaledZones[2], scaledZones[3], brightness);
                 }
             }
             _hw.SetKbdBacklightTimeoutSeconds(keyboard.BacklightTimeoutSeconds);

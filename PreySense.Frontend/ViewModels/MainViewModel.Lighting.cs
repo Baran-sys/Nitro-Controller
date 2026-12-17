@@ -17,6 +17,24 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private int _selectedRgbZone = 1;
         [ObservableProperty] private string _selectedHexColor = "#00AEC7";
         private readonly string[] _zoneHexColors = { "#00AEC7", "#00AEC7", "#00E5FF", "#00E5FF" };
+        private int[]? _zoneBrightness = { 100, 100, 100, 100 };
+        private int[] ZoneBrightnessArray => _zoneBrightness ??= new[] { 100, 100, 100, 100 };
+        private int _selectedZoneBrightness = 100;
+        public int SelectedZoneBrightness
+        {
+            get => _selectedZoneBrightness;
+            set
+            {
+                int clamped = Math.Clamp(value, 0, 100);
+                if (_selectedZoneBrightness == clamped) return;
+                _selectedZoneBrightness = clamped;
+                OnPropertyChanged();
+                if (_isSyncingZoneColor || _isLoadingLighting) return;
+                int idx = Math.Clamp(SelectedRgbZone - 1, 0, 3);
+                ZoneBrightnessArray[idx] = clamped;
+                ScheduleKeyboardLightingCommit();
+            }
+        }
         // Preserves the user's last non-Mode static zone colors so toggling Mode lighting on and off never wipes them.
         private readonly string[] _savedStaticZoneHexColors = { "#00AEC7", "#00AEC7", "#00E5FF", "#00E5FF" };
         private string _savedStaticSelectedHexColor = "#00AEC7";
@@ -298,7 +316,9 @@ namespace PreySense.Frontend.ViewModels
                 return;
 
             _isSyncingZoneColor = true;
-            SelectedHexColor = _zoneHexColors[Math.Clamp(value - 1, 0, 3)];
+            int zIdx = Math.Clamp(value - 1, 0, 3);
+            SelectedHexColor = _zoneHexColors[zIdx];
+            SelectedZoneBrightness = ZoneBrightnessArray[zIdx];
             _isSyncingZoneColor = false;
         }
 
@@ -992,9 +1012,16 @@ namespace PreySense.Frontend.ViewModels
                 _zoneHexColors[1] = NormalizeHex(kbd.Zone2ColorHex);
                 _zoneHexColors[2] = NormalizeHex(kbd.Zone3ColorHex);
                 _zoneHexColors[3] = NormalizeHex(kbd.Zone4ColorHex);
+                var zb = ZoneBrightnessArray;
+                zb[0] = Math.Clamp(kbd.Zone1Brightness, 0, 100);
+                zb[1] = Math.Clamp(kbd.Zone2Brightness, 0, 100);
+                zb[2] = Math.Clamp(kbd.Zone3Brightness, 0, 100);
+                zb[3] = Math.Clamp(kbd.Zone4Brightness, 0, 100);
                 SnapshotStaticZoneColors();
                 NotifyZoneColorProperties();
-                SelectedHexColor = _zoneHexColors[Math.Clamp(SelectedRgbZone - 1, 0, 3)];
+                int activeZoneIdx = Math.Clamp(SelectedRgbZone - 1, 0, 3);
+                SelectedHexColor = _zoneHexColors[activeZoneIdx];
+                SelectedZoneBrightness = zb[activeZoneIdx];
                 _lightingEffectTag = string.IsNullOrWhiteSpace(kbd.EffectTag) ? "MODE" : kbd.EffectTag;
                 if (!_lightingEffectTag.Equals("MODE", StringComparison.OrdinalIgnoreCase) &&
                     !_lightingEffectTag.Equals("HW:Mode", StringComparison.OrdinalIgnoreCase))
@@ -1181,6 +1208,7 @@ namespace PreySense.Frontend.ViewModels
                     CustomEffectMode.SolarFlare => "Solar Flare",
                     CustomEffectMode.ScreenAmbient => "Screen Ambient",
                     CustomEffectMode.AmbientBeat => "Ambient + Beat",
+                    CustomEffectMode.ReactiveTyping => "Reactive Typing",
                     _ => effect.ToString()
                 };
             }

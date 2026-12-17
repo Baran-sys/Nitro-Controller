@@ -95,57 +95,69 @@ namespace PreySense.Frontend
                 var cover = cfg.Lighting.Cover;
                 using var wmi = new PreySense.Helpers.WmiController();
 
-                bool isMode = string.Equals(keyboard.EffectTag, "MODE", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(keyboard.EffectTag, "HW:Mode", StringComparison.OrdinalIgnoreCase);
-                byte brightness = keyboard.IsOff
-                    ? (byte)0
-                    : (byte)Math.Clamp(isMode ? cfg.Lighting.ModeBrightness : keyboard.Brightness, 0, 100);
-
-                if (isMode)
+                // Wait for Winmgmt / Acer ACPI WMI or HID RGB transport to finish initializing at boot.
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 10_000)
                 {
-                    byte activeMode = cfg.Session.ActivePowerMode;
-                    var (z1, z2, z3, z4) = PreySense.Rgb.ModeKeyLighting.GetZoneColors(
-                        activeMode,
-                        new PreySense.Core.Configuration.DeviceLightingConfig { PowerModeColors = cfg.Lighting.PowerModeColors });
-                    wmi.SetZoneColors(new[]
+                    if (wmi.IsEnekRgbAvailable || wmi.OemLighting.HasKeyboard || wmi.GetWmiObject() != null)
+                        break;
+                    System.Threading.Thread.Sleep(400);
+                }
+
+                void ApplyOnce()
+                {
+                    bool isMode = string.Equals(keyboard.EffectTag, "MODE", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(keyboard.EffectTag, "HW:Mode", StringComparison.OrdinalIgnoreCase);
+                    byte brightness = keyboard.IsOff
+                        ? (byte)0
+                        : (byte)Math.Clamp(isMode ? cfg.Lighting.ModeBrightness : keyboard.Brightness, 0, 100);
+
+                    if (isMode)
                     {
-                        System.Drawing.ColorTranslator.FromHtml(z1),
-                        System.Drawing.ColorTranslator.FromHtml(z2),
-                        System.Drawing.ColorTranslator.FromHtml(z3),
-                        System.Drawing.ColorTranslator.FromHtml(z4)
-                    }, brightness);
-                }
-                else if (keyboard.EffectTag.StartsWith("HW:", StringComparison.Ordinal)
-                    && int.TryParse(keyboard.EffectTag.AsSpan(3), out int hwMode)
-                    && hwMode != 0)
-                {
-                    var color = System.Drawing.ColorTranslator.FromHtml(keyboard.SelectedColorHex);
-                    byte speed = (byte)Math.Clamp((int)Math.Round(keyboard.Speed / 10.0), 1, 9);
-                    byte direction = hwMode is 3 or 4 && keyboard.Direction is int dir
-                        ? PreySense.Rgb.AcerHidLightingProtocol.NativeDirection(dir)
-                        : (byte)1;
-                    wmi.SetRgbMode(hwMode, color.R, color.G, color.B, brightness, speed, direction);
-                }
-                else
-                {
-                    wmi.SetZoneColors(new[]
+                        byte activeMode = cfg.Session.ActivePowerMode;
+                        var (z1, z2, z3, z4) = PreySense.Rgb.ModeKeyLighting.GetZoneColors(
+                            activeMode,
+                            new PreySense.Core.Configuration.DeviceLightingConfig { PowerModeColors = cfg.Lighting.PowerModeColors });
+                        wmi.SetZoneColors(new[]
+                        {
+                            System.Drawing.ColorTranslator.FromHtml(z1),
+                            System.Drawing.ColorTranslator.FromHtml(z2),
+                            System.Drawing.ColorTranslator.FromHtml(z3),
+                            System.Drawing.ColorTranslator.FromHtml(z4)
+                        }, brightness);
+                    }
+                    else if (keyboard.EffectTag.StartsWith("HW:", StringComparison.Ordinal)
+                        && int.TryParse(keyboard.EffectTag.AsSpan(3), out int hwMode)
+                        && hwMode != 0)
                     {
-                        System.Drawing.ColorTranslator.FromHtml(keyboard.Zone1ColorHex),
-                        System.Drawing.ColorTranslator.FromHtml(keyboard.Zone2ColorHex),
-                        System.Drawing.ColorTranslator.FromHtml(keyboard.Zone3ColorHex),
-                        System.Drawing.ColorTranslator.FromHtml(keyboard.Zone4ColorHex)
-                    }, brightness);
+                        var color = System.Drawing.ColorTranslator.FromHtml(keyboard.SelectedColorHex);
+                        byte speed = (byte)Math.Clamp((int)Math.Round(keyboard.Speed / 10.0), 1, 9);
+                        byte direction = hwMode is 3 or 4 && keyboard.Direction is int dir
+                            ? PreySense.Rgb.AcerHidLightingProtocol.NativeDirection(dir)
+                            : (byte)1;
+                        wmi.SetRgbMode(hwMode, color.R, color.G, color.B, brightness, speed, direction);
+                    }
+                    else
+                    {
+                        wmi.SetZoneColors(keyboard.BuildEffectiveZoneColors(), brightness);
+                    }
+
+                    wmi.SetLedTimeoutSeconds(keyboard.BacklightTimeoutSeconds);
+
+                    if (cover.Enabled && cover.Brightness > 0)
+                    {
+                        var coverColor = System.Drawing.ColorTranslator.FromHtml(cover.ColorHex);
+                        wmi.SetLogoLighting(cover.Mode, coverColor.R, coverColor.G, coverColor.B, (byte)Math.Clamp(cover.Brightness, 0, 100), (byte)Math.Clamp(cover.Speed, 0, 100), true);
+                    }
                 }
 
-                wmi.SetLedTimeoutSeconds(keyboard.BacklightTimeoutSeconds);
+                // Pass 1: apply immediately as soon as WMI/HID is up.
+                ApplyOnce();
+                // Pass 2: reinforce after 2.5s to override any late Windows ACPI/HID init reset to default Nitro Red.
+                System.Threading.Thread.Sleep(2500);
+                ApplyOnce();
 
-                if (cover.Enabled && cover.Brightness > 0)
-                {
-                    var coverColor = System.Drawing.ColorTranslator.FromHtml(cover.ColorHex);
-                    wmi.SetLogoLighting(cover.Mode, coverColor.R, coverColor.G, coverColor.B, (byte)Math.Clamp(cover.Brightness, 0, 100), (byte)Math.Clamp(cover.Speed, 0, 100), true);
-                }
-
-                AppLogger.Log($"[BootLighting] Applied saved pre-logon lighting (effect={keyboard.EffectTag}, brightness={brightness}%).");
+                AppLogger.Log($"[BootLighting] Applied pre-logon lighting with 2-pass verification (effect={keyboard.EffectTag}, brightness={(keyboard.IsOff ? 0 : keyboard.Brightness)}%, wait={sw.ElapsedMilliseconds}ms).");
             }
             catch (Exception ex)
             {

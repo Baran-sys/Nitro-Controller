@@ -33,7 +33,8 @@ namespace PreySense.Rgb
         BioHazard = 24,
         SolarFlare = 25,
         ScreenAmbient = 26,
-        AmbientBeat = 27
+        AmbientBeat = 27,
+        ReactiveTyping = 28
     }
 
     /// <summary>
@@ -66,6 +67,9 @@ namespace PreySense.Rgb
         private PreySense.Audio.SystemAudioPeakMeter? _audioPeakMeter;
         private double _beatEnvelope;
         private long _lastBeatTicks;
+        private readonly double[] _typingEnergy = new double[4];
+        private long _lastTypingTicks;
+        private bool _typingSubscribed;
         private Color? _modeFlashColor;
         private long _modeFlashUntilTicks;
         private static readonly Color[] IdleOffFrame =
@@ -212,6 +216,19 @@ namespace PreySense.Rgb
             }
 
             KeyboardActivity.NoteKeyDown();
+            if (mode == CustomEffectMode.ReactiveTyping)
+            {
+                lock (_lock)
+                {
+                    Array.Clear(_typingEnergy, 0, 4);
+                    _lastTypingTicks = Stopwatch.GetTimestamp();
+                    if (!_typingSubscribed)
+                    {
+                        KeyboardActivity.KeyPressed += OnReactiveKeyPressed;
+                        _typingSubscribed = true;
+                    }
+                }
+            }
 
             _animationTask = Task.Run(() => AnimationLoopAsync(token));
             AppLogger.Log($"CustomLightingEffectsEngine: Started effect {mode} (speed={speed}, brightness={brightness}).");
@@ -278,6 +295,11 @@ namespace PreySense.Rgb
         {
             lock (_lock)
             {
+                if (_typingSubscribed)
+                {
+                    KeyboardActivity.KeyPressed -= OnReactiveKeyPressed;
+                    _typingSubscribed = false;
+                }
                 _currentMode = CustomEffectMode.None;
                 _idleDimmed = false;
                 if (_cts != null)
@@ -473,6 +495,11 @@ namespace PreySense.Rgb
                             }
                             break;
 
+                        case CustomEffectMode.ReactiveTyping:
+                            hwThrottleMs = _wmi.IsEnekRgbAvailable ? 45 : 140;
+                            GenerateReactiveTypingFrame(frame);
+                            break;
+
                         default:
                             for (int i = 0; i < 4; i++) frame[i] = _zoneColors[i];
                             break;
@@ -585,6 +612,56 @@ namespace PreySense.Rgb
         }
 
         #region Effect Generators
+
+        private void OnReactiveKeyPressed(int vkCode)
+        {
+            int zone = KeyboardActivity.MapVkCodeToZone(vkCode);
+            lock (_lock)
+            {
+                _typingEnergy[zone] = 1.0;
+                if (zone > 0) _typingEnergy[zone - 1] = Math.Max(_typingEnergy[zone - 1], 0.38);
+                if (zone < 3) _typingEnergy[zone + 1] = Math.Max(_typingEnergy[zone + 1], 0.38);
+                _forceHwDispatch = true;
+            }
+        }
+
+        private void GenerateReactiveTypingFrame(Color[] frame)
+        {
+            long now = Stopwatch.GetTimestamp();
+            double dtMs = _lastTypingTicks > 0
+                ? Math.Clamp(Stopwatch.GetElapsedTime(_lastTypingTicks, now).TotalMilliseconds, 8.0, 250.0)
+                : 28.0;
+            _lastTypingTicks = now;
+
+            // Speed slider controls fade-out responsiveness (higher speed = snappier decay).
+            double decayTauMs = Math.Clamp(520.0 - (_speed * 3.8), 110.0, 520.0);
+            double decayFactor = Math.Exp(-dtMs / decayTauMs);
+
+            Color brush;
+            double[] energy = new double[4];
+            lock (_lock)
+            {
+                brush = _activeBrushColor.IsEmpty ? Color.FromArgb(0, 229, 255) : _activeBrushColor;
+                for (int i = 0; i < 4; i++)
+                {
+                    _typingEnergy[i] *= decayFactor;
+                    if (_typingEnergy[i] < 0.01) _typingEnergy[i] = 0.0;
+                    energy[i] = _typingEnergy[i];
+                }
+            }
+
+            const double baseGlow = 0.16;
+            for (int i = 0; i < 4; i++)
+            {
+                double intensity = baseGlow + (1.0 - baseGlow) * energy[i];
+                // Subtle white-hot highlight right on keystroke peak for tactile pop.
+                double whiteLift = Math.Max(0.0, (energy[i] - 0.72) / 0.28) * 0.35;
+                int r = Math.Clamp((int)Math.Round((brush.R * intensity) + (255 - brush.R * intensity) * whiteLift), 0, 255);
+                int g = Math.Clamp((int)Math.Round((brush.G * intensity) + (255 - brush.G * intensity) * whiteLift), 0, 255);
+                int b = Math.Clamp((int)Math.Round((brush.B * intensity) + (255 - brush.B * intensity) * whiteLift), 0, 255);
+                frame[i] = Color.FromArgb(r, g, b);
+            }
+        }
 
         private void GenerateRainbowCycleFrame(Color[] frame, double step)
         {

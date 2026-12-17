@@ -20,7 +20,16 @@ public partial class MainWindow
                 ShowInTaskbar = true;
                 Topmost = true;
                 if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-                if (!IsVisible) Show();
+                bool wasHidden = !IsVisible;
+                if (wasHidden)
+                {
+                    Opacity = 0;
+                    Show();
+                    BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(135))
+                    {
+                        EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
+                    });
+                }
                 foreach (Window window in _visibilitySession.HiddenWindows)
                 {
                     try

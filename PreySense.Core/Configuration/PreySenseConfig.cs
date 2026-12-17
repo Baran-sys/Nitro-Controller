@@ -668,10 +668,41 @@ namespace PreySense.Core.Configuration
         public string Zone2ColorHex { get; set; } = "#00AEC7";
         public string Zone3ColorHex { get; set; } = "#00E5FF";
         public string Zone4ColorHex { get; set; } = "#00E5FF";
+        public int Zone1Brightness { get; set; } = 100;
+        public int Zone2Brightness { get; set; } = 100;
+        public int Zone3Brightness { get; set; } = 100;
+        public int Zone4Brightness { get; set; } = 100;
         public string EffectTag { get; set; } = "MODE";
         public string PresetTheme { get; set; } = "Mode";
         /// <summary>Dedicated lighting off switch that preserves saved effect, brightness, and zone colors.</summary>
         public bool IsOff { get; set; } = false;
+
+        /// <summary>
+        /// Scales each zone's static RGB color by its individual Zone1..4Brightness (0-100%)
+        /// when SyncZones is false, so per-zone brightness works on both ENEK HID and 4-zone WMI keyboards.
+        /// </summary>
+        public System.Drawing.Color[] BuildEffectiveZoneColors()
+        {
+            string[] hexes = { Zone1ColorHex, Zone2ColorHex, Zone3ColorHex, Zone4ColorHex };
+            int[] levels = { Zone1Brightness, Zone2Brightness, Zone3Brightness, Zone4Brightness };
+            var result = new System.Drawing.Color[4];
+            for (int i = 0; i < 4; i++)
+            {
+                System.Drawing.Color c;
+                try { c = System.Drawing.ColorTranslator.FromHtml(hexes[i]); }
+                catch { c = System.Drawing.Color.FromArgb(0, 174, 199); }
+                if (!SyncZones)
+                {
+                    double scale = Math.Clamp(levels[i], 0, 100) / 100.0;
+                    c = System.Drawing.Color.FromArgb(
+                        Math.Clamp((int)Math.Round(c.R * scale), 0, 255),
+                        Math.Clamp((int)Math.Round(c.G * scale), 0, 255),
+                        Math.Clamp((int)Math.Round(c.B * scale), 0, 255));
+                }
+                result[i] = c;
+            }
+            return result;
+        }
     }
 
     public sealed class CoverLightingConfig

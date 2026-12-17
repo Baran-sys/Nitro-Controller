@@ -425,6 +425,40 @@ namespace PreySense.Frontend.ViewModels
         private void OnSessionEnding(object sender, SessionEndingEventArgs e)
         {
             PersistSessionSettings();
+            try
+            {
+                // Flush static/mode colors + exact brightness to EC/WMI before Windows shuts down
+                // so reboot / dual-boot / POST wakes with the saved color & brightness instead of stale effect state.
+                if (_hw is ProductionHardwareService prod)
+                {
+                    prod.LightingEngine.StopAndWait();
+                    var cfg = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent();
+                    var kbd = cfg.Lighting.Keyboard;
+                    bool isMode = string.Equals(kbd.EffectTag, "MODE", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(kbd.EffectTag, "HW:Mode", StringComparison.OrdinalIgnoreCase);
+                    byte brightness = kbd.IsOff
+                        ? (byte)0
+                        : (byte)Math.Clamp(isMode ? cfg.Lighting.ModeBrightness : kbd.Brightness, 0, 100);
+                    if (isMode)
+                    {
+                        var (z1, z2, z3, z4) = PreySense.Rgb.ModeKeyLighting.GetZoneColors(
+                            ActivePowerMode,
+                            new PreySense.Core.Configuration.DeviceLightingConfig { PowerModeColors = cfg.Lighting.PowerModeColors });
+                        prod.Wmi.SetZoneColors(new[]
+                        {
+                            System.Drawing.ColorTranslator.FromHtml(z1),
+                            System.Drawing.ColorTranslator.FromHtml(z2),
+                            System.Drawing.ColorTranslator.FromHtml(z3),
+                            System.Drawing.ColorTranslator.FromHtml(z4)
+                        }, brightness);
+                    }
+                    else
+                    {
+                        prod.Wmi.SetZoneColors(kbd.BuildEffectiveZoneColors(), brightness);
+                    }
+                }
+            }
+            catch { }
             try { ReleaseCustomFans(); } catch { }
             try { _hw.RestoreDirectEcFansToAuto(); } catch { }
             try { SmartBoost?.Reset(); } catch { }
