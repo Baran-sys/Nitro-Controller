@@ -92,24 +92,6 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <Style x:Key="LiveThermalBarStyle" TargetType="{x:Type ProgressBar}">
-    <Setter Property="Height" Value="3" />
-    <Setter Property="Background" Value="{DynamicResource BorderSecondBrush}" />
-    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-    <Setter Property="Template">
-      <Setter.Value>
-        <ControlTemplate TargetType="{x:Type ProgressBar}">
-          <Grid x:Name="TemplateRoot" SnapsToDevicePixels="True">
-            <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="1.5" Opacity="0.45" />
-            <DockPanel>
-              <Border x:Name="PART_Indicator" DockPanel.Dock="Left" Background="{TemplateBinding Foreground}" CornerRadius="1.5" />
-            </DockPanel>
-          </Grid>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
-
   <Style x:Key="OriginalRButtonTileStyle" TargetType="{x:Type Button}">
     <Setter Property="Background" Value="{DynamicResource ButtonRaisedBgBrush}" />
     <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />

@@ -507,20 +507,4 @@ public class V36FeaturesTests
         Assert.IsNull(PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile("Nitro AN515-46", "AnyBoard", "1.10"));
         Assert.IsNull(PreySense.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile("Predator PHN16-71", "AnyBoard", "9.99"));
     }
-
-    [TestMethod]
-    public void MainViewModel_ComputeThermalBar_MapsProgressAndSeverity()
-    {
-        Assert.AreEqual((0.0, -1), PreySense.Frontend.ViewModels.MainViewModel.ComputeThermalBar(null, 68, 83, 100));
-        var cool = PreySense.Frontend.ViewModels.MainViewModel.ComputeThermalBar(50, 68, 83, 100);
-        Assert.AreEqual(0, cool.Severity);
-        Assert.IsGreaterThan(20.0, cool.Progress);
-
-        var warm = PreySense.Frontend.ViewModels.MainViewModel.ComputeThermalBar(75, 68, 83, 100);
-        Assert.AreEqual(1, warm.Severity);
-
-        var hot = PreySense.Frontend.ViewModels.MainViewModel.ComputeThermalBar(92, 68, 83, 100);
-        Assert.AreEqual(2, hot.Severity);
-        Assert.IsGreaterThan(80.0, hot.Progress);
-    }
 }

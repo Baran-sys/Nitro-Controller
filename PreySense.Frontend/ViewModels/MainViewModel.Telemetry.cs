@@ -12,10 +12,6 @@ public partial class MainViewModel
 {
     [ObservableProperty] private string _cpuTemperatureText = "N/A";
     [ObservableProperty] private string _gpuTemperatureText = "N/A";
-    [ObservableProperty] private double _cpuTempProgress = 0;
-    [ObservableProperty] private int _cpuTempSeverity = -1;
-    [ObservableProperty] private double _gpuTempProgress = 0;
-    [ObservableProperty] private int _gpuTempSeverity = -1;
     [ObservableProperty] private string _cpuFanText = "N/A";
     [ObservableProperty] private string _gpuFanText = "N/A";
     [ObservableProperty] private string _activeGpuDisplayMode = "N/A";
@@ -65,8 +61,6 @@ public partial class MainViewModel
         // Reopening waits for a new shared sample rather than displaying stale readings.
         CpuTemperatureText = GpuTemperatureText = CpuFanText = GpuFanText = ActiveGpuDisplayMode =
             BatteryPowerText = BatteryStateText = BatteryStatusSummaryText = "N/A";
-        CpuTempProgress = GpuTempProgress = 0;
-        CpuTempSeverity = GpuTempSeverity = -1;
         BatteryPowerState = BatteryPowerState.Unavailable;
     }
 
@@ -88,8 +82,6 @@ public partial class MainViewModel
             value is > 9500 ? previous : Format(value, " RPM");
         CpuTemperatureText = Format(snapshot.IsValid ? snapshot.CpuTemp : null, "°C");
         GpuTemperatureText = Format(snapshot.IsValid ? snapshot.GpuTemp : null, "°C");
-        (CpuTempProgress, CpuTempSeverity) = ComputeThermalBar(snapshot.IsValid ? snapshot.CpuTemp : null, warmThresholdC: 68, hotThresholdC: 83, maxScaleC: 100);
-        (GpuTempProgress, GpuTempSeverity) = ComputeThermalBar(snapshot.IsValid ? snapshot.GpuTemp : null, warmThresholdC: 65, hotThresholdC: 80, maxScaleC: 95);
         CpuFanText = FormatRpm(snapshot.IsValid ? snapshot.CpuRpm : null, CpuFanText);
         GpuFanText = FormatRpm(snapshot.IsValid ? snapshot.GpuRpm : null, GpuFanText);
         ActiveGpuDisplayMode = snapshot.IsValid && !string.IsNullOrWhiteSpace(snapshot.DisplayGpuName)
@@ -117,15 +109,6 @@ public partial class MainViewModel
             UpdateBatteryCalibrationProgress(bpReading);
         }
         RetryGpuDiscoveryFromTelemetry(snapshot);
-    }
-
-    internal static (double Progress, int Severity) ComputeThermalBar(int? tempC, int warmThresholdC, int hotThresholdC, int maxScaleC)
-    {
-        if (tempC is not int t || t <= 0)
-            return (0.0, -1);
-        double progress = Math.Clamp((t - 25.0) / Math.Max(1.0, maxScaleC - 25.0) * 100.0, 4.0, 100.0);
-        int severity = t >= hotThresholdC ? 2 : (t >= warmThresholdC ? 1 : 0);
-        return (progress, severity);
     }
 
     internal static (string PowerText, string StateText, string SummaryText, BatteryPowerState State) FormatBatteryTelemetry(BatteryPowerReading? reading)
