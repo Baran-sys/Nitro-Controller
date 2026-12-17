@@ -58,6 +58,8 @@ namespace PreySense.Helpers
         private bool _lastSetManualZero = false;
         private bool _lastSetCpuManualZero = false;
         private bool _lastSetGpuManualZero = false;
+        private bool _softwareEcoActive = false;
+        private byte _softwareEcoBaseMode = 0x00;
         private bool _safeQuietIdleActive = false;
         internal Func<string, ulong, (bool success, ulong output)>? CommandOverride { get; set; }
         private byte _safeQuietIdleUserMode = 0x01;
@@ -916,7 +918,16 @@ namespace PreySense.Helpers
 
         public bool SetPowerMode(byte mode)
         {
-            if (!GetSupportedPowerModes().Contains(mode))
+            var supported = GetSupportedPowerModes();
+            bool useSoftwareEco = mode == 0x06 && !supported.Contains((byte)0x06);
+            byte hardwareMode = mode;
+
+            if (useSoftwareEco)
+            {
+                hardwareMode = supported.Contains((byte)0x00) ? (byte)0x00 : (byte)0x01;
+                AppLogger.Log($"SetPowerMode: Firmware does not expose native Eco (0x06); emulating Eco via hardware 0x{hardwareMode:X2} + Windows Power Saver.");
+            }
+            else if (!supported.Contains(mode))
             {
                 AppLogger.Log($"SetPowerMode: mode 0x{mode:X2} is not supported by firmware; ignoring.");
                 return false;
@@ -924,24 +935,26 @@ namespace PreySense.Helpers
 
             if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
             {
-                if (_ecHidClient.Value.TrySetOperatingMode(mode))
+                if (_ecHidClient.Value.TrySetOperatingMode(hardwareMode))
                 {
                     lock (_lock)
                     {
                         _safeQuietIdleActive = false;
                         _safeQuietIdleUserMode = mode;
-                        _safeQuietIdleBaseMode = mode;
+                        _safeQuietIdleBaseMode = hardwareMode;
+                        _softwareEcoActive = useSoftwareEco;
+                        _softwareEcoBaseMode = hardwareMode;
                         _fanTargetsInvalidated = true;
                     }
                     SyncWindowsPowerMode(mode);
-                    AppLogger.Log($"[SetPowerMode-Diag] SUCCESS via EC HID: mode=0x{mode:X2}");
+                    AppLogger.Log($"[SetPowerMode-Diag] SUCCESS via EC HID: mode=0x{mode:X2} (hw=0x{hardwareMode:X2}, swEco={useSoftwareEco})");
                     return true;
                 }
-                AppLogger.Log($"[SetPowerMode-Diag] EC HID write failed for 0x{mode:X2}; falling back to WMI.");
+                AppLogger.Log($"[SetPowerMode-Diag] EC HID write failed for 0x{hardwareMode:X2}; falling back to WMI.");
             }
 
-            ulong payload = (ulong)0x0B | ((ulong)mode << 8);
-            AppLogger.Log($"[SetPowerMode-Diag] START: Requesting mode 0x{mode:X2} (Payload: 0x{payload:X8})");
+            ulong payload = (ulong)0x0B | ((ulong)hardwareMode << 8);
+            AppLogger.Log($"[SetPowerMode-Diag] START: Requesting mode 0x{mode:X2} (hw=0x{hardwareMode:X2}, swEco={useSoftwareEco}, Payload: 0x{payload:X8})");
 
             var (success, rawOutput) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
             AppLogger.Log($"[SetPowerMode-Diag] SendCommand(SetGamingMiscSetting): success={success}, rawOutput=0x{rawOutput:X}");
@@ -954,14 +967,16 @@ namespace PreySense.Helpers
                 wasSafeQuietIdle = _safeQuietIdleActive;
                 _safeQuietIdleActive = false;
                 _safeQuietIdleUserMode = mode;
-                _safeQuietIdleBaseMode = mode;
+                _safeQuietIdleBaseMode = hardwareMode;
+                _softwareEcoActive = useSoftwareEco;
+                _softwareEcoBaseMode = hardwareMode;
                 _fanTargetsInvalidated = true;
             }
             if (wasSafeQuietIdle)
                 AppLogger.Log($"[SafeQuietIdle] Restored native power mode 0x{mode:X2} via SetPowerMode.");
             SyncWindowsPowerMode(mode);
-            if (TryGetRawEcPowerProfileWmi(out byte postMode) && postMode == mode)
-                AppLogger.Log($"[SetPowerMode-Diag] SUCCESS via WMI verified: mode=0x{mode:X2}");
+            if (TryGetRawEcPowerProfileWmi(out byte postMode) && postMode == hardwareMode)
+                AppLogger.Log($"[SetPowerMode-Diag] SUCCESS via WMI verified: mode=0x{mode:X2} (hw=0x{hardwareMode:X2}, swEco={useSoftwareEco})");
             else
                 AppLogger.Log($"[SetPowerMode-Diag] Command sent for 0x{mode:X2}; hardware readback pending.");
             return true;
@@ -1008,11 +1023,15 @@ namespace PreySense.Helpers
             bool safeActive;
             byte expectedBaseMode;
             byte userMode;
+            bool swEcoActive;
+            byte swEcoBase;
             lock (_lock)
             {
                 safeActive = _safeQuietIdleActive;
                 expectedBaseMode = _safeQuietIdleBaseMode;
                 userMode = _safeQuietIdleUserMode;
+                swEcoActive = _softwareEcoActive;
+                swEcoBase = _softwareEcoBaseMode;
             }
 
             if (safeActive && IsKnownOperatingMode(userMode))
@@ -1034,6 +1053,23 @@ namespace PreySense.Helpers
                 }
 
                 mode = userMode;
+                return true;
+            }
+
+            if (swEcoActive)
+            {
+                if (TryGetRawEcPowerProfileWmi(out byte rawMode))
+                {
+                    if (rawMode == swEcoBase)
+                    {
+                        mode = 0x06;
+                        return true;
+                    }
+                    lock (_lock) _softwareEcoActive = false;
+                    mode = rawMode;
+                    return true;
+                }
+                mode = 0x06;
                 return true;
             }
 

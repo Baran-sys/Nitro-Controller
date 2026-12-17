@@ -272,4 +272,80 @@ public class V36FeaturesTests
         Assert.IsTrue(App.TryParseModeCliArg("eco", out byte m6) && m6 == 6);
         Assert.IsFalse(App.TryParseModeCliArg("unknown", out _));
     }
+
+    [TestMethod]
+    public void ScreenAmbientSampler_OverlappingZonesAndPerKeyColumns_BlendSmoothly()
+    {
+        int w = 24, h = 4;
+        byte[] bgra = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int idx = (y * w + x) * 4;
+                // Left half red, right half blue -> middle zones should smoothly blend purple rather than hard split.
+                if (x < 12) bgra[idx + 2] = 255;
+                else bgra[idx + 0] = 255;
+            }
+        }
+
+        Color[] zones = new Color[4];
+        ScreenAmbientSampler.ComputeOverlappingZoneColorsFromBgra(bgra, w, h, zones, saturationBoost: 1.0);
+        Assert.IsGreaterThan(200, zones[0].R);
+        Assert.IsGreaterThan(200, zones[3].B);
+        // Zone 1 (center 0.375) blends with right half (blue > 0); Zone 2 (center 0.625) blends with left half (red > 0).
+        Assert.IsGreaterThan(0, zones[1].B);
+        Assert.IsGreaterThan(0, zones[2].R);
+
+        // Per-key 16-column sampling.
+        Color[] perKeyCols = new Color[16];
+        ScreenAmbientSampler.ComputeColumnColorsFromBgra(bgra, w, h, perKeyCols, saturationBoost: 1.0);
+        Assert.AreEqual(255, perKeyCols[0].R);
+        Assert.AreEqual(255, perKeyCols[15].B);
+    }
+
+    [TestMethod]
+    public void TelemetryCoordinator_AdaptiveIdlePolling_Follows1s3s5sPolicy()
+    {
+        try
+        {
+            TelemetryCoordinator.Reset();
+            TelemetryCoordinator.AdaptiveIdlePollingEnabled = true;
+
+            long fakeTicks = 1000L * System.Diagnostics.Stopwatch.Frequency;
+            int cpuTemp = 48;
+            TelemetryCoordinator.ConfigureSampler(
+                fullSampler: () => TelemetrySnapshot.Empty with { CpuTemp = cpuTemp, GpuTemp = 40, IsValid = true, TimestampTicks = fakeTicks, ThermalTimestampTicks = fakeTicks },
+                fanOnlySampler: () => TelemetrySnapshot.Empty with { CpuTemp = cpuTemp, GpuTemp = 40, IsValid = true, IsFanOnly = true, TimestampTicks = fakeTicks, ThermalTimestampTicks = fakeTicks },
+                timestampProvider: () => fakeTicks);
+
+            // Window open -> 1s
+            TelemetryCoordinator.SetDemand(TelemetryDemand.MainWindow | TelemetryDemand.FanController, true);
+            Assert.AreEqual(1000.0, TelemetryCoordinator.CurrentPollIntervalMs);
+
+            // Window hidden (normal) -> 3s
+            TelemetryCoordinator.SetDemand(TelemetryDemand.MainWindow, false);
+            Assert.AreEqual(3000.0, TelemetryCoordinator.CurrentPollIntervalMs);
+
+            // Cool & stable (<70C) for >= 30s -> 5s
+            TelemetryCoordinator.Poll();
+            fakeTicks += 3L * System.Diagnostics.Stopwatch.Frequency;
+            TelemetryCoordinator.Poll(); // starts stable timer
+            fakeTicks += 31L * System.Diagnostics.Stopwatch.Frequency;
+            TelemetryCoordinator.Poll();
+            TelemetryCoordinator.SetDemand(TelemetryDemand.SmartBoost, true); // triggers schedule refresh
+            Assert.AreEqual(5000.0, TelemetryCoordinator.CurrentPollIntervalMs);
+
+            // Sudden heat spike (>=70C) -> immediately snaps back to 1s
+            cpuTemp = 78;
+            fakeTicks += 5L * System.Diagnostics.Stopwatch.Frequency;
+            TelemetryCoordinator.Poll();
+            TelemetryCoordinator.SetDemand(TelemetryDemand.SmartBoost, false);
+            Assert.AreEqual(1000.0, TelemetryCoordinator.CurrentPollIntervalMs);
+        }
+        finally
+        {
+            TelemetryCoordinator.Reset();
+        }
+    }
 }

@@ -57,6 +57,8 @@ public partial class MainViewModel
     private double _watchdogGpuRefTargetRpm = double.NaN;
     private DateTime? _directEcZeroCpuLatchStartUtc;
     private DateTime? _directEcZeroGpuLatchStartUtc;
+    private DateTime? _hotZeroRpmLockStartUtc;
+    private DateTime? _lastHotZeroRpmRecoveryUtc;
     private int _directEcConsecutiveWatchdogHits;
 
     private const int SensorLossFailsafeMisses = 3;
@@ -328,6 +330,7 @@ public partial class MainViewModel
         _watchdogGpuRefTargetRpm = double.NaN;
         _directEcZeroCpuLatchStartUtc = null;
         _directEcZeroGpuLatchStartUtc = null;
+        _hotZeroRpmLockStartUtc = null;
         _directEcConsecutiveWatchdogHits = 0;
     }
 
@@ -555,6 +558,59 @@ public partial class MainViewModel
             else if (ecLatencyMs < 500.0)
             {
                 SetEcContentionWarningLocked(false, string.Empty);
+            }
+
+            if (hasValidTemp)
+            {
+                // Unconditional hot zero-RPM safety guard: regardless of Auto/Custom/Direct-EC state
+                // or whether _directEcOverrideActive is tracked (e.g. orphaned INIT=0 from a prior crash/restart),
+                // never allow fans to remain stalled at 0 RPM under high load (CPU >= 72C or GPU >= 68C).
+                bool cpuHotZero = telemetry.CpuTemp >= 72 && telemetry.CpuRpm == 0;
+                bool gpuHotZero = gpuTemp >= 68 && telemetry.GpuRpm == 0;
+                if (cpuHotZero || gpuHotZero)
+                {
+                    _hotZeroRpmLockStartUtc ??= nowUtc;
+                    bool urgent = telemetry.CpuTemp >= 85 || gpuTemp >= 80;
+                    double elapsedSec = (nowUtc - _hotZeroRpmLockStartUtc.Value).TotalSeconds;
+                    bool cooldownReady = !_lastHotZeroRpmRecoveryUtc.HasValue
+                        || (nowUtc - _lastHotZeroRpmRecoveryUtc.Value).TotalSeconds >= 4.0;
+                    if ((urgent || elapsedSec >= 3.0) && cooldownReady)
+                    {
+                        _lastHotZeroRpmRecoveryUtc = nowUtc;
+                        AppLogger.Error(
+                            $"[FanSafety] Hot 0-RPM stall detected (CPU={telemetry.CpuTemp}°C/{telemetry.CpuRpm} RPM, GPU={gpuTemp}°C/{telemetry.GpuRpm} RPM); forcing Direct-EC unlock + active cooling.");
+                        try { _hw.RestoreDirectEcFansToAuto(); } catch { }
+                        _directEcOverrideActive = false;
+                        _sentDirectEcCpuLevel = null;
+                        _sentDirectEcGpuLevel = null;
+                        _hw.InvalidateFanTargets();
+                        _sentCpuFan = null;
+                        _sentGpuFan = null;
+                        _sentManualZero = false;
+                        _sentCpuManualZero = false;
+                        _sentGpuManualZero = false;
+                        _autoFanModeApplied = false;
+                        _nextFanRetryUtc = null;
+
+                        if (urgent)
+                        {
+                            // Immediately command high cooling via WMI after releasing any Direct-EC lock.
+                            try { _hw.SetFanMode(0, 0); } catch { }
+                            try { _hw.SetFanSpeeds(90, 90); } catch { }
+                            _sentCpuFan = 90;
+                            _sentGpuFan = 90;
+                            _wmiFanOverrideLatched = true;
+                        }
+                        else
+                        {
+                            try { _hw.SetFanMode(0, 0); } catch { }
+                        }
+                    }
+                }
+                else
+                {
+                    _hotZeroRpmLockStartUtc = null;
+                }
             }
 
             ThermalLimits limits = _hw.GetThermalLimits();
@@ -955,14 +1011,14 @@ public partial class MainViewModel
 
                 if (directEcThermalEmergency)
                 {
-                    if (_directEcOverrideActive)
-                    {
-                        AppLogger.Log($"[DirectEC] Thermal emergency guard (CPU {telemetry.CpuTemp}°C, GPU {gpuTemp}°C); restoring EC Auto.");
-                        _hw.RestoreDirectEcFansToAuto();
-                        _directEcOverrideActive = false;
-                        _sentDirectEcCpuLevel = null;
-                        _sentDirectEcGpuLevel = null;
-                    }
+                    // Always release Direct-EC INIT=0 unconditionally on thermal emergency,
+                    // even if _directEcOverrideActive was false after a restart or mode glitch.
+                    AppLogger.Log($"[DirectEC] Thermal emergency guard (CPU {telemetry.CpuTemp}°C, GPU {gpuTemp}°C); restoring EC Auto unconditionally.");
+                    _hw.RestoreDirectEcFansToAuto();
+                    _directEcOverrideActive = false;
+                    _sentDirectEcCpuLevel = null;
+                    _sentDirectEcGpuLevel = null;
+                    _hw.InvalidateFanTargets();
                     // Fall through to standard WMI emergency cooling path below.
                 }
                 else

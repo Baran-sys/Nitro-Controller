@@ -40,6 +40,11 @@ namespace PreySense.Frontend.Services
         private const int IMAGE_ICON = 1;
         private const uint LR_LOADFROMFILE = 0x00000010;
         private const int IDI_APPLICATION = 32512;
+        private const int SM_CXSMICON = 49;
+        private const int SM_CYSMICON = 50;
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct NOTIFYICONDATA
@@ -311,23 +316,41 @@ namespace PreySense.Frontend.Services
             {
                 string label = Math.Clamp(tempC, 0, 99).ToString();
                 var textColor = tempC >= 83
-                    ? System.Drawing.Color.FromArgb(255, 92, 92)
+                    ? System.Drawing.Color.FromArgb(255, 82, 82)
                     : tempC >= 68
-                        ? System.Drawing.Color.FromArgb(255, 190, 64)
-                        : System.Drawing.Color.FromArgb(0, 224, 240);
+                        ? System.Drawing.Color.FromArgb(255, 196, 54)
+                        : System.Drawing.Color.FromArgb(245, 250, 255);
 
-                using var bmp = new System.Drawing.Bitmap(16, 16, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                // Render at native taskbar small-icon DPI size (minimum 32x32) so Windows never upscales a blurry 16x16 bitmap.
+                int size = Math.Max(32, Math.Max(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON)));
+                using var bmp = new System.Drawing.Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
                 using var g = System.Drawing.Graphics.FromImage(bmp);
-                g.Clear(System.Drawing.Color.FromArgb(210, 18, 20, 26));
-                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
-                using var font = new System.Drawing.Font("Segoe UI", 8.5f, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
-                using var brush = new System.Drawing.SolidBrush(textColor);
-                using var sf = new System.Drawing.StringFormat
+                g.Clear(System.Drawing.Color.Transparent);
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.HighQuality;
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+
+                // Bold tall font filling ~80% of icon height for instant readability on both dark and light taskbars.
+                float fontSize = size * (label.Length >= 2 ? 0.68f : 0.78f);
+                using var font = new System.Drawing.Font("Bahnschrift", fontSize, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
+                using var sf = new System.Drawing.StringFormat(System.Drawing.StringFormatFlags.NoWrap | System.Drawing.StringFormatFlags.NoClip)
                 {
                     Alignment = System.Drawing.StringAlignment.Center,
                     LineAlignment = System.Drawing.StringAlignment.Center
                 };
-                g.DrawString(label, font, brush, new System.Drawing.RectangleF(-1, 0, 18, 16), sf);
+
+                var rect = new System.Drawing.RectangleF(-size * 0.06f, size * 0.04f, size * 1.12f, size * 0.96f);
+
+                // Crisp 1px dark contrast halo so text stays razor-sharp over any taskbar color/wallpaper.
+                float outline = Math.Max(1.0f, size / 24.0f);
+                using var shadowBrush = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(230, 10, 12, 16));
+                g.DrawString(label, font, shadowBrush, new System.Drawing.RectangleF(rect.X - outline, rect.Y, rect.Width, rect.Height), sf);
+                g.DrawString(label, font, shadowBrush, new System.Drawing.RectangleF(rect.X + outline, rect.Y, rect.Width, rect.Height), sf);
+                g.DrawString(label, font, shadowBrush, new System.Drawing.RectangleF(rect.X, rect.Y - outline, rect.Width, rect.Height), sf);
+                g.DrawString(label, font, shadowBrush, new System.Drawing.RectangleF(rect.X, rect.Y + outline, rect.Width, rect.Height), sf);
+
+                using var textBrush = new System.Drawing.SolidBrush(textColor);
+                g.DrawString(label, font, textBrush, rect, sf);
                 return bmp.GetHicon();
             }
             catch

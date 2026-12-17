@@ -17,6 +17,9 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private int _selectedRgbZone = 1;
         [ObservableProperty] private string _selectedHexColor = "#00AEC7";
         private readonly string[] _zoneHexColors = { "#00AEC7", "#00AEC7", "#00E5FF", "#00E5FF" };
+        // Preserves the user's last non-Mode static zone colors so toggling Mode lighting on and off never wipes them.
+        private readonly string[] _savedStaticZoneHexColors = { "#00AEC7", "#00AEC7", "#00E5FF", "#00E5FF" };
+        private string _savedStaticSelectedHexColor = "#00AEC7";
         private bool _isSyncingZoneColor;
         private LightingLedEditor[]? _zoneColorChoices;
         public IReadOnlyList<LightingLedEditor> ZoneColorChoices => _zoneColorChoices ??=
@@ -580,6 +583,7 @@ namespace PreySense.Frontend.ViewModels
             _zoneHexColors[1] = ToRgbHex(colors[1]);
             _zoneHexColors[2] = ToRgbHex(colors[2]);
             _zoneHexColors[3] = ToRgbHex(colors[3]);
+            SnapshotStaticZoneColors();
             NotifyZoneColorProperties();
             _isSyncingZoneColor = true;
             SelectedHexColor = _zoneHexColors[Math.Clamp(SelectedRgbZone - 1, 0, 3)];
@@ -588,14 +592,53 @@ namespace PreySense.Frontend.ViewModels
             ScheduleKeyboardLightingCommit();
         }
 
+        private void SnapshotStaticZoneColors()
+        {
+            if (_zoneHexColors is null || _savedStaticZoneHexColors is null)
+                return;
+            for (int i = 0; i < 4; i++)
+                _savedStaticZoneHexColors[i] = _zoneHexColors[i];
+            _savedStaticSelectedHexColor = _zoneHexColors[Math.Clamp(SelectedRgbZone - 1, 0, 3)];
+        }
+
+        private void RestoreStaticZoneColors()
+        {
+            if (_zoneHexColors is null || _savedStaticZoneHexColors is null)
+                return;
+            for (int i = 0; i < 4; i++)
+                _zoneHexColors[i] = _savedStaticZoneHexColors[i];
+            NotifyZoneColorProperties();
+            _isSyncingZoneColor = true;
+            SelectedHexColor = _zoneHexColors[Math.Clamp(SelectedRgbZone - 1, 0, 3)];
+            _isSyncingZoneColor = false;
+        }
+
         public void SetLightingEffect(string tag)
         {
             if (string.IsNullOrWhiteSpace(tag))
                 return;
-            if (!tag.Equals("MODE", StringComparison.OrdinalIgnoreCase) &&
-                !tag.Equals("HW:Mode", StringComparison.OrdinalIgnoreCase))
+
+            bool wasMode = _lightingEffectTag.Equals("MODE", StringComparison.OrdinalIgnoreCase)
+                || _lightingEffectTag.Equals("HW:Mode", StringComparison.OrdinalIgnoreCase);
+            bool enteringMode = tag.Equals("MODE", StringComparison.OrdinalIgnoreCase)
+                || tag.Equals("HW:Mode", StringComparison.OrdinalIgnoreCase);
+
+            if (!wasMode && enteringMode)
+            {
+                // Snapshot static colors before Mode lighting paints mode-specific preview colors.
+                SnapshotStaticZoneColors();
+            }
+
+            if (!enteringMode)
                 _lastNonModeEffectTag = tag;
             _lightingEffectTag = tag;
+
+            if (wasMode && !enteringMode)
+            {
+                // Leaving Mode lighting: restore the user's saved static zone colors immediately.
+                RestoreStaticZoneColors();
+            }
+
             NotifyKeyboardLightingDirection();
             UpdateKeyboardForMode(ActivePowerMode);
             OnPropertyChanged(nameof(LightingEffectTag));
@@ -949,6 +992,7 @@ namespace PreySense.Frontend.ViewModels
                 _zoneHexColors[1] = NormalizeHex(kbd.Zone2ColorHex);
                 _zoneHexColors[2] = NormalizeHex(kbd.Zone3ColorHex);
                 _zoneHexColors[3] = NormalizeHex(kbd.Zone4ColorHex);
+                SnapshotStaticZoneColors();
                 NotifyZoneColorProperties();
                 SelectedHexColor = _zoneHexColors[Math.Clamp(SelectedRgbZone - 1, 0, 3)];
                 _lightingEffectTag = string.IsNullOrWhiteSpace(kbd.EffectTag) ? "MODE" : kbd.EffectTag;
@@ -982,12 +1026,16 @@ namespace PreySense.Frontend.ViewModels
             {
                 for (int i = 0; i < 4; i++)
                     _zoneHexColors[i] = normalized;
+                if (!IsModeLightingEnabled)
+                    SnapshotStaticZoneColors();
                 NotifyZoneColorProperties();
                 return;
             }
 
             int idx = Math.Clamp(SelectedRgbZone - 1, 0, 3);
             _zoneHexColors[idx] = normalized;
+            if (!IsModeLightingEnabled)
+                SnapshotStaticZoneColors();
             NotifyZoneColorProperties(idx);
         }
 

@@ -23,7 +23,9 @@ namespace PreySense.Frontend.ViewModels
         private bool _updatingLcdOverdrive;
 
         // DTS:X Ultra / Acer TrueHarmony (DTS APO4)
+        [ObservableProperty] private bool _isDtsInstalled = false;
         [ObservableProperty] private bool _isDtsAvailable = false;
+        [ObservableProperty] private bool _isDtsServiceStopped = false;
         [ObservableProperty] private string _dtsStatusText = string.Empty;
         [ObservableProperty] private PreySense.Core.Audio.DtsPresetOption? _selectedDtsPreset;
         public ObservableCollection<PreySense.Core.Audio.DtsPresetOption> DtsPresets { get; } = new();
@@ -33,6 +35,30 @@ namespace PreySense.Frontend.ViewModels
         public ObservableCollection<PreySense.Helpers.DisplayManager.AttachedMonitorInfo> AttachedMonitors { get; } = new();
         [ObservableProperty] private PreySense.Helpers.DisplayManager.AttachedMonitorInfo? _selectedMonitor;
         public bool HasMultipleMonitors => AttachedMonitors.Count > 1;
+        public string ActiveMonitorEdidLabel => SelectedMonitor?.FriendlyName ?? string.Empty;
+
+        [RelayCommand]
+        public void ToggleLcdOverdrive()
+        {
+            if (!IsLcdOverdriveSupported) return;
+            IsLcdOverdriveEnabled = !IsLcdOverdriveEnabled;
+        }
+
+        [RelayCommand]
+        public async Task EnableDtsServiceAsync()
+        {
+            if (_disposed) return;
+            DiagnosticMessage = "Starting DTS APO4 service...";
+            var (ok, msg) = await Task.Run(() =>
+            {
+                bool started = PreySense.Core.Audio.DtsTrueHarmonyController.TryEnableAndStartDtsService(out string m);
+                return (started, m);
+            });
+            if (_disposed) return;
+            DiagnosticMessage = msg;
+            if (ok)
+                await RefreshDtsStateAsync();
+        }
 
         internal void RefreshLcdOverdriveState()
         {
@@ -84,9 +110,19 @@ namespace PreySense.Frontend.ViewModels
         public async Task RefreshDtsStateAsync()
         {
             if (_disposed) return;
-            var state = await Task.Run(PreySense.Core.Audio.DtsTrueHarmonyController.TryRead);
+            var probe = await Task.Run(() =>
+            {
+                bool installed = PreySense.Core.Audio.DtsTrueHarmonyController.IsInstalled();
+                bool svcStopped = installed && PreySense.Core.Audio.DtsTrueHarmonyController.IsDtsServiceStoppedOrDisabled(out _);
+                var state = installed ? PreySense.Core.Audio.DtsTrueHarmonyController.TryRead() : null;
+                return (installed, svcStopped, state);
+            });
             if (_disposed) return;
-            ApplyDtsState(state);
+            IsDtsInstalled = probe.installed;
+            IsDtsServiceStopped = probe.installed && probe.svcStopped && probe.state is null;
+            ApplyDtsState(probe.state);
+            if (IsDtsServiceStopped)
+                DtsStatusText = "DTS service is stopped — click Enable to unlock presets.";
         }
 
         private void ApplyDtsState(PreySense.Core.Audio.DtsAudioState? state)
@@ -149,8 +185,18 @@ namespace PreySense.Frontend.ViewModels
                 }
                 SelectedMonitor = primary ?? (AttachedMonitors.Count > 0 ? AttachedMonitors[0] : (PreySense.Helpers.DisplayManager.AttachedMonitorInfo?)null);
                 OnPropertyChanged(nameof(HasMultipleMonitors));
+                OnPropertyChanged(nameof(ActiveMonitorEdidLabel));
             }
             catch { }
+        }
+
+        partial void OnSelectedMonitorChanged(PreySense.Helpers.DisplayManager.AttachedMonitorInfo? value)
+        {
+            OnPropertyChanged(nameof(ActiveMonitorEdidLabel));
+            if (value is { } mon && mon.SupportedRefreshRatesHz.Count > 0)
+            {
+                ApplyRefreshRateOptions(mon.SupportedRefreshRatesHz.ToList(), mon.CurrentRefreshRateHz);
+            }
         }
 
         public ObservableCollection<string> AvailableRefreshRates { get; } = new();
@@ -383,8 +429,15 @@ namespace PreySense.Frontend.ViewModels
             {
                 using var hardwareLease = await PreySense.Core.Services.HardwareOperationGate.EnterDisplaySwitchAsync();
                 if (hz == CurrentRefreshRate) { UpdateLiveRefreshRate(CurrentRefreshRate); return; }
+                var selectedMon = SelectedMonitor;
                 var result = await Task.Run(() =>
                 {
+                    if (selectedMon is { IsPrimary: false } extMon)
+                    {
+                        bool extApplied = PreySense.Helpers.DisplayManager.SetRefreshRateForDevice(extMon.DeviceName, hz);
+                        int extActual = PreySense.Helpers.DisplayManager.GetCurrentRefreshRateForDevice(extMon.DeviceName);
+                        return (applied: extApplied, actual: extActual);
+                    }
                     bool applied = _hw.SetDisplayRefreshRate(hz);
                     int actual = _hw.GetDisplayRefreshRate();
                     return (applied, actual);

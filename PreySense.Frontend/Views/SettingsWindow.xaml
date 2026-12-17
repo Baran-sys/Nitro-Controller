@@ -119,6 +119,21 @@
                                     </Style>
                                 </controls:SettingDropdownRow.Style>
                             </controls:SettingDropdownRow>
+                            <controls:SettingActionRow Title="DTS Audio Preset"
+                                                       ActionText="Enable"
+                                                       ToolTip="Start the stopped DtsApo4Service to enable DTS:X Ultra / Acer TrueHarmony presets."
+                                                       Command="{Binding EnableDtsServiceCommand}">
+                                <controls:SettingActionRow.Style>
+                                    <Style TargetType="controls:SettingActionRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDtsServiceStopped}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingActionRow.Style>
+                            </controls:SettingActionRow>
                             <controls:SettingSwitchRow Title="Keep Awake"
                                                       ToolTip="Prevent Windows from putting the screen or system to sleep while enabled."
                                                       IsChecked="{Binding IsKeepAwakeEnabled, Mode=TwoWay}"/>
@@ -243,7 +258,7 @@
                                                           SwitchWidth="120"/>
 
                                 <controls:SettingSwitchRow Title="Adaptive Idle Polling"
-                                                          ToolTip="Slow down background polling from 1s to 3s when the UI is hidden and temperatures are cool and stable."
+                                                          ToolTip="Use 1s polling while open, 3s when hidden, and 5s when hidden and cool/stable below 70°C."
                                                           IsChecked="{Binding IsAdaptiveIdlePollingEnabled, Mode=TwoWay}"/>
 
                                 <controls:SettingSwitchRow Title="Disable Tray Icon"

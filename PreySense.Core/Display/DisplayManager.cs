@@ -492,7 +492,10 @@ namespace PreySense.Helpers
             string FriendlyName,
             bool IsPrimary,
             int CurrentRefreshRateHz,
-            System.Collections.Generic.IReadOnlyList<int> SupportedRefreshRatesHz);
+            System.Collections.Generic.IReadOnlyList<int> SupportedRefreshRatesHz)
+        {
+            public override string ToString() => FriendlyName;
+        }
 
         /// <summary>
         /// Enumerates all attached desktop monitors with their EDID-derived friendly names,

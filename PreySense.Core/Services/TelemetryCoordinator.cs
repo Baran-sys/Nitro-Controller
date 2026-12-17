@@ -219,15 +219,17 @@ public static class TelemetryCoordinator
     private const double StaleSnapshotSeconds = 4.0;
     private const double MaxThermalStalenessSeconds = 3.0;
     private const double MinDemandPollIntervalSeconds = 1.0;
-    private const double ActivePollIntervalMs = 1000.0;
-    private const double IdleSlowPollIntervalMs = 3000.0;
-    private const int StableSamplesBeforeSlowdown = 30;
+    private const double UiActivePollIntervalMs = 1000.0;
+    private const double BackgroundNormalPollIntervalMs = 3000.0;
+    private const double BackgroundCoolStablePollIntervalMs = 5000.0;
+    private const int StableSecondsBeforeSlowdown = 30;
     private const int ThermalDeltaWakeThresholdC = 2;
 
     private static volatile bool _adaptiveIdlePollingEnabled = true;
     private static int _lastStableCpuTemp = -1;
     private static int _lastStableGpuTemp = -1;
-    private static int _stableIdleSampleCount;
+    private static long _stableSinceTicks;
+    private static bool _hotWakeFastPoll;
 
     public static bool AdaptiveIdlePollingEnabled
     {
@@ -239,8 +241,13 @@ public static class TelemetryCoordinator
             {
                 if (!value)
                 {
-                    _stableIdleSampleCount = 0;
-                    MasterTimer.Interval = ActivePollIntervalMs;
+                    _stableSinceTicks = 0;
+                    _hotWakeFastPoll = false;
+                    MasterTimer.Interval = UiActivePollIntervalMs;
+                }
+                else
+                {
+                    ScheduleNextMasterTick();
                 }
             }
         }
@@ -249,6 +256,16 @@ public static class TelemetryCoordinator
     public static double CurrentPollIntervalMs
     {
         get { lock (SyncLock) return MasterTimer.Interval; }
+    }
+
+    private static double EffectiveStaleSeconds(double requestedMaxAge)
+    {
+        double intervalMs = CurrentPollIntervalMs;
+        // Preserve the strict 3.0s safety staleness window at 1s/3s polling;
+        // only relax when explicitly in the cool/stable 5s idle tier (<70C for >=30s).
+        if (intervalMs <= BackgroundNormalPollIntervalMs)
+            return requestedMaxAge;
+        return Math.Max(requestedMaxAge, (intervalMs / 1000.0) * 2.0 + 0.5);
     }
 
     private static Func<TelemetrySnapshot>? _customFullSampler;
@@ -308,7 +325,7 @@ public static class TelemetryCoordinator
                 if (_currentSnapshot.IsValid)
                 {
                     long now = _customTimestampProvider != null ? _customTimestampProvider() : Stopwatch.GetTimestamp();
-                    return _currentSnapshot.ExpireFullTelemetryIfStale(now, StaleSnapshotSeconds, _customTimestampProvider);
+                    return _currentSnapshot.ExpireFullTelemetryIfStale(now, EffectiveStaleSeconds(StaleSnapshotSeconds), _customTimestampProvider);
                 }
                 return _currentSnapshot;
             }
@@ -393,21 +410,39 @@ public static class TelemetryCoordinator
 
     private static double ComputeDesiredPollIntervalMsLocked()
     {
+        // Window or overlay open -> always 1s crisp updates.
         if (!_adaptiveIdlePollingEnabled || HasUiDemand || _overlayActive)
         {
-            _stableIdleSampleCount = 0;
-            return ActivePollIntervalMs;
+            _stableSinceTicks = 0;
+            _hotWakeFastPoll = false;
+            return UiActivePollIntervalMs;
         }
-        return _stableIdleSampleCount >= StableSamplesBeforeSlowdown
-            ? IdleSlowPollIntervalMs
-            : ActivePollIntervalMs;
+
+        // Hidden but hot or spiking -> 1s so fan ramp & thermal protection never lag.
+        if (_hotWakeFastPoll)
+            return UiActivePollIntervalMs;
+
+        // Hidden, cool (<70C) and stable (±1C) for >= 30s -> 5s ultra-low idle.
+        if (_stableSinceTicks > 0)
+        {
+            long now = _customTimestampProvider != null ? _customTimestampProvider() : Stopwatch.GetTimestamp();
+            double stableSec = _customTimestampProvider != null
+                ? (double)(now - _stableSinceTicks) / Stopwatch.Frequency
+                : Stopwatch.GetElapsedTime(_stableSinceTicks, now).TotalSeconds;
+            if (stableSec >= StableSecondsBeforeSlowdown)
+                return BackgroundCoolStablePollIntervalMs;
+        }
+
+        // Hidden normal -> 3s.
+        return BackgroundNormalPollIntervalMs;
     }
 
     private static void UpdateAdaptiveIdleStabilityLocked(TelemetrySnapshot snapshot)
     {
         if (!_adaptiveIdlePollingEnabled || HasUiDemand || _overlayActive || !snapshot.IsValid)
         {
-            _stableIdleSampleCount = 0;
+            _stableSinceTicks = 0;
+            _hotWakeFastPoll = false;
             _lastStableCpuTemp = snapshot.CpuTemp ?? -1;
             _lastStableGpuTemp = snapshot.GpuTemp ?? -1;
             return;
@@ -415,19 +450,31 @@ public static class TelemetryCoordinator
 
         int cpu = snapshot.CpuTemp ?? -1;
         int gpu = snapshot.GpuTemp ?? -1;
+        bool isHot = cpu >= 70 || gpu >= 70;
+        bool suddenRise = (_lastStableCpuTemp > 0 && cpu - _lastStableCpuTemp >= 5)
+            || (_lastStableGpuTemp > 0 && gpu > 0 && gpu - _lastStableGpuTemp >= 5);
+
+        if (isHot || suddenRise)
+        {
+            _hotWakeFastPoll = true;
+            _stableSinceTicks = 0;
+            _lastStableCpuTemp = cpu;
+            _lastStableGpuTemp = gpu;
+            return;
+        }
+
+        _hotWakeFastPoll = false;
         bool cpuStable = _lastStableCpuTemp > 0 && cpu > 0 && Math.Abs(cpu - _lastStableCpuTemp) < ThermalDeltaWakeThresholdC;
         bool gpuStable = (_lastStableGpuTemp <= 0 && gpu <= 0) || (_lastStableGpuTemp > 0 && gpu > 0 && Math.Abs(gpu - _lastStableGpuTemp) < ThermalDeltaWakeThresholdC);
 
-        // Stay fast whenever temperatures are elevated (>= 70C) so fan ramp never loses responsiveness.
-        bool coolEnough = cpu < 70 && gpu < 70;
-        if (coolEnough && cpuStable && gpuStable)
+        if (cpuStable && gpuStable)
         {
-            if (_stableIdleSampleCount < StableSamplesBeforeSlowdown)
-                _stableIdleSampleCount++;
+            if (_stableSinceTicks == 0)
+                _stableSinceTicks = _customTimestampProvider != null ? _customTimestampProvider() : Stopwatch.GetTimestamp();
         }
         else
         {
-            _stableIdleSampleCount = 0;
+            _stableSinceTicks = 0;
             _lastStableCpuTemp = cpu;
             _lastStableGpuTemp = gpu;
         }
@@ -511,8 +558,9 @@ public static class TelemetryCoordinator
             _lastPollTicks = 0;
             _lastStableCpuTemp = -1;
             _lastStableGpuTemp = -1;
-            _stableIdleSampleCount = 0;
-            MasterTimer.Interval = ActivePollIntervalMs;
+            _stableSinceTicks = 0;
+            _hotWakeFastPoll = false;
+            MasterTimer.Interval = UiActivePollIntervalMs;
             Volatile.Write(ref _demandMask, 0);
             Interlocked.Exchange(ref _pollInProgress, 0);
             TelemetryInstrumentation.Reset();
@@ -529,7 +577,7 @@ public static class TelemetryCoordinator
 
     /// <summary>Reads the shared thermal snapshot without issuing hardware queries.</summary>
     public static HardwareTelemetry GetFanTemperaturesSnapshot() =>
-        IsThermalExpired(MaxThermalStalenessSeconds)
+        IsThermalExpired(EffectiveStaleSeconds(MaxThermalStalenessSeconds))
             ? new HardwareTelemetry(-1, -1, -1, -1, -1, -1, float.NaN, false, 0, PowerSource: PowerSourceKind.Unknown)
             : CurrentSnapshot.ToHardwareTelemetry();
 

@@ -67,6 +67,53 @@ public static class DtsTrueHarmonyController
 
     public static bool IsInstalled() => FindControllerDirectory() is not null;
 
+    public static bool IsDtsServiceStoppedOrDisabled(out string statusLabel)
+    {
+        statusLabel = string.Empty;
+        try
+        {
+            using var sc = new System.ServiceProcess.ServiceController("DtsApo4Service");
+            statusLabel = sc.Status.ToString();
+            return sc.Status != System.ServiceProcess.ServiceControllerStatus.Running;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool TryEnableAndStartDtsService(out string message)
+    {
+        try
+        {
+            using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\DtsApo4Service", writable: true))
+            {
+                if (key is null)
+                {
+                    message = "DtsApo4Service is not installed on this system.";
+                    return false;
+                }
+                if (key.GetValue("Start") is int start && start == 4)
+                    key.SetValue("Start", 2, RegistryValueKind.DWord); // Automatic
+            }
+
+            using var sc = new System.ServiceProcess.ServiceController("DtsApo4Service");
+            if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Running)
+            {
+                sc.Start();
+                sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Running, TimeSpan.FromSeconds(5));
+            }
+            message = "DTS APO4 service started.";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            message = $"Could not start DTS service: {ex.Message}";
+            AppLogger.Log($"[DTS] {message}");
+            return false;
+        }
+    }
+
     public static DtsAudioState? TryRead()
     {
         try

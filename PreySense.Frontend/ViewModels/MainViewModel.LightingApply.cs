@@ -31,8 +31,14 @@ public partial class MainViewModel
                 MirrorCoverFromKeyboard();
             UpdateCoverSyncFrameHook();
 
-            string selected = SelectedHexColor;
-            string z1 = _zoneHexColors[0], z2 = _zoneHexColors[1], z3 = _zoneHexColors[2], z4 = _zoneHexColors[3];
+            bool isModeTag = _lightingEffectTag.Equals("MODE", StringComparison.OrdinalIgnoreCase)
+                || _lightingEffectTag.Equals("HW:Mode", StringComparison.OrdinalIgnoreCase);
+            // When Mode lighting is active, persist the user's saved static colors instead of overwriting them with mode colors.
+            string selected = isModeTag ? _savedStaticSelectedHexColor : SelectedHexColor;
+            string z1 = isModeTag ? _savedStaticZoneHexColors[0] : _zoneHexColors[0];
+            string z2 = isModeTag ? _savedStaticZoneHexColors[1] : _zoneHexColors[1];
+            string z3 = isModeTag ? _savedStaticZoneHexColors[2] : _zoneHexColors[2];
+            string z4 = isModeTag ? _savedStaticZoneHexColors[3] : _zoneHexColors[3];
             int brightness = RgbBrightness;
             bool dyn = _lightingEffectTag.StartsWith("DYN:", StringComparison.Ordinal);
             bool idleOff = dyn && _hw is ProductionHardwareService prod && prod.LightingEngine.IsIdleDimmed;

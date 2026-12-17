@@ -423,14 +423,16 @@ namespace PreySense.Rgb
 
                         case CustomEffectMode.ScreenAmbient:
                             _ambientSampler ??= new ScreenAmbientSampler();
-                            // Cap WMI-only keyboards to 5 Hz (200 ms) to prevent ACPI/DPC audio latency spikes;
-                            // HID/USB keyboards smoothly run at ~12 Hz (80 ms).
-                            hwThrottleMs = _wmi.IsEnekRgbAvailable ? 80 : 200;
+                            // Low-rate screen capture (~6 FPS, <0.15% CPU) paired with silky sub-frame lerp:
+                            // HID/ENEK glides smoothly at ~18 Hz (55 ms); WMI-only stays safe at 8 Hz (125 ms).
+                            // Speed slider adjusts glide responsiveness (higher speed = snappier transition).
+                            _ambientSampler.TransitionTauMs = Math.Clamp(340.0 - (_speed * 2.4), 90.0, 340.0);
+                            hwThrottleMs = _wmi.IsEnekRgbAvailable ? 55 : 125;
                             if (_ambientSampler.TrySampleZones(frame, out bool ambientChanged))
                             {
                                 if (!ambientChanged && _hasLastFrame)
                                 {
-                                    // Keep last frame without forcing redundant EC writes when screen is static.
+                                    // Screen settled: skip redundant EC/HID writes completely.
                                     Array.Copy(_lastFrame, frame, 4);
                                     lastHwDispatch = Stopwatch.GetTimestamp();
                                 }

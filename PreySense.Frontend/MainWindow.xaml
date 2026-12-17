@@ -271,10 +271,29 @@
                          Style="{StaticResource OriginalStatusTextStyle}" HorizontalAlignment="Right"
                          VerticalAlignment="Center" Margin="8,0,0,0" MaxWidth="300" TextTrimming="CharacterEllipsis"/>
             </Grid>
+            <ComboBox Height="28" Margin="2.5,0,2.5,4"
+                      ToolTip="Select which attached display to view or change refresh rate for."
+                      HorizontalAlignment="Stretch"
+                      VerticalContentAlignment="Center"
+                      FontSize="11.5"
+                      ItemsSource="{Binding AttachedMonitors}"
+                      SelectedItem="{Binding SelectedMonitor, Mode=TwoWay}">
+              <ComboBox.Style>
+                <Style TargetType="{x:Type ComboBox}">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding HasMultipleMonitors}" Value="True">
+                      <Setter Property="Visibility" Value="Visible"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </ComboBox.Style>
+            </ComboBox>
             <Grid Margin="0,2,0,2">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1*" />
                 <ColumnDefinition Width="2*" />
+                <ColumnDefinition Width="Auto" />
               </Grid.ColumnDefinitions>
 
               <Button Grid.Column="0" Height="32" HorizontalAlignment="Stretch" Margin="2.5,0,5,0" Command="{Binding ToggleAutoRefreshRateCommand}"
@@ -302,6 +321,26 @@
                         FontSize="{DynamicResource FontSizeTile}"
                         ItemsSource="{Binding AvailableRefreshRates}"
                         SelectedItem="{Binding SelectedRefreshRateOption, Mode=TwoWay}"/>
+
+              <Button Grid.Column="2" Height="32" Margin="5,0,2.5,0" Padding="10,0" Command="{Binding ToggleLcdOverdriveCommand}"
+                      ToolTip="Reduce internal LCD panel pixel response time for sharper motion on supported Acer displays.">
+                <FrameworkElement.Style>
+                  <Style BasedOn="{StaticResource OriginalRButtonActionStyle}" TargetType="{x:Type Button}">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                      <DataTrigger Value="True" Binding="{Binding IsLcdOverdriveSupported}">
+                        <Setter Property="Visibility" Value="Visible" />
+                      </DataTrigger>
+                      <DataTrigger Value="True" Binding="{Binding IsLcdOverdriveEnabled}">
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                        <Setter Property="BorderThickness" Value="2" />
+                        <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}" />
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </FrameworkElement.Style>
+                <TextBlock Text="Overdrive" FontSize="{DynamicResource FontSizeTile}" />
+              </Button>
             </Grid>
           </StackPanel>
         </Border>
