@@ -1180,6 +1180,7 @@ namespace PreySense.Frontend.ViewModels
                     CustomEffectMode.BioHazard => "Bio Hazard",
                     CustomEffectMode.SolarFlare => "Solar Flare",
                     CustomEffectMode.ScreenAmbient => "Screen Ambient",
+                    CustomEffectMode.AmbientBeat => "Ambient + Beat",
                     _ => effect.ToString()
                 };
             }
@@ -1201,6 +1202,12 @@ namespace PreySense.Frontend.ViewModels
 
             return "Static";
         }
+
+        /// <summary>
+        /// Shown in KeyboardWindow only on ACPI/WMI-only keyboards without direct HID RGB,
+        /// explaining that dynamic sync is capped at 5 Hz to prevent DPC/audio crackling.
+        /// </summary>
+        public bool IsWmiRgbLatencyWarningVisible => _hw != null && !_hw.IsDirectHidRgbAvailable;
 
     }
 }

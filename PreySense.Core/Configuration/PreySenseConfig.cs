@@ -101,6 +101,12 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Briefly flash keyboard in the selected power mode's color on mode switch.</summary>
         public bool ModeFlashEnabled { get; set; } = true;
+
+        /// <summary>Position of the mode-change toast notification: BottomCenter, TopCenter, TopRight, BottomRight, or Off.</summary>
+        public string ModeToastPosition { get; set; } = "BottomCenter";
+
+        /// <summary>Display duration of the mode-change toast in milliseconds (800-5000).</summary>
+        public int ModeToastDurationMs { get; set; } = 1800;
     }
 
     public sealed class DisplayConfig

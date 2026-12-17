@@ -399,6 +399,7 @@
                                     <ComboBoxItem Content="Bio Hazard" Tag="DYN:BioHazard"/>
                                     <ComboBoxItem Content="Solar Flare" Tag="DYN:SolarFlare"/>
                                     <ComboBoxItem Content="Screen Ambient" Tag="DYN:ScreenAmbient"/>
+                                    <ComboBoxItem Content="Ambient + Beat" Tag="DYN:AmbientBeat"/>
                                 </ComboBox>
                             </Grid>
 
@@ -418,6 +419,11 @@
                                 <Slider Grid.Row="1" Minimum="0" Maximum="100" Value="{Binding RgbSpeed, Mode=TwoWay, Delay=150}"
                                         SmallChange="1" LargeChange="1" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,2,0,0"/>
                             </Grid>
+
+                            <TextBlock Margin="0,8,0,0" FontSize="11" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Visibility="{Binding IsWmiRgbLatencyWarningVisible, Converter={StaticResource BoolToVis}}"
+                                       Text="ACPI/WMI keyboard detected: ambient sync is capped at 5 Hz to prevent audio crackling and DPC latency."/>
                         </StackPanel>
                     </Border>
 

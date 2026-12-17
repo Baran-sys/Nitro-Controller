@@ -1,5 +1,7 @@
 using System;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using PreySense.Battery;
 using PreySense.Core.Services;
 using PreySense.Frontend.Services;
@@ -17,8 +19,33 @@ public partial class MainViewModel
     [ObservableProperty] private string _batteryStateText = "N/A";
     [ObservableProperty] private string _batteryStatusSummaryText = "N/A";
     [ObservableProperty] private BatteryPowerState _batteryPowerState = BatteryPowerState.Unavailable;
-    [ObservableProperty] private string _hybridDrainWarningText = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasHybridDrainWarning))]
+    private string _hybridDrainWarningText = string.Empty;
+    public bool HasHybridDrainWarning => !string.IsNullOrEmpty(HybridDrainWarningText);
     private readonly HybridDrainMonitor _hybridDrainMonitor = new();
+
+    [RelayCommand]
+    public async Task MitigateHybridDrainAsync()
+    {
+        if (_disposed) return;
+        byte targetMode = ActivePowerMode switch
+        {
+            0x05 => ResolveSupportedPowerMode(0x01), // Turbo -> Balanced
+            0x04 => ResolveSupportedPowerMode(0x01), // Performance -> Balanced
+            _ => ResolveSupportedPowerMode(0x00, preferLowest: true) // Balanced -> Quiet/lowest
+        };
+        HybridDrainWarningText = string.Empty;
+        _hybridDrainMonitor.Reset();
+        await SetModeAsync(targetMode.ToString());
+        DiagnosticMessage = $"Hybrid drain mitigated: switched to {PowerModeName} to reduce AC adapter load.";
+    }
+
+    [RelayCommand]
+    public void DismissHybridDrainWarning()
+    {
+        HybridDrainWarningText = string.Empty;
+    }
     private volatile bool _mainWindowTelemetryVisible;
     private int _mainWindowTelemetryRevision;
 
@@ -73,11 +100,13 @@ public partial class MainViewModel
                 HybridDrainWarningText = drainWarning;
                 DiagnosticMessage = drainWarning;
                 AppLogger.Log($"[HybridDrain] {drainWarning}");
+                Views.ModeToastWindow.ShowNotice(drainWarning, "ModeTurboBrush");
             }
             else if (!_hybridDrainMonitor.IsActivelyDrainingOnAc && !string.IsNullOrEmpty(HybridDrainWarningText))
             {
                 HybridDrainWarningText = string.Empty;
             }
+            UpdateBatteryCalibrationProgress(bpReading);
         }
         RetryGpuDiscoveryFromTelemetry(snapshot);
     }

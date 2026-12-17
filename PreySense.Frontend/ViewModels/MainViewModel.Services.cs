@@ -15,11 +15,146 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private string _debloaterStatusText = "Acer OEM Services: Active";
         public bool IsAcerServicesEnabled => !IsAcerServicesDebloated;
 
-        // Battery Care Limit & Health
+        // Battery Care Limit, Health & Calibration
         [ObservableProperty] private bool _isBatteryLimitEnabled = true;
         [ObservableProperty] private int _batteryLimitPercent = 80;
         [ObservableProperty] private string _batteryHealthSummary = "Health: Reading...";
         [ObservableProperty] private bool _isAutoDowngradeOnPowerLossEnabled = false;
+        [ObservableProperty] private bool _isBatteryCalibrationSupported = false;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(BatteryCalibrationActionText))]
+        private bool _isBatteryCalibrationRunning = false;
+        [ObservableProperty] private string _batteryCalibrationStatusText = string.Empty;
+        private readonly PreySense.Battery.BatteryCalibrationEtaEstimator _batteryCalibrationEta = new();
+        private DateTimeOffset _lastCalibrationHardwareCheckUtc = DateTimeOffset.MinValue;
+        public string BatteryCalibrationActionText => IsBatteryCalibrationRunning ? "Stop" : "Start";
+
+        public async Task RefreshBatteryCalibrationStateAsync()
+        {
+            if (_disposed || _hw is null) return;
+            try
+            {
+                var (supported, active) = await Task.Run(() =>
+                {
+                    bool ok = _hw.TryGetBatteryCalibrationStatus(out bool sup, out bool act);
+                    return (ok && sup, ok && sup && act);
+                });
+                if (_disposed) return;
+                IsBatteryCalibrationSupported = supported;
+                IsBatteryCalibrationRunning = active;
+                if (active)
+                {
+                    PreySense.Battery.KeepAwakeController.SetCalibrationWakeLock(true);
+                    if (string.IsNullOrEmpty(BatteryCalibrationStatusText))
+                        BatteryCalibrationStatusText = "Calibration active — keep AC connected.";
+                }
+                else
+                {
+                    PreySense.Battery.KeepAwakeController.SetCalibrationWakeLock(false);
+                    BatteryCalibrationStatusText = string.Empty;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"RefreshBatteryCalibrationStateAsync failed: {ex.Message}");
+                IsBatteryCalibrationSupported = false;
+            }
+        }
+
+        [RelayCommand]
+        public async Task ToggleBatteryCalibrationAsync()
+        {
+            if (_disposed || !IsBatteryCalibrationSupported) return;
+            bool start = !IsBatteryCalibrationRunning;
+            if (start && !IsAcConnected)
+            {
+                DiagnosticMessage = "Connect the AC adapter before starting battery calibration.";
+                BatteryCalibrationStatusText = DiagnosticMessage;
+                return;
+            }
+
+            IsBusy = true;
+            try
+            {
+                bool ok = await Task.Run(() => _hw.SetBatteryCalibration(start));
+                if (_disposed) return;
+                if (!ok)
+                {
+                    DiagnosticMessage = start
+                        ? "Could not start battery calibration on firmware."
+                        : "Could not stop battery calibration on firmware.";
+                    return;
+                }
+
+                IsBatteryCalibrationRunning = start;
+                PreySense.Battery.KeepAwakeController.SetCalibrationWakeLock(start);
+                _batteryCalibrationEta.Reset();
+                _lastCalibrationHardwareCheckUtc = DateTimeOffset.UtcNow;
+
+                if (start)
+                {
+                    BatteryCalibrationStatusText = "Calibration active — charging/discharging cycle in progress (Keep Awake active).";
+                    DiagnosticMessage = "Battery calibration started (system will stay awake).";
+                }
+                else
+                {
+                    BatteryCalibrationStatusText = string.Empty;
+                    DiagnosticMessage = "Battery calibration stopped.";
+                    if (IsBatteryLimitEnabled)
+                        _ = Task.Run(() => _hw.SetBatteryChargeLimit(1));
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"ToggleBatteryCalibrationAsync({start}) failed: {ex.Message}");
+                DiagnosticMessage = $"Battery calibration error: {ex.Message}";
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        internal void UpdateBatteryCalibrationProgress(PreySense.Battery.BatteryPowerReading? reading)
+        {
+            if (!IsBatteryCalibrationRunning || _disposed) return;
+            var now = DateTimeOffset.UtcNow;
+
+            if (reading is { BatteryPercent: float pct } bp && !float.IsNaN(pct))
+            {
+                double clampedPct = Math.Clamp(pct, 0.0, 100.0);
+                double target = bp.State == PreySense.Battery.BatteryPowerState.Discharging ? 5.0 : 100.0;
+                var eta = _batteryCalibrationEta.Update(clampedPct, target, now);
+                string phase = bp.State == PreySense.Battery.BatteryPowerState.Discharging ? "Discharging" : "Charging";
+                string etaPart = eta is { TotalMinutes: >= 1 } t
+                    ? $" • ETA ~{(int)t.TotalHours}h {t.Minutes:00}m"
+                    : string.Empty;
+                BatteryCalibrationStatusText = $"Calibration active ({phase}, {clampedPct:0}%{etaPart})";
+            }
+
+            // Re-poll firmware calibration flag every 30s so completion releases wake-lock automatically.
+            if ((now - _lastCalibrationHardwareCheckUtc).TotalSeconds >= 30.0)
+            {
+                _lastCalibrationHardwareCheckUtc = now;
+                _ = Task.Run(() =>
+                {
+                    if (_hw.TryGetBatteryCalibrationStatus(out bool sup, out bool active) && (!sup || !active))
+                    {
+                        _dispatcher.BeginInvoke(() =>
+                        {
+                            if (_disposed || !IsBatteryCalibrationRunning) return;
+                            IsBatteryCalibrationRunning = false;
+                            PreySense.Battery.KeepAwakeController.SetCalibrationWakeLock(false);
+                            BatteryCalibrationStatusText = string.Empty;
+                            DiagnosticMessage = "Battery calibration completed.";
+                            if (IsBatteryLimitEnabled)
+                                _ = Task.Run(() => _hw.SetBatteryChargeLimit(1));
+                            _ = RefreshBatteryHealthAsync();
+                        });
+                    }
+                });
+            }
+        }
 
         partial void OnIsAutoDowngradeOnPowerLossEnabledChanged(bool value)
         {
@@ -97,6 +232,77 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private bool _isKeepAwakeEnabled = false;
         [ObservableProperty] private bool _isShowCpuTempInTrayEnabled = false;
         [ObservableProperty] private bool _isModeFlashEnabled = true;
+
+        public IReadOnlyList<string> ModeToastPositionOptions { get; } =
+            new[] { "Bottom Center", "Top Center", "Top Right", "Bottom Right", "Off" };
+
+        public IReadOnlyList<string> ModeToastDurationOptions { get; } =
+            new[] { "1.0 s", "1.8 s", "2.5 s", "3.5 s" };
+
+        [ObservableProperty] private string _selectedModeToastPosition = "Bottom Center";
+        [ObservableProperty] private string _selectedModeToastDuration = "1.8 s";
+
+        internal static string ModeToastPositionToLabel(string? configValue) => configValue?.Trim() switch
+        {
+            "TopCenter" => "Top Center",
+            "TopRight" => "Top Right",
+            "BottomRight" => "Bottom Right",
+            "Off" => "Off",
+            _ => "Bottom Center"
+        };
+
+        internal static string ModeToastLabelToConfig(string? label) => label?.Trim() switch
+        {
+            "Top Center" => "TopCenter",
+            "Top Right" => "TopRight",
+            "Bottom Right" => "BottomRight",
+            "Off" => "Off",
+            _ => "BottomCenter"
+        };
+
+        internal static string ModeToastDurationToLabel(int ms) => ms switch
+        {
+            <= 1300 => "1.0 s",
+            <= 2100 => "1.8 s",
+            <= 3000 => "2.5 s",
+            _ => "3.5 s"
+        };
+
+        internal static int ModeToastDurationLabelToMs(string? label) => label?.Trim() switch
+        {
+            "1.0 s" => 1000,
+            "2.5 s" => 2500,
+            "3.5 s" => 3500,
+            _ => 1800
+        };
+
+        partial void OnSelectedModeToastPositionChanged(string value)
+        {
+            if (_disposed || _isRestoringSession) return;
+            string cfgVal = ModeToastLabelToConfig(value);
+            try
+            {
+                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.ModeToastPosition = cfgVal);
+            }
+            catch { }
+        }
+
+        partial void OnSelectedModeToastDurationChanged(string value)
+        {
+            if (_disposed || _isRestoringSession) return;
+            int ms = ModeToastDurationLabelToMs(value);
+            try
+            {
+                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.ModeToastDurationMs = ms);
+            }
+            catch { }
+        }
+
+        [RelayCommand]
+        public void ToggleKeepAwake()
+        {
+            IsKeepAwakeEnabled = !IsKeepAwakeEnabled;
+        }
         internal Action<bool>? TrayIconVisibilityHandler { get; set; }
         internal Action<bool>? TrayCpuTempDisplayHandler { get; set; }
 

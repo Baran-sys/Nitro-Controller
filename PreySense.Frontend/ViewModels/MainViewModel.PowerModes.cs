@@ -474,6 +474,8 @@ namespace PreySense.Frontend.ViewModels
             return true;
         }
 
+        private bool _hasCustomGpuThermalTargetApplied;
+
         private void ApplyGpuThermalTargetForMode(byte mode)
         {
             if (_disposed) return;
@@ -490,11 +492,16 @@ namespace PreySense.Frontend.ViewModels
                     _ => null
                 };
                 if (profile is null) return;
-                // Only write NVAPI thermal target when user explicitly configured one (or clearing a previously set target).
                 if (profile.GpuThermalTargetCelsius.HasValue)
                 {
                     int target = profile.GpuThermalTargetCelsius.Value;
+                    _hasCustomGpuThermalTargetApplied = true;
                     _ = Task.Run(() => PreySense.Gpu.GpuThermalTargetController.Apply(target));
+                }
+                else if (_hasCustomGpuThermalTargetApplied)
+                {
+                    _hasCustomGpuThermalTargetApplied = false;
+                    _ = Task.Run(() => PreySense.Gpu.GpuThermalTargetController.Apply(null));
                 }
             }
             catch { }

@@ -299,6 +299,47 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
+
+                        <!-- GPU THERMAL TARGET (Hidden when NVAPI thermal policy is unsupported) -->
+                        <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0,8,0,0"
+                                Visibility="{Binding IsGpuThermalTargetSupported, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <controls:ThemedIcon Source="pack://application:,,,/PreySense;component/Resources/icons8-video-card-32.png" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="GPU Thermal Target" Style="{StaticResource OriginalSectionTitleStyle}"/>
+                                    </StackPanel>
+                                    <controls:RectangularSwitch x:Name="SwitchApplyGpuThermalTarget" Grid.Column="1"
+                                        Width="56" Height="28" VerticalAlignment="Center"
+                                        ToolTipService.ShowOnDisabled="True"
+                                        ToolTip="Lower the NVIDIA GPU thermal throttle target temperature via NVAPI for cooler operation."
+                                        AutomationProperties.AutomationId="EnableGpuThermalTarget"
+                                        AutomationProperties.Name="Apply GPU thermal target"
+                                        Checked="ApplyLimitsToggle_Changed" Unchecked="ApplyLimitsToggle_Changed"/>
+                                </Grid>
+                                <StackPanel x:Name="GpuThermalTargetPanel">
+                                    <StackPanel Background="Transparent" Margin="{StaticResource StandardRowMargin}"
+                                                ToolTip="Target temperature where the NVIDIA GPU begins thermal throttling (lower values run cooler at lower boost clocks).">
+                                        <Grid>
+                                            <TextBlock Text="Throttle Target" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="LabelGpuThermalTarget" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold"/>
+                                        </Grid>
+                                        <Slider x:Name="SliderGpuThermalTarget"
+                                                Minimum="{Binding GpuThermalTargetMinCelsius}"
+                                                Maximum="{Binding GpuThermalTargetMaxCelsius}"
+                                                SmallChange="1" LargeChange="2" TickFrequency="1" IsSnapToTickEnabled="True"
+                                                Margin="0,4,0,0"
+                                                AutomationProperties.AutomationId="ModeGpuThermalTargetValue"
+                                                AutomationProperties.Name="GPU Thermal Target"
+                                                ValueChanged="SliderGpuThermalTarget_ValueChanged"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
 

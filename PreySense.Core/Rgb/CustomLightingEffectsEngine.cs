@@ -32,7 +32,8 @@ namespace PreySense.Rgb
         GlitchStorm = 23,
         BioHazard = 24,
         SolarFlare = 25,
-        ScreenAmbient = 26
+        ScreenAmbient = 26,
+        AmbientBeat = 27
     }
 
     /// <summary>
@@ -62,6 +63,9 @@ namespace PreySense.Rgb
         private bool _hasLastFrame;
         private readonly Color[] _lastFrame = new Color[4];
         private ScreenAmbientSampler? _ambientSampler;
+        private PreySense.Audio.SystemAudioPeakMeter? _audioPeakMeter;
+        private double _beatEnvelope;
+        private long _lastBeatTicks;
         private Color? _modeFlashColor;
         private long _modeFlashUntilTicks;
         private static readonly Color[] IdleOffFrame =
@@ -424,10 +428,10 @@ namespace PreySense.Rgb
                         case CustomEffectMode.ScreenAmbient:
                             _ambientSampler ??= new ScreenAmbientSampler();
                             // Low-rate screen capture (~6 FPS, <0.15% CPU) paired with silky sub-frame lerp:
-                            // HID/ENEK glides smoothly at ~18 Hz (55 ms); WMI-only stays safe at 8 Hz (125 ms).
-                            // Speed slider adjusts glide responsiveness (higher speed = snappier transition).
+                            // HID/ENEK glides smoothly at ~18 Hz (55 ms); WMI-only stays capped at 5 Hz (200 ms)
+                            // to avoid ACPI DPC / audio crackling latency.
                             _ambientSampler.TransitionTauMs = Math.Clamp(340.0 - (_speed * 2.4), 90.0, 340.0);
-                            hwThrottleMs = _wmi.IsEnekRgbAvailable ? 55 : 125;
+                            hwThrottleMs = _wmi.IsEnekRgbAvailable ? 55 : 200;
                             if (_ambientSampler.TrySampleZones(frame, out bool ambientChanged))
                             {
                                 if (!ambientChanged && _hasLastFrame)
@@ -440,6 +444,32 @@ namespace PreySense.Rgb
                             else
                             {
                                 for (int i = 0; i < 4; i++) frame[i] = _zoneColors[i];
+                            }
+                            break;
+
+                        case CustomEffectMode.AmbientBeat:
+                            _ambientSampler ??= new ScreenAmbientSampler();
+                            _audioPeakMeter ??= new PreySense.Audio.SystemAudioPeakMeter();
+                            _ambientSampler.TransitionTauMs = Math.Clamp(340.0 - (_speed * 2.4), 90.0, 340.0);
+                            hwThrottleMs = _wmi.IsEnekRgbAvailable ? 55 : 200;
+                            if (!_ambientSampler.TrySampleZones(frame, out _))
+                            {
+                                for (int i = 0; i < 4; i++) frame[i] = _zoneColors[i];
+                            }
+                            long beatNow = Stopwatch.GetTimestamp();
+                            double beatDtMs = _lastBeatTicks > 0
+                                ? Stopwatch.GetElapsedTime(_lastBeatTicks, beatNow).TotalMilliseconds
+                                : 28.0;
+                            _lastBeatTicks = beatNow;
+                            float peak = _audioPeakMeter.ReadPeakLevel();
+                            double beatScale = PreySense.Audio.SystemAudioPeakMeter.ComputeBeatEnvelope(_beatEnvelope, peak, beatDtMs, minFloor: 0.34);
+                            _beatEnvelope = Math.Clamp((beatScale - 0.34) / 0.66, 0.0, 1.0);
+                            for (int i = 0; i < 4; i++)
+                            {
+                                frame[i] = Color.FromArgb(
+                                    Math.Clamp((int)Math.Round(frame[i].R * beatScale), 0, 255),
+                                    Math.Clamp((int)Math.Round(frame[i].G * beatScale), 0, 255),
+                                    Math.Clamp((int)Math.Round(frame[i].B * beatScale), 0, 255));
                             }
                             break;
 
@@ -944,6 +974,8 @@ namespace PreySense.Rgb
             StopAndWait();
             try { _ambientSampler?.Dispose(); } catch { }
             _ambientSampler = null;
+            try { _audioPeakMeter?.Dispose(); } catch { }
+            _audioPeakMeter = null;
         }
     }
 }

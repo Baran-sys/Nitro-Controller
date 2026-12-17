@@ -1414,6 +1414,84 @@ namespace PreySense.Helpers
             }
         }
 
+        public bool TryGetBatteryCalibrationStatus(out bool supported, out bool active)
+        {
+            supported = false;
+            active = false;
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetBatteryObject();
+                    if (obj == null) return false;
+                    using var inParams = obj.GetMethodParameters(AcerWmi.BatteryMethods.GetHealthControlStatus);
+                    inParams["uBatteryNo"] = (byte)1;
+                    inParams["uFunctionQuery"] = (byte)2;
+                    inParams["uReserved"] = new byte[] { 0, 0 };
+
+                    using var outParams = obj.InvokeMethod(AcerWmi.BatteryMethods.GetHealthControlStatus, inParams, null);
+                    if (outParams == null) return false;
+
+                    int functionList = Convert.ToInt32(outParams["uFunctionList"] ?? 0);
+                    supported = (functionList & 0x02) != 0;
+                    if (!supported) return true;
+
+                    var status = outParams["uFunctionStatus"];
+                    if (status is byte[] bytes && bytes.Length > 1)
+                    {
+                        active = bytes[1] != 0;
+                    }
+                    else if (status is System.Collections.IEnumerable seq)
+                    {
+                        int idx = 0;
+                        foreach (var item in seq)
+                        {
+                            if (idx == 1)
+                            {
+                                active = Convert.ToInt32(item) != 0;
+                                break;
+                            }
+                            idx++;
+                        }
+                    }
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"WmiController: Battery calibration status probe failed: {ex.Message}");
+                    return false;
+                }
+            }
+        }
+
+        public bool SetBatteryCalibration(bool enable)
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetBatteryObject();
+                    if (obj == null) return false;
+
+                    using var inParams = obj.GetMethodParameters(AcerWmi.BatteryMethods.SetHealthControl);
+                    inParams["uBatteryNo"] = (byte)1;
+                    inParams["uFunctionMask"] = (byte)2;
+                    inParams["uFunctionStatus"] = (byte)(enable ? 1 : 0);
+                    inParams["uReservedIn"] = new byte[] { 0, 0, 0, 0, 0 };
+
+                    using var outParams = obj.InvokeMethod(AcerWmi.BatteryMethods.SetHealthControl, inParams, null);
+                    AppLogger.Log($"WmiController: Battery calibration {(enable ? "started" : "stopped")}.");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"WmiController: SetBatteryCalibration({enable}) failed: {ex.Message}");
+                    InvalidateCache();
+                    return false;
+                }
+            }
+        }
+
         public bool TryGetLcdOverdrive(out bool enabled) =>
             new LcdOverdriveControl(SendCommand).TryGet(out enabled);
 

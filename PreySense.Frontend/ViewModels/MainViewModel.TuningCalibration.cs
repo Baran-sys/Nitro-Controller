@@ -462,7 +462,8 @@ public partial class MainViewModel
             ApplyGpuClockOffsets = saved.ApplyGpuClockOffsets,
             ApplyGpuClockLock = saved.ApplyGpuClockLock,
             GpuClockLockWatts = saved.GpuClockLockWatts,
-            GpuFrequencyCeilingMhz = saved.GpuFrequencyCeilingMhz
+            GpuFrequencyCeilingMhz = saved.GpuFrequencyCeilingMhz,
+            GpuThermalTargetCelsius = saved.GpuThermalTargetCelsius
         };
     }
 
@@ -491,6 +492,15 @@ public partial class MainViewModel
         !IsGpuProfileTuningAvailable && (Gpu.NvidiaGpuControl.Shared.IsValid
         || PreySense.Helpers.DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") is > 0);
 
+    private PreySense.Gpu.GpuThermalTargetLimits? _gpuThermalTargetLimits;
+
+    /// <summary>True only when the NVIDIA GPU exposes an NVAPI thermal throttle target policy.</summary>
+    public bool IsGpuThermalTargetSupported => _gpuThermalTargetLimits.HasValue;
+
+    public int GpuThermalTargetMinCelsius => _gpuThermalTargetLimits?.MinCelsius ?? 65;
+
+    public int GpuThermalTargetMaxCelsius => _gpuThermalTargetLimits?.DefaultCelsius ?? 87;
+
     public void RefreshGpuTuningAvailability()
     {
         if (!Gpu.NvidiaGpuControl.Shared.IsValid
@@ -498,8 +508,13 @@ public partial class MainViewModel
         {
             Gpu.NvidiaGpuControl.Shared.RefreshDevice();
         }
+        if (PreySense.Gpu.GpuThermalTargetController.TryReadLimits() is { } limits)
+            _gpuThermalTargetLimits = limits;
         OnPropertyChanged(nameof(IsGpuClockTuningAvailable));
         OnPropertyChanged(nameof(IsGpuPowerControlAvailable));
         OnPropertyChanged(nameof(IsGpuClockLockFallbackAvailable));
+        OnPropertyChanged(nameof(IsGpuThermalTargetSupported));
+        OnPropertyChanged(nameof(GpuThermalTargetMinCelsius));
+        OnPropertyChanged(nameof(GpuThermalTargetMaxCelsius));
     }
 }

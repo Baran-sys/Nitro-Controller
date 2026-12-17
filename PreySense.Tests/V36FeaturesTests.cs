@@ -404,4 +404,47 @@ public class V36FeaturesTests
         Assert.HasCount(4, vm.KeyboardModeColorEditors);
         Assert.IsFalse(System.Linq.Enumerable.Any(vm.KeyboardModeColorEditors, e => e.PowerMode == 0x06));
     }
+
+    [TestMethod]
+    public void SystemAudioPeakMeter_ComputeBeatEnvelope_RisesFastAndDecaysSmoothly()
+    {
+        // Silent floor stays at minFloor.
+        double silent = PreySense.Audio.SystemAudioPeakMeter.ComputeBeatEnvelope(0.0, 0.0f, 30.0, minFloor: 0.34);
+        Assert.AreEqual(0.34, silent, 0.001);
+
+        // Loud transient rises quickly on attack.
+        double attack = PreySense.Audio.SystemAudioPeakMeter.ComputeBeatEnvelope(0.0, 1.0f, 40.0, minFloor: 0.34);
+        Assert.IsGreaterThan(0.75, attack, $"Expected fast attack above 0.75, got {attack:F3}");
+
+        // Decay back toward floor is noticeably slower than attack.
+        double decay = PreySense.Audio.SystemAudioPeakMeter.ComputeBeatEnvelope(1.0, 0.0f, 40.0, minFloor: 0.34);
+        Assert.IsGreaterThan(0.80, decay, $"Expected smooth release above 0.80 after 40ms, got {decay:F3}");
+    }
+
+    [TestMethod]
+    public void ModeToast_PositionAndDurationMapping_RoundTripsAndNormalizes()
+    {
+        Assert.AreEqual("TopRight", PreySense.Frontend.Views.ModeToastWindow.NormalizePosition("TopRight"));
+        Assert.AreEqual("Off", PreySense.Frontend.Views.ModeToastWindow.NormalizePosition("Off"));
+        Assert.AreEqual("BottomCenter", PreySense.Frontend.Views.ModeToastWindow.NormalizePosition("Unknown"));
+
+        Assert.AreEqual("Top Center", PreySense.Frontend.ViewModels.MainViewModel.ModeToastPositionToLabel("TopCenter"));
+        Assert.AreEqual("TopCenter", PreySense.Frontend.ViewModels.MainViewModel.ModeToastLabelToConfig("Top Center"));
+        Assert.AreEqual("2.5 s", PreySense.Frontend.ViewModels.MainViewModel.ModeToastDurationToLabel(2500));
+        Assert.AreEqual(2500, PreySense.Frontend.ViewModels.MainViewModel.ModeToastDurationLabelToMs("2.5 s"));
+    }
+
+    [TestMethod]
+    public void WmiRgbLatencyWarning_ShownOnlyWhenDirectHidUnavailable()
+    {
+        var proxy = System.Reflection.DispatchProxy.Create<IHardwareService, SupportedModesHwProxy>();
+        var vm = (PreySense.Frontend.ViewModels.MainViewModel)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(
+            typeof(PreySense.Frontend.ViewModels.MainViewModel));
+        typeof(PreySense.Frontend.ViewModels.MainViewModel)
+            .GetField("_hw", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(vm, proxy);
+
+        // Proxy returns default(bool) == false for IsDirectHidRgbAvailable -> WMI warning visible.
+        Assert.IsTrue(vm.IsWmiRgbLatencyWarningVisible);
+    }
 }

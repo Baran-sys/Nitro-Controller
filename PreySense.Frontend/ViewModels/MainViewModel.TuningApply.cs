@@ -307,7 +307,8 @@ public partial class MainViewModel
         bool applyCpuLimits = true, bool applyGpuLimits = true, bool persistApplySwitches = true,
         bool restoreMsrToStaticFloor = false,
         int? gpuCoreClock = null, int? gpuMemoryClock = null, bool applyGpuClocks = false,
-        int? gpuClockLockWatts = null, int? gpuFrequencyCeilingMhz = null, bool applyGpuClockLock = false)
+        int? gpuClockLockWatts = null, int? gpuFrequencyCeilingMhz = null, bool applyGpuClockLock = false,
+        int? gpuThermalTargetCelsius = null, bool applyGpuThermalTarget = false)
     {
         applyProchotOffset &= !IsProchotOffsetLocked;
         if (applyProchotOffset && prochotOffsetCelsius is null)
@@ -315,7 +316,7 @@ public partial class MainViewModel
             DiagnosticMessage = "Enter a PROCHOT offset, or turn its switch off.";
             return false;
         }
-        if (!applyCpuLimits && !applyGpuLimits && !applyProchotOffset && !applyGpuClocks && !applyGpuClockLock)
+        if (!applyCpuLimits && !applyGpuLimits && !applyProchotOffset && !applyGpuClocks && !applyGpuClockLock && !applyGpuThermalTarget)
         {
             DiagnosticMessage = "Turn on CPU limits, GPU limits, GPU clocks, or PROCHOT first.";
             return false;
@@ -356,6 +357,20 @@ public partial class MainViewModel
                 else
                     await Task.Run(() => Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling());
             }
+            if (IsGpuThermalTargetSupported)
+            {
+                if (applyGpuThermalTarget && gpuThermalTargetCelsius.HasValue)
+                {
+                    int targetC = gpuThermalTargetCelsius.Value;
+                    var res = await Task.Run(() => Gpu.GpuThermalTargetController.Apply(targetC));
+                    if (res.Success) _hasCustomGpuThermalTargetApplied = true;
+                }
+                else if (_hasCustomGpuThermalTargetApplied)
+                {
+                    await Task.Run(() => Gpu.GpuThermalTargetController.Apply(null));
+                    _hasCustomGpuThermalTargetApplied = false;
+                }
+            }
             ActivePowerMode = await Task.Run(() => _hw.CurrentPowerMode);
             UpdateModeName(ActivePowerMode);
             NotifyModeSelectionsChanged();
@@ -379,6 +394,7 @@ public partial class MainViewModel
                     profile.ApplyGpuClockLock = saveClockLock;
                     profile.GpuClockLockWatts = gpuClockLockWatts;
                     profile.GpuFrequencyCeilingMhz = gpuFrequencyCeilingMhz;
+                    profile.GpuThermalTargetCelsius = (persistApplySwitches && applyGpuThermalTarget) ? gpuThermalTargetCelsius : null;
                     profile.GpuCoreClockOffsetMhz = gpuCoreClock;
                     profile.GpuMemoryClockOffsetMhz = gpuMemoryClock;
                     profile.CpuPl1Watts = pl1; profile.CpuPl2Watts = pl2; profile.TauSeconds = tau;

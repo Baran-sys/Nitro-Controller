@@ -66,6 +66,8 @@ namespace PreySense.Frontend.ViewModels
                 IsKeepAwakeEnabled = cfg.General.KeepAwakeEnabled;
                 IsShowCpuTempInTrayEnabled = cfg.General.ShowCpuTempInTray;
                 IsModeFlashEnabled = cfg.General.ModeFlashEnabled;
+                SelectedModeToastPosition = ModeToastPositionToLabel(cfg.General.ModeToastPosition);
+                SelectedModeToastDuration = ModeToastDurationToLabel(cfg.General.ModeToastDurationMs);
                 IsAutoDowngradeOnPowerLossEnabled = cfg.Battery.AutoDowngradeOnPowerLoss;
                 TelemetryCoordinator.AdaptiveIdlePollingEnabled = IsAdaptiveIdlePollingEnabled;
                 PreySense.Battery.KeepAwakeController.SetUserKeepAwake(IsKeepAwakeEnabled);
@@ -115,6 +117,8 @@ namespace PreySense.Frontend.ViewModels
                     cfg.General.KeepAwakeEnabled = IsKeepAwakeEnabled;
                     cfg.General.ShowCpuTempInTray = IsShowCpuTempInTrayEnabled;
                     cfg.General.ModeFlashEnabled = IsModeFlashEnabled;
+                    cfg.General.ModeToastPosition = ModeToastLabelToConfig(SelectedModeToastPosition);
+                    cfg.General.ModeToastDurationMs = ModeToastDurationLabelToMs(SelectedModeToastDuration);
                     cfg.Session.AcPowerMode = ProfileManager.SourceProfileMode(AcPowerModeIndex);
                     cfg.Session.BatteryPowerMode = ProfileManager.BatterySourceProfileModeOrDefault(BatteryPowerModeIndex);
                     cfg.Battery.BatteryEnergySaver = IsBatteryEnergySaverEnabled;
@@ -173,6 +177,7 @@ namespace PreySense.Frontend.ViewModels
             });
 
             _ = RefreshBatteryHealthAsync();
+            _ = RefreshBatteryCalibrationStateAsync();
             TriggerDisplayStateRefresh();
         }
 

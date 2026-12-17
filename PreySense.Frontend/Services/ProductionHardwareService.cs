@@ -534,6 +534,12 @@ namespace PreySense.Frontend.Services
             return BatteryControl.SetBatteryLimit(_wmi, limitMode);
         }
 
+        public bool TryGetBatteryCalibrationStatus(out bool supported, out bool active) =>
+            _wmi.TryGetBatteryCalibrationStatus(out supported, out active);
+
+        public bool SetBatteryCalibration(bool enable) =>
+            _wmi.SetBatteryCalibration(enable);
+
         public int? GetGpuMuxMode()
         {
             return _wmi.GetGpuMuxModeWmi();
@@ -605,6 +611,7 @@ namespace PreySense.Frontend.Services
         }
 
         public bool IsRgbAvailable => _wmi.IsEnekRgbAvailable || _wmi.OemLighting.HasKeyboard || _wmi.GetWmiObject() != null;
+        public bool IsDirectHidRgbAvailable => _wmi.IsEnekRgbAvailable || _wmi.OemLighting.HasKeyboard;
 
         public System.Collections.Generic.IReadOnlyList<LightingDeviceInfo> DiscoverLightingDevices(bool refresh = false) =>
             _wmi.OemLighting.Discover(refresh: refresh);

@@ -76,6 +76,8 @@ namespace PreySense.Core.Services
         // Battery Control
         int GetBatteryChargeLimit();
         bool SetBatteryChargeLimit(int limitMode);
+        bool TryGetBatteryCalibrationStatus(out bool supported, out bool active) { supported = false; active = false; return false; }
+        bool SetBatteryCalibration(bool enable) => false;
 
         // GPU Limits (power limits are governed via NVPCF / driver)
         int? GetGpuMuxMode();
@@ -98,6 +100,7 @@ namespace PreySense.Core.Services
 
         // RGB Keyboard Lighting
         bool IsRgbAvailable => true;
+        bool IsDirectHidRgbAvailable => true;
         void SetRgbStatic(byte zone, Color color);
         void SetRgbAllZones(Color z1, Color z2, Color z3, Color z4);
         void SetRgbAllZones(Color z1, Color z2, Color z3, Color z4, byte brightness);

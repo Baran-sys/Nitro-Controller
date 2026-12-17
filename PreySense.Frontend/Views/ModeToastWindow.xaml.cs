@@ -15,6 +15,16 @@ namespace PreySense.Frontend.Views
         private const int WsExNoActivate = 0x08000000;
         private const uint MonitorDefaultToNearest = 2;
         private const double BottomOffsetPhysicalPixels = 72;
+        private const double EdgeOffsetPhysicalPixels = 24;
+
+        public static readonly string[] SupportedPositions =
+        {
+            "BottomCenter",
+            "TopCenter",
+            "TopRight",
+            "BottomRight",
+            "Off"
+        };
 
         private static readonly Duration FadeInDuration = new(TimeSpan.FromMilliseconds(150));
         private static readonly Duration FadeOutDuration = new(TimeSpan.FromMilliseconds(250));
@@ -32,6 +42,12 @@ namespace PreySense.Frontend.Views
 
         public static void ShowConfirmedMode(byte mode, string modeName)
         {
+            var general = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().General;
+            string position = NormalizePosition(general.ModeToastPosition);
+            if (string.Equals(position, "Off", StringComparison.OrdinalIgnoreCase))
+                return;
+            int durationMs = Math.Clamp(general.ModeToastDurationMs, 800, 5000);
+
             if (App.Current?.Dispatcher is not { HasShutdownStarted: false, HasShutdownFinished: false } dispatcher)
                 return;
 
@@ -41,7 +57,7 @@ namespace PreySense.Frontend.Views
                     return;
                 _currentToast ??= new ModeToastWindow();
                 var (label, icon, borderBrushKey) = GetModeAppearance(mode, modeName);
-                _currentToast.Display(Services.LocalizationService.Translate(label), icon, borderBrushKey);
+                _currentToast.Display(Services.LocalizationService.Translate(label), icon, borderBrushKey, position, durationMs);
             });
         }
 
@@ -49,6 +65,12 @@ namespace PreySense.Frontend.Views
         {
             if (string.IsNullOrWhiteSpace(message))
                 return;
+
+            var general = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().General;
+            string position = NormalizePosition(general.ModeToastPosition);
+            if (string.Equals(position, "Off", StringComparison.OrdinalIgnoreCase))
+                position = "BottomCenter";
+            int durationMs = Math.Clamp(Math.Max(general.ModeToastDurationMs, 2400), 800, 5000);
 
             if (App.Current?.Dispatcher is not { HasShutdownStarted: false, HasShutdownFinished: false } dispatcher)
                 return;
@@ -58,9 +80,18 @@ namespace PreySense.Frontend.Views
                 if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
                     return;
                 _currentToast ??= new ModeToastWindow();
-                _currentToast.Display(message, ModeIconData.Balanced, borderBrushKey);
+                _currentToast.Display(message, ModeIconData.Balanced, borderBrushKey, position, durationMs);
             });
         }
+
+        public static string NormalizePosition(string? position) => position?.Trim() switch
+        {
+            "TopCenter" => "TopCenter",
+            "TopRight" => "TopRight",
+            "BottomRight" => "BottomRight",
+            "Off" => "Off",
+            _ => "BottomCenter"
+        };
 
         public static void Shutdown()
         {
@@ -90,9 +121,10 @@ namespace PreySense.Frontend.Views
             base.OnClosed(e);
         }
 
-        private void Display(string modeName, string iconPath, string borderBrushKey)
+        private void Display(string modeName, string iconPath, string borderBrushKey, string position = "BottomCenter", int durationMs = 1800)
         {
             _hideTimer.Stop();
+            _hideTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(durationMs, 800, 5000));
             BeginAnimation(OpacityProperty, null);
 
             ModeLabel.Text = modeName;
@@ -104,7 +136,7 @@ namespace PreySense.Frontend.Views
                 Show();
 
             UpdateLayout();
-            PositionOnMainWindowMonitor();
+            PositionOnMainWindowMonitor(position);
 
             var fadeIn = new DoubleAnimation(0, 1, FadeInDuration)
             {
@@ -133,7 +165,7 @@ namespace PreySense.Frontend.Views
             BeginAnimation(OpacityProperty, fadeOut, HandoffBehavior.SnapshotAndReplace);
         }
 
-        private void PositionOnMainWindowMonitor()
+        private void PositionOnMainWindowMonitor(string position = "BottomCenter")
         {
             nint targetHandle = App.Current?.MainWindow is Window mainWindow
                 ? new WindowInteropHelper(mainWindow).Handle
@@ -149,11 +181,32 @@ namespace PreySense.Frontend.Views
             uint dpi = GetDpiForWindow(targetHandle);
             double scale = dpi > 0 ? dpi / 96.0 : 1.0;
             double workLeft = monitorInfo.WorkArea.Left / scale;
+            double workTop = monitorInfo.WorkArea.Top / scale;
+            double workRight = monitorInfo.WorkArea.Right / scale;
             double workBottom = monitorInfo.WorkArea.Bottom / scale;
-            double workWidth = (monitorInfo.WorkArea.Right - monitorInfo.WorkArea.Left) / scale;
+            double workWidth = workRight - workLeft;
+            double edgeMargin = EdgeOffsetPhysicalPixels / scale;
+            double bottomMargin = BottomOffsetPhysicalPixels / scale;
 
-            Left = workLeft + ((workWidth - ActualWidth) / 2.0);
-            Top = workBottom - ActualHeight - (BottomOffsetPhysicalPixels / scale);
+            switch (NormalizePosition(position))
+            {
+                case "TopCenter":
+                    Left = workLeft + ((workWidth - ActualWidth) / 2.0);
+                    Top = workTop + edgeMargin;
+                    break;
+                case "TopRight":
+                    Left = workRight - ActualWidth - edgeMargin;
+                    Top = workTop + edgeMargin;
+                    break;
+                case "BottomRight":
+                    Left = workRight - ActualWidth - edgeMargin;
+                    Top = workBottom - ActualHeight - edgeMargin;
+                    break;
+                default: // BottomCenter
+                    Left = workLeft + ((workWidth - ActualWidth) / 2.0);
+                    Top = workBottom - ActualHeight - bottomMargin;
+                    break;
+            }
         }
 
         private static (string Label, string Icon, string BorderBrushKey) GetModeAppearance(byte mode, string fallbackName) => mode switch

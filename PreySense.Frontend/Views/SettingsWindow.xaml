@@ -89,6 +89,34 @@
                                         Style="{StaticResource WindowFooterButtonStyle}"
                                         Height="22" Padding="8,0" Margin="8,0,0,0" FontSize="11"/>
                             </Grid>
+                            <controls:SettingActionRow Title="Battery Calibration"
+                                                       ActionText="{Binding BatteryCalibrationActionText}"
+                                                       ToolTip="Run Acer firmware battery gauge calibration (keeps system awake until finished; requires AC adapter)."
+                                                       Command="{Binding ToggleBatteryCalibrationCommand}">
+                                <controls:SettingActionRow.Style>
+                                    <Style TargetType="controls:SettingActionRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBatteryCalibrationSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingActionRow.Style>
+                            </controls:SettingActionRow>
+                            <TextBlock Text="{Binding BatteryCalibrationStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
+                                       FontSize="11.5" Foreground="{DynamicResource AccentBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding BatteryCalibrationStatusText}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <controls:SettingSwitchRow Title="LCD Overdrive"
                                                       ToolTip="Reduce internal LCD panel pixel response time for sharper motion on supported Acer displays."
                                                       IsChecked="{Binding IsLcdOverdriveEnabled, Mode=TwoWay}">
@@ -140,6 +168,16 @@
                             <controls:SettingSwitchRow Title="Mode Change Flash"
                                                       ToolTip="Briefly flash the keyboard in the selected power mode's color when switching modes."
                                                       IsChecked="{Binding IsModeFlashEnabled, Mode=TwoWay}"/>
+                            <controls:SettingDropdownRow Title="Mode Toast Position"
+                                                         ToolTip="Choose where the power mode notification toast appears on screen, or turn it off."
+                                                         ItemsSource="{Binding ModeToastPositionOptions}"
+                                                         SelectedItem="{Binding SelectedModeToastPosition, Mode=TwoWay}"
+                                                         DropdownWidth="150"/>
+                            <controls:SettingDropdownRow Title="Mode Toast Duration"
+                                                         ToolTip="Choose how long the power mode notification toast stays visible."
+                                                         ItemsSource="{Binding ModeToastDurationOptions}"
+                                                         SelectedItem="{Binding SelectedModeToastDuration, Mode=TwoWay}"
+                                                         DropdownWidth="110"/>
                             <controls:SettingSwitchRow Title="CPU Temp in Tray"
                                                       ToolTip="Display the live CPU temperature directly on the system tray icon."
                                                       IsChecked="{Binding IsShowCpuTempInTrayEnabled, Mode=TwoWay}"/>

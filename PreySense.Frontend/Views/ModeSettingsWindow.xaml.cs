@@ -28,6 +28,7 @@ namespace PreySense.Frontend.Views
             SliderPlatformPowerOffset.PreviewMouseLeftButtonUp += (_, _) => CommitSlider(SliderPlatformPowerOffset);
             SliderGpuCoreClock.PreviewMouseLeftButtonUp += (_, _) => CommitSlider(SliderGpuCoreClock);
             SliderGpuMemoryClock.PreviewMouseLeftButtonUp += (_, _) => CommitSlider(SliderGpuMemoryClock);
+            SliderGpuThermalTarget.PreviewMouseLeftButtonUp += (_, _) => CommitSlider(SliderGpuThermalTarget);
             SliderTau.PreviewMouseLeftButtonUp += (_, _) => CommitSlider(SliderTau);
             _verificationTimer.Tick += (_, _) =>
             {
@@ -248,8 +249,20 @@ namespace PreySense.Frontend.Views
                 SliderGpuMemoryClock.Value = Draft.GpuMemoryClockOffsetMhz ?? 0;
             if (SwitchApplyGpuClocks != null)
                 SwitchApplyGpuClocks.IsChecked = Draft.ApplyGpuClockOffsets && vm.IsGpuClockTuningAvailable;
+            if (SliderGpuThermalTarget != null)
+            {
+                SliderGpuThermalTarget.Minimum = vm.GpuThermalTargetMinCelsius;
+                SliderGpuThermalTarget.Maximum = vm.GpuThermalTargetMaxCelsius;
+                SliderGpuThermalTarget.Value = Math.Clamp(
+                    Draft.GpuThermalTargetCelsius ?? vm.GpuThermalTargetMaxCelsius,
+                    vm.GpuThermalTargetMinCelsius,
+                    vm.GpuThermalTargetMaxCelsius);
+            }
+            if (SwitchApplyGpuThermalTarget != null)
+                SwitchApplyGpuThermalTarget.IsChecked = Draft.GpuThermalTargetCelsius.HasValue && vm.IsGpuThermalTargetSupported;
             UpdateGpuDraftLabels();
             UpdateGpuClockLabels();
+            UpdateGpuThermalTargetLabel();
             UpdateApplyLimitPanels();
             UpdateActionButtonsEnabled();
             _isUpdatingUi = false;
@@ -273,6 +286,12 @@ namespace PreySense.Frontend.Views
             }
             bool clocksOk = DataContext is MainViewModel { IsGpuClockTuningAvailable: true };
             Draft.ApplyGpuClockOffsets = clocksOk && SwitchApplyGpuClocks?.IsChecked == true;
+            bool thermalOk = DataContext is MainViewModel { IsGpuThermalTargetSupported: true };
+            if (thermalOk && SwitchApplyGpuThermalTarget?.IsChecked == true && SliderGpuThermalTarget != null)
+                Draft.GpuThermalTargetCelsius = (int)Math.Round(SliderGpuThermalTarget.Value);
+            else
+                Draft.GpuThermalTargetCelsius = null;
+            UpdateGpuThermalTargetLabel();
             UpdateApplyLimitPanels();
             UpdateActionButtonsEnabled();
         }
@@ -300,6 +319,9 @@ namespace PreySense.Frontend.Views
             bool clocksAvailable = DataContext is MainViewModel { IsGpuClockTuningAvailable: true };
             if (GpuClocksPanel != null)
                 GpuClocksPanel.IsEnabled = clocksAvailable && SwitchApplyGpuClocks?.IsChecked == true;
+            bool thermalAvailable = DataContext is MainViewModel { IsGpuThermalTargetSupported: true };
+            if (GpuThermalTargetPanel != null)
+                GpuThermalTargetPanel.IsEnabled = thermalAvailable && SwitchApplyGpuThermalTarget?.IsChecked == true;
         }
 
         private void UpdateActionButtonsEnabled()
@@ -307,7 +329,8 @@ namespace PreySense.Frontend.Views
             bool tuningEnabled = DataContext is MainViewModel { IsHardwareTuningEnabled: true };
             bool anyLimits = SwitchApplyCpuLimits?.IsChecked == true
                 || SwitchApplyGpuLimits?.IsChecked == true
-                || SwitchApplyGpuClocks?.IsChecked == true;
+                || SwitchApplyGpuClocks?.IsChecked == true
+                || SwitchApplyGpuThermalTarget?.IsChecked == true;
             bool prochotOnly = SwitchProchotOffset?.IsChecked == true;
             bool canAct = tuningEnabled && (anyLimits || prochotOnly || DropdownCpuBoost?.SelectedIndex >= 0);
             if (BtnApply != null) BtnApply.IsEnabled = canAct;
@@ -332,6 +355,12 @@ namespace PreySense.Frontend.Views
                 Draft.GpuMemoryClockOffsetMhz = SnapGpuMemoryClock(slider.Value);
                 UpdateGpuClockLabels();
             }
+            else if (ReferenceEquals(slider, SliderGpuThermalTarget))
+            {
+                if (SwitchApplyGpuThermalTarget?.IsChecked == true)
+                    Draft.GpuThermalTargetCelsius = (int)Math.Round(slider.Value);
+                UpdateGpuThermalTargetLabel();
+            }
             else
             {
                 if (ReferenceEquals(slider, SliderGpuDelta)) Draft.GpuDeltaWatts = SnapGpuDelta(slider.Value);
@@ -351,6 +380,23 @@ namespace PreySense.Frontend.Views
         {
             if (_isUpdatingUi || !_drafts.ContainsKey(_selectedModeIndex)) return;
             UpdateGpuClockLabels();
+        }
+
+        private void SliderGpuThermalTarget_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (_isUpdatingUi || !_drafts.ContainsKey(_selectedModeIndex)) return;
+            if (SwitchApplyGpuThermalTarget?.IsChecked == true)
+                Draft.GpuThermalTargetCelsius = (int)Math.Round(SliderGpuThermalTarget.Value);
+            UpdateGpuThermalTargetLabel();
+        }
+
+        private void UpdateGpuThermalTargetLabel()
+        {
+            if (LabelGpuThermalTarget == null || SliderGpuThermalTarget == null) return;
+            int val = (int)Math.Round(SliderGpuThermalTarget.Value);
+            LabelGpuThermalTarget.Text = SwitchApplyGpuThermalTarget?.IsChecked == true
+                ? $"{val}°C"
+                : $"{val}°C ({Services.LocalizationService.Translate("Default")})";
         }
 
         private void UpdateGpuClockLabels()
@@ -576,6 +622,7 @@ namespace PreySense.Frontend.Views
             Draft.ApplyGpuClockLock = false;
             Draft.GpuClockLockWatts = null;
             Draft.GpuFrequencyCeilingMhz = null;
+            Draft.GpuThermalTargetCelsius = null;
             Draft.GpuCoreClockOffsetMhz = 0;
             Draft.GpuMemoryClockOffsetMhz = 0;
             vm.IsProchotOffsetEnabled = false;
@@ -667,6 +714,10 @@ namespace PreySense.Frontend.Views
             }
             Draft.GpuCoreClockOffsetMhz = SnapGpuCoreClock(SliderGpuCoreClock.Value);
             Draft.GpuMemoryClockOffsetMhz = SnapGpuMemoryClock(SliderGpuMemoryClock.Value);
+            bool applyGpuThermalTarget = vm.IsGpuThermalTargetSupported && SwitchApplyGpuThermalTarget?.IsChecked == true;
+            Draft.GpuThermalTargetCelsius = applyGpuThermalTarget && SliderGpuThermalTarget != null
+                ? (int)Math.Round(SliderGpuThermalTarget.Value)
+                : null;
             if (applyProchot && vm.ProchotOffsetCelsius is null)
             {
                 SetVerificationText(Services.LocalizationService.Translate("Enter a PROCHOT offset, or turn its switch off."),
@@ -674,7 +725,7 @@ namespace PreySense.Frontend.Views
                 return;
             }
             bool syncAll = SyncAllModesRow?.IsChecked == true;
-            if (!Draft.ApplyCpuLimits && !Draft.ApplyGpuLimits && !Draft.ApplyGpuClockOffsets && !Draft.ApplyGpuClockLock && !applyProchot)
+            if (!Draft.ApplyCpuLimits && !Draft.ApplyGpuLimits && !Draft.ApplyGpuClockOffsets && !Draft.ApplyGpuClockLock && !applyProchot && !applyGpuThermalTarget)
             {
                 StoreCpuBoost(vm);
                 byte boostMode = ModeIndexToByte(_selectedModeIndex);
@@ -758,7 +809,9 @@ namespace PreySense.Frontend.Views
                     applyGpuClocks: Draft.ApplyGpuClockOffsets,
                     gpuClockLockWatts: Draft.GpuClockLockWatts,
                     gpuFrequencyCeilingMhz: Draft.GpuFrequencyCeilingMhz,
-                    applyGpuClockLock: Draft.ApplyGpuClockLock);
+                    applyGpuClockLock: Draft.ApplyGpuClockLock,
+                    gpuThermalTargetCelsius: Draft.GpuThermalTargetCelsius,
+                    applyGpuThermalTarget: applyGpuThermalTarget);
                 if (verified && syncAll)
                 {
                     SyncDraftToAllModes(vm, persist);
