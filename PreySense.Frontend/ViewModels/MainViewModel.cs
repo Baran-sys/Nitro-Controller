@@ -103,8 +103,11 @@ namespace PreySense.Frontend.ViewModels
             });
         }
 
+        private byte? _prePowerLossAcMode;
+
         private void ApplyPowerSourceTransition(PowerSourceKind source)
         {
+            bool? previousAcState = _lastAcState;
             bool onAc = UpdatePowerSourceState(source);
             if (source == PowerSourceKind.Unknown)
             {
@@ -112,7 +115,10 @@ namespace PreySense.Frontend.ViewModels
                 return;
             }
 
-            if (_lastAcState.HasValue && _lastAcState.Value != onAc)
+            bool transitionedAcToBattery = previousAcState == true && !onAc;
+            bool transitionedBatteryToAc = previousAcState == false && onAc;
+
+            if (previousAcState.HasValue && previousAcState.Value != onAc)
             {
                 NotifyModeSelectionsChanged();
                 ApplyAutoRefreshForPower(onAc);
@@ -133,12 +139,36 @@ namespace PreySense.Frontend.ViewModels
                 {
                     _ = _energySaverWorker.Submit(false);
                 }
+
+                if (transitionedBatteryToAc && _prePowerLossAcMode is byte savedAcMode)
+                {
+                    _prePowerLossAcMode = null;
+                    AppLogger.Log($"AC power restored; restoring pre-outage mode 0x{savedAcMode:X2}.");
+                    _ = SetModeAsync(savedAcMode);
+                    return;
+                }
             }
             else
             {
                 if (IsBatteryEnergySaverEnabled)
                 {
                     _ = _energySaverWorker.Submit(true);
+                }
+
+                // Opt-in safe power-loss downgrade: protect battery runtime when AC drops under heavy load.
+                if (transitionedAcToBattery && IsAutoDowngradeOnPowerLossEnabled && ActivePowerMode is 4 or 5)
+                {
+                    _prePowerLossAcMode = (byte)ActivePowerMode;
+                    AppLogger.Log($"AC power lost while in mode 0x{ActivePowerMode:X2}; auto-downgrading to Balanced and releasing custom fans to Auto.");
+                    try
+                    {
+                        ReleaseCustomFans();
+                        _hw.RestoreDirectEcFansToAuto();
+                    }
+                    catch { }
+                    _ = SetModeAsync((byte)1);
+                    DiagnosticMessage = "AC power lost: switched to Balanced (Auto fans) to protect battery.";
+                    return;
                 }
             }
 

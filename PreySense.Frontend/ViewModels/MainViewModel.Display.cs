@@ -22,11 +22,29 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private bool _isLcdOverdriveEnabled = false;
         private bool _updatingLcdOverdrive;
 
+        // DTS:X Ultra / Acer TrueHarmony (DTS APO4)
+        [ObservableProperty] private bool _isDtsAvailable = false;
+        [ObservableProperty] private string _dtsStatusText = string.Empty;
+        [ObservableProperty] private PreySense.Core.Audio.DtsPresetOption? _selectedDtsPreset;
+        public ObservableCollection<PreySense.Core.Audio.DtsPresetOption> DtsPresets { get; } = new();
+        private bool _updatingDtsPreset;
+
+        // Multi-monitor EDID awareness
+        public ObservableCollection<PreySense.Helpers.DisplayManager.AttachedMonitorInfo> AttachedMonitors { get; } = new();
+        [ObservableProperty] private PreySense.Helpers.DisplayManager.AttachedMonitorInfo? _selectedMonitor;
+        public bool HasMultipleMonitors => AttachedMonitors.Count > 1;
+
         internal void RefreshLcdOverdriveState()
         {
             try
             {
                 bool supported = _hw.TryGetLcdOverdrive(out bool enabled);
+                if (supported)
+                {
+                    var saved = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().Display.LcdOverdriveEnabled;
+                    if (saved.HasValue && saved.Value != enabled && _hw.SetLcdOverdrive(saved.Value))
+                        enabled = saved.Value;
+                }
                 _updatingLcdOverdrive = true;
                 IsLcdOverdriveSupported = supported;
                 IsLcdOverdriveEnabled = supported && enabled;
@@ -43,6 +61,11 @@ namespace PreySense.Frontend.ViewModels
         partial void OnIsLcdOverdriveEnabledChanged(bool value)
         {
             if (_updatingLcdOverdrive || _disposed || !IsLcdOverdriveSupported) return;
+            try
+            {
+                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Display.LcdOverdriveEnabled = value);
+            }
+            catch { }
             _ = Task.Run(() =>
             {
                 bool ok = _hw.SetLcdOverdrive(value);
@@ -55,6 +78,79 @@ namespace PreySense.Frontend.ViewModels
                     });
                 }
             });
+        }
+
+        [RelayCommand]
+        public async Task RefreshDtsStateAsync()
+        {
+            if (_disposed) return;
+            var state = await Task.Run(PreySense.Core.Audio.DtsTrueHarmonyController.TryRead);
+            if (_disposed) return;
+            ApplyDtsState(state);
+        }
+
+        private void ApplyDtsState(PreySense.Core.Audio.DtsAudioState? state)
+        {
+            _updatingDtsPreset = true;
+            try
+            {
+                DtsPresets.Clear();
+                if (state is null || state.AvailablePresets.Count == 0)
+                {
+                    IsDtsAvailable = false;
+                    SelectedDtsPreset = null;
+                    DtsStatusText = string.Empty;
+                    return;
+                }
+
+                foreach (var p in state.AvailablePresets)
+                    DtsPresets.Add(p);
+
+                IsDtsAvailable = true;
+                SelectedDtsPreset = state.AvailablePresets.FirstOrDefault(
+                    p => string.Equals(p.Key, state.CurrentKey, StringComparison.OrdinalIgnoreCase))
+                    ?? state.AvailablePresets[0];
+                DtsStatusText = state.IsDefaultEndpoint
+                    ? $"Active on {state.OutputLabel}"
+                    : $"DTS endpoint ({state.OutputLabel}) — Windows currently outputs to {(string.IsNullOrWhiteSpace(state.DefaultEndpointName) ? "another device" : state.DefaultEndpointName)}";
+            }
+            finally { _updatingDtsPreset = false; }
+        }
+
+        partial void OnSelectedDtsPresetChanged(PreySense.Core.Audio.DtsPresetOption? value)
+        {
+            if (_updatingDtsPreset || _disposed || value is null || !IsDtsAvailable) return;
+            string key = value.Key;
+            _ = Task.Run(() =>
+            {
+                var result = PreySense.Core.Audio.DtsTrueHarmonyController.TrySetPreset(key);
+                _dispatcher.BeginInvoke(() =>
+                {
+                    if (_disposed) return;
+                    if (result.State is not null)
+                        ApplyDtsState(result.State);
+                    DiagnosticMessage = result.Message;
+                });
+            });
+        }
+
+        internal void RefreshAttachedMonitors()
+        {
+            try
+            {
+                var monitors = PreySense.Helpers.DisplayManager.GetAttachedMonitors();
+                AttachedMonitors.Clear();
+                foreach (var m in monitors)
+                    AttachedMonitors.Add(m);
+                PreySense.Helpers.DisplayManager.AttachedMonitorInfo? primary = null;
+                foreach (var m in AttachedMonitors)
+                {
+                    if (m.IsPrimary) { primary = m; break; }
+                }
+                SelectedMonitor = primary ?? (AttachedMonitors.Count > 0 ? AttachedMonitors[0] : (PreySense.Helpers.DisplayManager.AttachedMonitorInfo?)null);
+                OnPropertyChanged(nameof(HasMultipleMonitors));
+            }
+            catch { }
         }
 
         public ObservableCollection<string> AvailableRefreshRates { get; } = new();
@@ -89,6 +185,8 @@ namespace PreySense.Frontend.ViewModels
 
             ApplyRefreshRateOptions(supportedRates, hwRate);
             RefreshLcdOverdriveState();
+            RefreshAttachedMonitors();
+            _ = RefreshDtsStateAsync();
         }
 
         private void OnDisplaySettingsChanged(object? sender, EventArgs e)

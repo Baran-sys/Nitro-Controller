@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -17,6 +18,8 @@ namespace PreySense.Frontend
         private static volatile bool _exiting;
         private static bool _ownsSingleInstanceMutex;
         private static volatile bool _startupCompleted;
+        private nint _direct3D11Module;
+        private PreySense.Core.Services.FanGuardHost? _fanGuardHost;
 
         private void EmergencyRestoreHardwareState()
         {
@@ -38,6 +41,9 @@ namespace PreySense.Frontend
 
         public App()
         {
+            // SoftwareOnly avoids Intel D3D9Ex presentation stalls and prevents WPF from creating a
+            // D3D9 GPU surface that can pin an idle dGPU awake or block Advanced Optimus return.
+            System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
             // Install before InitializeComponent/OnStartup can load resources or configuration.
             DispatcherUnhandledException += (_, args) =>
             {
@@ -91,7 +97,9 @@ namespace PreySense.Frontend
 
                 bool isMode = string.Equals(keyboard.EffectTag, "MODE", StringComparison.OrdinalIgnoreCase)
                     || string.Equals(keyboard.EffectTag, "HW:Mode", StringComparison.OrdinalIgnoreCase);
-                byte brightness = (byte)Math.Clamp(isMode ? cfg.Lighting.ModeBrightness : keyboard.Brightness, 0, 100);
+                byte brightness = keyboard.IsOff
+                    ? (byte)0
+                    : (byte)Math.Clamp(isMode ? cfg.Lighting.ModeBrightness : keyboard.Brightness, 0, 100);
 
                 if (isMode)
                 {
@@ -173,6 +181,23 @@ namespace PreySense.Frontend
                 return;
             }
 
+            if (TryHandleFanGuardArg(e.Args))
+            {
+                Shutdown(0);
+                return;
+            }
+
+            if (TryHandleHeadlessCli(e.Args))
+            {
+                Shutdown(0);
+                return;
+            }
+
+            if (e.Args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase)))
+            {
+                Services.UpdateCheckService.CleanupPreviousBackupExecutable();
+            }
+
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Deactivated += (_, _) =>
             {
@@ -245,6 +270,12 @@ namespace PreySense.Frontend
                 arg.Equals("/hidden", StringComparison.OrdinalIgnoreCase) ||
                 arg.Equals("--tray", StringComparison.OrdinalIgnoreCase));
 
+            // WPF's D3D9 display discovery can leave NVIDIA treating the process as a
+            // legacy Direct3D application during an Advanced Optimus return.
+            // Retain the system D3D11 runtime while windows exist (creates no graphics device).
+            if (!NativeLibrary.TryLoad(Path.Combine(Environment.SystemDirectory, "d3d11.dll"), out _direct3D11Module))
+                AppLogger.Log("Could not retain the Direct3D 11 runtime for Advanced Optimus compatibility.");
+
             var mainWindow = new MainWindow();
             MainWindow = mainWindow;
             // Hidden launches must initialize without waiting for WPF Loaded.
@@ -263,6 +294,10 @@ namespace PreySense.Frontend
             });
 
             Services.MemoryOptimizer.SchedulePostStartupOptimization();
+
+            // Start out-of-process FanGuard watchdog so abnormal crashes restore EC fans to Auto within 5s.
+            _fanGuardHost = new PreySense.Core.Services.FanGuardHost();
+            _fanGuardHost.TryStart();
 
             if (startMinimized)
             {
@@ -310,6 +345,9 @@ namespace PreySense.Frontend
                     vm.SmartBoost?.Reset();
                 }
                 Views.ModeToastWindow.Shutdown();
+                PreySense.Battery.KeepAwakeController.ReleaseAll();
+                try { _fanGuardHost?.Dispose(); } catch { }
+                _fanGuardHost = null;
                 PreySense.Gpu.NvidiaGpuControl.Shared.ResetClocks();
                 PreySense.Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling();
                 PreySense.Gpu.NvmlHelper.Shutdown();
@@ -323,7 +361,95 @@ namespace PreySense.Frontend
                 _singleInstanceMutex?.Dispose();
             }
 
-            base.OnExit(e);
+            try { base.OnExit(e); }
+            finally
+            {
+                if (_direct3D11Module != 0)
+                {
+                    NativeLibrary.Free(_direct3D11Module);
+                    _direct3D11Module = 0;
+                }
+            }
+        }
+
+        private static bool TryHandleFanGuardArg(string[] args)
+        {
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (!string.Equals(args[i], "--fanguard", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                int parentPid = i + 1 < args.Length && int.TryParse(args[i + 1], out int p) ? p : 0;
+                string pipeName = i + 2 < args.Length ? args[i + 2] : $"{PreySense.Core.Services.FanGuardHost.PipePrefix}{parentPid}";
+                PreySense.Core.Services.FanGuardClient.Run(
+                    parentPid,
+                    pipeName,
+                    PreySense.Core.Services.FanGuardClient.RestoreSystemFansToAuto);
+                return true;
+            }
+            return false;
+        }
+
+        internal static bool TryParseModeCliArg(string value, out byte mode)
+        {
+            switch (value.Trim().ToLowerInvariant())
+            {
+                case "quiet": case "silent": case "0": mode = 0; return true;
+                case "balanced": case "default": case "1": mode = 1; return true;
+                case "performance": case "perf": case "4": mode = 4; return true;
+                case "turbo": case "5": mode = 5; return true;
+                case "eco": case "6": mode = 6; return true;
+                default: mode = 1; return false;
+            }
+        }
+
+        private static bool TryHandleHeadlessCli(string[] args)
+        {
+            string? modeArg = null;
+            string? fanArg = null;
+            string? batteryLimitArg = null;
+
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i].Equals("--mode", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                    modeArg = args[++i];
+                else if (args[i].Equals("--fan", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                    fanArg = args[++i];
+                else if (args[i].Equals("--battery-limit", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
+                    batteryLimitArg = args[++i];
+            }
+
+            if (modeArg is null && fanArg is null && batteryLimitArg is null)
+                return false;
+
+            try
+            {
+                using var wmi = new PreySense.Helpers.WmiController();
+                if (modeArg is not null && TryParseModeCliArg(modeArg, out byte mode))
+                {
+                    wmi.SetPowerMode(mode);
+                    AppLogger.Log($"[CLI] Set power mode to 0x{mode:X2} ({modeArg}).");
+                }
+                if (fanArg is not null)
+                {
+                    string f = fanArg.Trim().ToLowerInvariant();
+                    if (f == "auto") wmi.SetFanBehavior(0);
+                    else if (f == "max") wmi.SetFanBehavior(1);
+                    AppLogger.Log($"[CLI] Set fan mode to {f}.");
+                }
+                if (batteryLimitArg is not null)
+                {
+                    string b = batteryLimitArg.Trim().ToLowerInvariant();
+                    int limitMode = b is "on" or "80" or "1" or "true" ? 1 : 0;
+                    PreySense.Battery.BatteryControl.SetBatteryLimit(wmi, limitMode);
+                    AppLogger.Log($"[CLI] Set battery charge limit to {(limitMode == 1 ? "80%" : "100%")}.");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"[CLI] Headless command failed: {ex.Message}");
+            }
+
+            return true;
         }
     }
 }

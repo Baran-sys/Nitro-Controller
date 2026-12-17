@@ -35,7 +35,46 @@ namespace PreySense.Frontend.ViewModels
         public string Zone3Foreground => ContrastForegroundHex(_zoneHexColors[2]);
         public string Zone4Foreground => ContrastForegroundHex(_zoneHexColors[3]);
         [ObservableProperty] private int _rgbBrightness = 100;
+        [ObservableProperty] private bool _isKeyboardLightingOff = false;
         [ObservableProperty] private int _rgbSpeed = 50;
+
+        partial void OnIsKeyboardLightingOffChanged(bool value)
+        {
+            if (_disposed || _isRestoringSession) return;
+            try
+            {
+                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Lighting.Keyboard.IsOff = value);
+            }
+            catch { }
+            _ = QueueLighting(LightingWork.Keyboard | LightingWork.Save);
+            DiagnosticMessage = value ? "Keyboard lighting turned off (saved settings preserved)." : "Keyboard lighting restored.";
+        }
+
+        [RelayCommand]
+        public void ToggleKeyboardLightingOff() => IsKeyboardLightingOff = !IsKeyboardLightingOff;
+
+        internal void TriggerKeyboardModeFlash(byte mode)
+        {
+            if (_disposed || !IsModeFlashEnabled || IsKeyboardLightingOff)
+                return;
+            if (_hw is not ProductionHardwareService prod)
+                return;
+            try
+            {
+                var cfg = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent();
+                var (z1, _, _, _) = PreySense.Rgb.ModeKeyLighting.GetZoneColors(
+                    mode,
+                    new PreySense.Core.Configuration.DeviceLightingConfig { PowerModeColors = cfg.Lighting.PowerModeColors });
+                var flashColor = System.Drawing.ColorTranslator.FromHtml(z1);
+                byte brightness = (byte)Math.Clamp(RgbBrightness > 0 ? RgbBrightness : 80, 20, 100);
+                prod.LightingEngine.TriggerModeFlash(flashColor, brightness, 500, restoreAfterStatic: () =>
+                {
+                    if (!_disposed && !IsKeyboardLightingOff)
+                        _ = QueueLighting(LightingWork.Keyboard);
+                });
+            }
+            catch { }
+        }
         [ObservableProperty] private string _activeEffectName = "Mode";
         [ObservableProperty] private bool _isRgbSyncZonesEnabled = false;
 
@@ -1092,6 +1131,7 @@ namespace PreySense.Frontend.ViewModels
                     CustomEffectMode.GlitchStorm => "Glitch Storm",
                     CustomEffectMode.BioHazard => "Bio Hazard",
                     CustomEffectMode.SolarFlare => "Solar Flare",
+                    CustomEffectMode.ScreenAmbient => "Screen Ambient",
                     _ => effect.ToString()
                 };
             }

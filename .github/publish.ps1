@@ -95,5 +95,10 @@ if (Test-Path -LiteralPath $sys) {
     }
 }
 
-Write-Host "Published:"
+$hash = (Get-FileHash -LiteralPath $releaseExe -Algorithm SHA256).Hash.ToLowerInvariant()
+$shaLine = "$hash  PreySense.exe"
+Set-Content -LiteralPath (Join-Path $outputPath "PreySense.exe.sha256") -Value $shaLine -Encoding ASCII
+Set-Content -LiteralPath (Join-Path $outputPath "SHA256SUMS") -Value $shaLine -Encoding ASCII
+
+Write-Host "Published (SHA-256: $hash):"
 Get-ChildItem -LiteralPath $outputPath -Force | Select-Object Name, Length, LastWriteTime

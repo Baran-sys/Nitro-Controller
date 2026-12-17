@@ -61,6 +61,13 @@ namespace PreySense.Frontend.ViewModels
                 IsLightTheme = cfg.General.LightTheme;
                 IsSmartBoostEnabled = cfg.General.SmartBoostEnabled;
                 IsFanDiagnosticsLogEnabled = cfg.General.FanDiagnosticsLogEnabled;
+                IsAdaptiveIdlePollingEnabled = cfg.General.AdaptiveIdlePolling;
+                IsKeepAwakeEnabled = cfg.General.KeepAwakeEnabled;
+                IsShowCpuTempInTrayEnabled = cfg.General.ShowCpuTempInTray;
+                IsModeFlashEnabled = cfg.General.ModeFlashEnabled;
+                IsAutoDowngradeOnPowerLossEnabled = cfg.Battery.AutoDowngradeOnPowerLoss;
+                TelemetryCoordinator.AdaptiveIdlePollingEnabled = IsAdaptiveIdlePollingEnabled;
+                PreySense.Battery.KeepAwakeController.SetUserKeepAwake(IsKeepAwakeEnabled);
                 FanDiagnosticLogger.Shared.Enabled = IsFanDiagnosticsLogEnabled;
                 UpdateFanDemand();
                 SmartBoost.IsEnabled = IsSmartBoostEnabled;
@@ -102,9 +109,14 @@ namespace PreySense.Frontend.ViewModels
                     cfg.General.LightTheme = IsLightTheme;
                     cfg.General.SmartBoostEnabled = IsSmartBoostEnabled;
                     cfg.General.FanDiagnosticsLogEnabled = IsFanDiagnosticsLogEnabled;
+                    cfg.General.AdaptiveIdlePolling = IsAdaptiveIdlePollingEnabled;
+                    cfg.General.KeepAwakeEnabled = IsKeepAwakeEnabled;
+                    cfg.General.ShowCpuTempInTray = IsShowCpuTempInTrayEnabled;
+                    cfg.General.ModeFlashEnabled = IsModeFlashEnabled;
                     cfg.Session.AcPowerMode = ProfileManager.SourceProfileMode(AcPowerModeIndex);
                     cfg.Session.BatteryPowerMode = ProfileManager.BatterySourceProfileModeOrDefault(BatteryPowerModeIndex);
                     cfg.Battery.BatteryEnergySaver = IsBatteryEnergySaverEnabled;
+                    cfg.Battery.AutoDowngradeOnPowerLoss = IsAutoDowngradeOnPowerLossEnabled;
                 });
             }
             catch (Exception ex)
@@ -127,11 +139,23 @@ namespace PreySense.Frontend.ViewModels
             await _dispatcher.InvokeAsync(InitializeGameMode);
             if (_disposed)
                 return;
-            int batteryLimit = IsBatteryLimitEnabled ? 1 : 0;
+            int desiredBatteryLimit = IsBatteryLimitEnabled ? 1 : 0;
+            int actualBatteryLimit = desiredBatteryLimit;
 
             await Task.Run(() =>
             {
-                try { batteryLimit = _hw.GetBatteryChargeLimit(); } catch { }
+                try
+                {
+                    actualBatteryLimit = _hw.GetBatteryChargeLimit();
+                    // Never let a transient EC boot reset overwrite the user's saved 80% preference:
+                    // re-apply with verification if hardware dropped it.
+                    if (desiredBatteryLimit == 1 && actualBatteryLimit != 1)
+                    {
+                        if (_hw.SetBatteryChargeLimit(1))
+                            actualBatteryLimit = 1;
+                    }
+                }
+                catch { }
             });
 
             if (_disposed)
@@ -142,9 +166,11 @@ namespace PreySense.Frontend.ViewModels
                 if (_disposed)
                     return;
 
-                IsBatteryLimitEnabled = batteryLimit == 1;
+                IsBatteryLimitEnabled = desiredBatteryLimit == 1 || actualBatteryLimit == 1;
+                BatteryLimitPercent = IsBatteryLimitEnabled ? 80 : 100;
             });
 
+            _ = RefreshBatteryHealthAsync();
             TriggerDisplayStateRefresh();
         }
 
@@ -375,6 +401,8 @@ namespace PreySense.Frontend.ViewModels
                         byte targetMode = ActivePowerMode;
                         if (PreySense.Mode.ProfileManager.IsSupportedMode(targetMode))
                             _hw.SetPowerMode(targetMode);
+                        if (IsBatteryLimitEnabled)
+                            _hw.SetBatteryChargeLimit(1);
                         _hw.InvalidateFanTargets();
                         RestoreFanMode();
                     }

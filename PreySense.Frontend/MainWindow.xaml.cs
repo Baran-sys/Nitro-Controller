@@ -96,7 +96,16 @@ namespace PreySense.Frontend
             if (hardwareFallbackWarning is not null)
                 vm.DiagnosticMessage = hardwareFallbackWarning;
             if (!isTestHost)
+            {
                 vm.TrayIconVisibilityHandler = visible => _trayIconManager?.SetVisible(visible);
+                vm.TrayCpuTempDisplayHandler = show =>
+                {
+                    var snap = PreySense.Core.Services.TelemetryCoordinator.CurrentSnapshot;
+                    _trayIconManager?.SetShowCpuTemperature(show, snap.IsValid ? snap.CpuTemp : null);
+                };
+                _trayIconManager?.SetShowCpuTemperature(vm.IsShowCpuTempInTrayEnabled);
+                PreySense.Core.Services.TelemetryCoordinator.SnapshotAvailable += OnTrayTelemetrySnapshot;
+            }
             DataContext = vm;
             ApplyResponsivePercentageSize();
 
@@ -166,11 +175,19 @@ namespace PreySense.Frontend
                 _hidArrivalWatcher = null;
                 _keyboardHook?.Dispose();
                 _keyboardHook = null;
+                PreySense.Core.Services.TelemetryCoordinator.SnapshotAvailable -= OnTrayTelemetrySnapshot;
                 _trayIconManager?.Dispose();
                 _trayIconManager = null;
                 OverlayBridge.Dispose();
                 vm.Dispose();
             };
+        }
+
+        private void OnTrayTelemetrySnapshot(PreySense.Core.Services.TelemetrySnapshot snapshot)
+        {
+            if (_trayIconManager is null || !snapshot.IsValid) return;
+            if (DataContext is ViewModels.MainViewModel vm && vm.IsShowCpuTempInTrayEnabled)
+                _trayIconManager.UpdateCpuTemperature(snapshot.CpuTemp);
         }
 
         private void RunOnUi(Action action)

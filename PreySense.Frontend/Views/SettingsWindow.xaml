@@ -75,6 +75,20 @@
                                                       OffText="100%"
                                                       SwitchWidth="92"
                                                       Command="{Binding ToggleBatteryLimitCommand}"/>
+                            <Grid Margin="12,2,12,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding BatteryHealthSummary}"
+                                           VerticalAlignment="Center" FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextWrapping="Wrap"/>
+                                <Button Grid.Column="1" Content="Refresh"
+                                        Command="{Binding RefreshBatteryHealthCommand}"
+                                        Style="{StaticResource WindowFooterButtonStyle}"
+                                        Height="22" Padding="8,0" Margin="8,0,0,0" FontSize="11"/>
+                            </Grid>
                             <controls:SettingSwitchRow Title="LCD Overdrive"
                                                       ToolTip="Reduce internal LCD panel pixel response time for sharper motion on supported Acer displays."
                                                       IsChecked="{Binding IsLcdOverdriveEnabled, Mode=TwoWay}">
@@ -89,6 +103,31 @@
                                     </Style>
                                 </controls:SettingSwitchRow.Style>
                             </controls:SettingSwitchRow>
+                            <controls:SettingDropdownRow Title="DTS Audio Preset"
+                                                         ToolTip="Select the DTS:X Ultra / Acer TrueHarmony audio preset directly via DTS APO4."
+                                                         ItemsSource="{Binding DtsPresets}"
+                                                         SelectedItem="{Binding SelectedDtsPreset, Mode=TwoWay}"
+                                                         DropdownWidth="160">
+                                <controls:SettingDropdownRow.Style>
+                                    <Style TargetType="controls:SettingDropdownRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDtsAvailable}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingDropdownRow.Style>
+                            </controls:SettingDropdownRow>
+                            <controls:SettingSwitchRow Title="Keep Awake"
+                                                      ToolTip="Prevent Windows from putting the screen or system to sleep while enabled."
+                                                      IsChecked="{Binding IsKeepAwakeEnabled, Mode=TwoWay}"/>
+                            <controls:SettingSwitchRow Title="Mode Change Flash"
+                                                      ToolTip="Briefly flash the keyboard in the selected power mode's color when switching modes."
+                                                      IsChecked="{Binding IsModeFlashEnabled, Mode=TwoWay}"/>
+                            <controls:SettingSwitchRow Title="CPU Temp in Tray"
+                                                      ToolTip="Display the live CPU temperature directly on the system tray icon."
+                                                      IsChecked="{Binding IsShowCpuTempInTrayEnabled, Mode=TwoWay}"/>
                             <controls:SettingSliderRow x:Name="UsbChargingSlider" Title="USB Power-Off Charging"
                                                        ToolTip="Allow supported USB ports to charge devices while the laptop is off until battery reaches the chosen cutoff."
                                                        Minimum="0" Maximum="30" SmallChange="10" LargeChange="10"
@@ -130,6 +169,10 @@
                             <controls:SettingSwitchRow Title="Energy Saver on Battery"
                                                       ToolTip="Automatically enable Windows Energy Saver whenever the charger is disconnected."
                                                       IsChecked="{Binding IsBatteryEnergySaverEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+
+                            <controls:SettingSwitchRow Title="Power-Loss Safe Downgrade"
+                                                      ToolTip="Opt-in: if AC power drops while in Performance or Turbo, immediately switch to Balanced with Auto fans and restore when AC returns."
+                                                      IsChecked="{Binding IsAutoDowngradeOnPowerLossEnabled, Mode=TwoWay}"/>
 
                             <controls:SettingDropdownRow Title="On AC"
                                                          ToolTip="Performance mode automatically applied when the AC adapter is connected."
@@ -198,6 +241,10 @@
                                                           OnText="Enabled"
                                                           OffText="Disabled"
                                                           SwitchWidth="120"/>
+
+                                <controls:SettingSwitchRow Title="Adaptive Idle Polling"
+                                                          ToolTip="Slow down background polling from 1s to 3s when the UI is hidden and temperatures are cool and stable."
+                                                          IsChecked="{Binding IsAdaptiveIdlePollingEnabled, Mode=TwoWay}"/>
 
                                 <controls:SettingSwitchRow Title="Disable Tray Icon"
                                                           ToolTip="Hide the PreySense icon from the Windows notification area."

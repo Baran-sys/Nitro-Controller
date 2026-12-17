@@ -363,9 +363,37 @@ namespace PreySense.Frontend.ViewModels
                 DiagnosticMessage = "Mode selected, but CPU boost failed.";
             await Task.Run(RestoreFanMode).ConfigureAwait(true);
             PersistSessionSettings();
+            TriggerKeyboardModeFlash(mode);
+            ApplyGpuThermalTargetForMode(mode);
             if (mode == 0x05)
                 SchedulePowerModeReadbackVerification(mode);
             return true;
+        }
+
+        private void ApplyGpuThermalTargetForMode(byte mode)
+        {
+            if (_disposed) return;
+            try
+            {
+                var tuning = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().Tuning;
+                var profile = mode switch
+                {
+                    0 => tuning.Quiet,
+                    1 => tuning.Balanced,
+                    4 => tuning.Performance,
+                    5 => tuning.Turbo,
+                    6 => tuning.Eco,
+                    _ => null
+                };
+                if (profile is null) return;
+                // Only write NVAPI thermal target when user explicitly configured one (or clearing a previously set target).
+                if (profile.GpuThermalTargetCelsius.HasValue)
+                {
+                    int target = profile.GpuThermalTargetCelsius.Value;
+                    _ = Task.Run(() => PreySense.Gpu.GpuThermalTargetController.Apply(target));
+                }
+            }
+            catch { }
         }
 
         private void SchedulePowerModeReadbackVerification(byte requestedMode)

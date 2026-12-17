@@ -45,7 +45,7 @@ public partial class MainViewModel
                 string live = AverageZoneHexColor();
                 selected = z1 = z2 = z3 = z4 = live;
             }
-            if (idleOff)
+            if (idleOff || IsKeyboardLightingOff)
                 brightness = 0;
 
             return new(new()
@@ -55,7 +55,8 @@ public partial class MainViewModel
                 Zone1ColorHex = z1, Zone2ColorHex = z2, Zone3ColorHex = z3, Zone4ColorHex = z4,
                 EffectTag = _lightingEffectTag, PresetTheme = _selectedZonePreset,
                 PowerModeColors = new(),
-                Direction = HasKeyboardLightingDirection ? KeyboardLightingDirection : _keyboardLightingDirection
+                Direction = HasKeyboardLightingDirection ? KeyboardLightingDirection : _keyboardLightingDirection,
+                IsOff = IsKeyboardLightingOff
             }, new()
             {
                 Enabled = CoverBrightness > 0, Mode = CoverLightingMode, ColorHex = CoverHexColor,
@@ -82,7 +83,9 @@ public partial class MainViewModel
         bool keyboardMode = keyboard.EffectTag.Equals("MODE", StringComparison.OrdinalIgnoreCase)
             || keyboard.EffectTag.Equals("HW:Mode", StringComparison.OrdinalIgnoreCase);
         var sharedLighting = ConfigurationService.Instance.GetCurrent().Lighting;
-        byte brightness = (byte)Math.Clamp(keyboardMode ? sharedLighting.ModeBrightness : keyboard.Brightness, 0, 100);
+        byte brightness = keyboard.IsOff
+            ? (byte)0
+            : (byte)Math.Clamp(keyboardMode ? sharedLighting.ModeBrightness : keyboard.Brightness, 0, 100);
         bool fullKeyboard = request.Work.HasFlag(LightingWork.Keyboard);
         if (fullKeyboard)
         {

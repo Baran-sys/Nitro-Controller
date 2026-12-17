@@ -1,13 +1,30 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.ServiceProcess;
+using System.Text.Json;
 using Microsoft.Win32;
 using PreySense.Helpers;
 
 namespace PreySense.Core.Services
 {
+    public sealed class ServiceBackupEntry
+    {
+        public string ServiceName { get; set; } = "";
+        public int OriginalStartDword { get; set; } = 3; // Manual
+        public int? DelayedAutostart { get; set; }
+        public bool WasRunning { get; set; }
+    }
+
+    public sealed class AcerServicesBackupSnapshot
+    {
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+        public List<ServiceBackupEntry> Services { get; set; } = new();
+        public List<string> DisabledTaskPaths { get; set; } = new();
+    }
+
     public class ServiceStatusInfo
     {
         public string ServiceName { get; set; } = "";
@@ -63,6 +80,70 @@ namespace PreySense.Core.Services
             "DtsApo4Service",
             "AcerApplicationBaseDriver_Device"
         };
+
+        public static string DefaultBackupPath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "PreySense",
+            "acer-services-backup.json");
+
+        public static AcerServicesBackupSnapshot? LoadBackupSnapshot(string? backupPath = null)
+        {
+            string path = backupPath ?? DefaultBackupPath;
+            try
+            {
+                if (!File.Exists(path)) return null;
+                return JsonSerializer.Deserialize<AcerServicesBackupSnapshot>(File.ReadAllText(path));
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"AcerServiceDebloater: Failed to load backup snapshot: {ex.Message}");
+                return null;
+            }
+        }
+
+        public static void SaveBackupSnapshot(AcerServicesBackupSnapshot snapshot, string? backupPath = null)
+        {
+            string path = backupPath ?? DefaultBackupPath;
+            try
+            {
+                string? dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+                string json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
+                File.WriteAllText(path, json);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"AcerServiceDebloater: Failed to save backup snapshot: {ex.Message}");
+            }
+        }
+
+        private static ServiceBackupEntry? CaptureServiceBackup(string serviceName)
+        {
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{serviceName}");
+                if (key == null) return null;
+                int startDword = key.GetValue("Start") is int s ? s : 3;
+                // Do not overwrite an already-disabled baseline (no backup needed if user disabled it externally).
+                if (startDword == 4) return null;
+                int? delayed = key.GetValue("DelayedAutostart") is int d ? d : null;
+                bool running = false;
+                try
+                {
+                    using var sc = new ServiceController(serviceName);
+                    running = sc.Status is ServiceControllerStatus.Running or ServiceControllerStatus.StartPending;
+                }
+                catch { }
+                return new ServiceBackupEntry
+                {
+                    ServiceName = serviceName,
+                    OriginalStartDword = startDword,
+                    DelayedAutostart = delayed,
+                    WasRunning = running
+                };
+            }
+            catch { return null; }
+        }
 
         /// <summary>
         /// Returns all known and dynamically discovered Acer/Predator services on this machine.
@@ -162,6 +243,9 @@ namespace PreySense.Core.Services
         {
             bool allSucceeded = true;
             var services = GetAllAcerServiceNames();
+            var backup = LoadBackupSnapshot() ?? new AcerServicesBackupSnapshot();
+            var backedUpNames = new HashSet<string>(backup.Services.Select(s => s.ServiceName), StringComparer.OrdinalIgnoreCase);
+
             foreach (var name in services)
             {
                 if (!IsServiceInstalled(name))
@@ -169,6 +253,12 @@ namespace PreySense.Core.Services
 
                 try
                 {
+                    if (!backedUpNames.Contains(name) && CaptureServiceBackup(name) is { } entry)
+                    {
+                        backup.Services.Add(entry);
+                        backedUpNames.Add(name);
+                    }
+
                     SetServiceStartMode(name, "disabled");
                     using var sc = new ServiceController(name);
                     if (sc.Status == ServiceControllerStatus.Running || sc.Status == ServiceControllerStatus.StartPending)
@@ -192,8 +282,12 @@ namespace PreySense.Core.Services
             }
 
             KillRunningAcerProcesses();
-            if (!RemoveAcerScheduledTasks())
+            if (!RemoveAcerScheduledTasks(backup.DisabledTaskPaths))
                 allSucceeded = false;
+
+            if (backup.Services.Count > 0 || backup.DisabledTaskPaths.Count > 0)
+                SaveBackupSnapshot(backup);
+
             SaveState(isDebloated: true);
             return allSucceeded;
         }
@@ -263,7 +357,7 @@ namespace PreySense.Core.Services
             }
         }
 
-        private static bool RemoveAcerScheduledTasks()
+        private static bool RemoveAcerScheduledTasks(List<string>? recordedDisabledPaths = null)
         {
             try
             {
@@ -273,7 +367,7 @@ namespace PreySense.Core.Services
 
                 dynamic scheduler = Activator.CreateInstance(schedulerType)!;
                 scheduler.Connect();
-                return RemoveAcerScheduledTasksFromFolder(scheduler.GetFolder(@"\"));
+                return RemoveAcerScheduledTasksFromFolder(scheduler.GetFolder(@"\"), recordedDisabledPaths);
             }
             catch (Exception ex)
             {
@@ -282,13 +376,13 @@ namespace PreySense.Core.Services
             }
         }
 
-        private static bool RemoveAcerScheduledTasksFromFolder(dynamic folder)
+        private static bool RemoveAcerScheduledTasksFromFolder(dynamic folder, List<string>? recordedDisabledPaths)
         {
             bool allSucceeded = true;
 
             foreach (dynamic subFolder in folder.GetFolders(0))
             {
-                if (!RemoveAcerScheduledTasksFromFolder(subFolder))
+                if (!RemoveAcerScheduledTasksFromFolder(subFolder, recordedDisabledPaths))
                     allSucceeded = false;
             }
 
@@ -297,11 +391,15 @@ namespace PreySense.Core.Services
                 if (!IsAcerScheduledTask(task))
                     continue;
                 string taskName = (string)task.Name;
+                string taskPath = (string)task.Path;
                 try
                 {
                     if ((bool)task.Enabled)
                     {
                         task.Enabled = false;
+                        if (recordedDisabledPaths is not null
+                            && !recordedDisabledPaths.Contains(taskPath, StringComparer.OrdinalIgnoreCase))
+                            recordedDisabledPaths.Add(taskPath);
                         AppLogger.Log($"AcerServiceDebloater: Disabled scheduled task {taskName}");
                     }
                 }
@@ -375,6 +473,52 @@ namespace PreySense.Core.Services
         public static bool EnableAndStartAll()
         {
             bool allSucceeded = true;
+            var backup = LoadBackupSnapshot();
+            if (backup is { Services.Count: > 0 })
+            {
+                foreach (var entry in backup.Services)
+                {
+                    if (!IsServiceInstalled(entry.ServiceName))
+                        continue;
+                    try
+                    {
+                        SetServiceStartModeRegistry(entry.ServiceName, entry.OriginalStartDword);
+                        if (entry.DelayedAutostart.HasValue)
+                            SetServiceDelayedAutostartRegistry(entry.ServiceName, entry.DelayedAutostart.Value);
+
+                        if (entry.WasRunning)
+                        {
+                            using var sc = new ServiceController(entry.ServiceName);
+                            if (sc.Status != ServiceControllerStatus.Running)
+                            {
+                                sc.Start();
+                                try { sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(3)); }
+                                catch (System.ServiceProcess.TimeoutException) { }
+                            }
+                        }
+                        AppLogger.Log($"AcerServiceDebloater: Restored {entry.ServiceName} to exact baseline (Start={entry.OriginalStartDword}, WasRunning={entry.WasRunning}).");
+                    }
+                    catch (Exception ex)
+                    {
+                        allSucceeded = false;
+                        AppLogger.Log($"AcerServiceDebloater: Failed to restore {entry.ServiceName}: {ex.Message}");
+                    }
+                }
+
+                if (backup.DisabledTaskPaths.Count > 0)
+                    RestoreRecordedScheduledTasks(backup.DisabledTaskPaths);
+                else
+                    EnableAcerScheduledTasks();
+
+                if (allSucceeded)
+                {
+                    try { if (File.Exists(DefaultBackupPath)) File.Delete(DefaultBackupPath); } catch { }
+                }
+
+                SaveState(isDebloated: false);
+                return allSucceeded;
+            }
+
             var services = GetAllAcerServiceNames();
             foreach (var name in services)
             {
@@ -406,6 +550,47 @@ namespace PreySense.Core.Services
             EnableAcerScheduledTasks();
             SaveState(isDebloated: false);
             return allSucceeded;
+        }
+
+        private static void RestoreRecordedScheduledTasks(List<string> taskPaths)
+        {
+            try
+            {
+                Type? schedulerType = Type.GetTypeFromProgID("Schedule.Service");
+                if (schedulerType == null) return;
+                dynamic? scheduler = Activator.CreateInstance(schedulerType);
+                if (scheduler == null) return;
+                scheduler.Connect();
+                dynamic root = scheduler.GetFolder("\\");
+                foreach (string path in taskPaths)
+                {
+                    try
+                    {
+                        dynamic task = root.GetTask(path);
+                        if (!(bool)task.Enabled)
+                        {
+                            task.Enabled = true;
+                            AppLogger.Log($"AcerServiceDebloater: Restored scheduled task {path}");
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"AcerServiceDebloater: Failed to restore recorded scheduled tasks: {ex.Message}");
+            }
+        }
+
+        private static void SetServiceDelayedAutostartRegistry(string serviceName, int delayedValue)
+        {
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey(
+                    $@"SYSTEM\CurrentControlSet\Services\{serviceName}", writable: true);
+                key?.SetValue("DelayedAutostart", delayedValue, RegistryValueKind.DWord);
+            }
+            catch { }
         }
 
         private static bool IsServiceInstalled(string serviceName)

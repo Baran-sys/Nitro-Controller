@@ -15,9 +15,41 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private string _debloaterStatusText = "Acer OEM Services: Active";
         public bool IsAcerServicesEnabled => !IsAcerServicesDebloated;
 
-        // Battery Care Limit
+        // Battery Care Limit & Health
         [ObservableProperty] private bool _isBatteryLimitEnabled = true;
         [ObservableProperty] private int _batteryLimitPercent = 80;
+        [ObservableProperty] private string _batteryHealthSummary = "Health: Reading...";
+        [ObservableProperty] private bool _isAutoDowngradeOnPowerLossEnabled = false;
+
+        partial void OnIsAutoDowngradeOnPowerLossEnabledChanged(bool value)
+        {
+            if (_disposed || _isRestoringSession) return;
+            try
+            {
+                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Battery.AutoDowngradeOnPowerLoss = value);
+            }
+            catch { }
+            DiagnosticMessage = value
+                ? "Power-loss protection enabled (auto-downgrades Turbo/Performance on AC loss)."
+                : "Power-loss protection disabled.";
+        }
+
+        [RelayCommand]
+        public async Task RefreshBatteryHealthAsync()
+        {
+            if (_disposed) return;
+            try
+            {
+                var health = await Task.Run(PreySense.Battery.BatteryHealthReader.Read);
+                if (_disposed) return;
+                BatteryHealthSummary = health.FormatSummary();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"BatteryHealthReader failed: {ex.Message}");
+                BatteryHealthSummary = "Battery health: Unavailable";
+            }
+        }
 
         // Platform Features
         private int _smartBoostEpoch;
@@ -61,7 +93,59 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private bool _isBootSoundEnabled = false;
         [ObservableProperty] private bool _isTrayIconDisabled = false;
         [ObservableProperty] private bool _isFanDiagnosticsLogEnabled = false;
+        [ObservableProperty] private bool _isAdaptiveIdlePollingEnabled = true;
+        [ObservableProperty] private bool _isKeepAwakeEnabled = false;
+        [ObservableProperty] private bool _isShowCpuTempInTrayEnabled = false;
+        [ObservableProperty] private bool _isModeFlashEnabled = true;
         internal Action<bool>? TrayIconVisibilityHandler { get; set; }
+        internal Action<bool>? TrayCpuTempDisplayHandler { get; set; }
+
+        partial void OnIsAdaptiveIdlePollingEnabledChanged(bool value)
+        {
+            PreySense.Core.Services.TelemetryCoordinator.AdaptiveIdlePollingEnabled = value;
+            if (_disposed || _isRestoringSession) return;
+            try
+            {
+                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.AdaptiveIdlePolling = value);
+            }
+            catch { }
+            DiagnosticMessage = value ? "Adaptive idle polling enabled (3s when cool & hidden)." : "Adaptive idle polling disabled (1s fixed).";
+        }
+
+        partial void OnIsKeepAwakeEnabledChanged(bool value)
+        {
+            PreySense.Battery.KeepAwakeController.SetUserKeepAwake(value);
+            if (_disposed || _isRestoringSession) return;
+            try
+            {
+                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.KeepAwakeEnabled = value);
+            }
+            catch { }
+            DiagnosticMessage = value ? "Keep Awake enabled (screen & system stay on)." : "Keep Awake disabled.";
+        }
+
+        partial void OnIsShowCpuTempInTrayEnabledChanged(bool value)
+        {
+            if (_disposed || _isRestoringSession) return;
+            try
+            {
+                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.ShowCpuTempInTray = value);
+            }
+            catch { }
+            TrayCpuTempDisplayHandler?.Invoke(value);
+            DiagnosticMessage = value ? "Tray icon now shows live CPU temperature." : "Tray icon restored to PreySense logo.";
+        }
+
+        partial void OnIsModeFlashEnabledChanged(bool value)
+        {
+            if (_disposed || _isRestoringSession) return;
+            try
+            {
+                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.ModeFlashEnabled = value);
+            }
+            catch { }
+            DiagnosticMessage = value ? "Keyboard mode-change flash enabled." : "Keyboard mode-change flash disabled.";
+        }
 
         partial void OnIsFanDiagnosticsLogEnabledChanged(bool value)
         {

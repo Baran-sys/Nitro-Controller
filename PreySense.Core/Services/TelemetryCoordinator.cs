@@ -219,6 +219,37 @@ public static class TelemetryCoordinator
     private const double StaleSnapshotSeconds = 4.0;
     private const double MaxThermalStalenessSeconds = 3.0;
     private const double MinDemandPollIntervalSeconds = 1.0;
+    private const double ActivePollIntervalMs = 1000.0;
+    private const double IdleSlowPollIntervalMs = 3000.0;
+    private const int StableSamplesBeforeSlowdown = 30;
+    private const int ThermalDeltaWakeThresholdC = 2;
+
+    private static volatile bool _adaptiveIdlePollingEnabled = true;
+    private static int _lastStableCpuTemp = -1;
+    private static int _lastStableGpuTemp = -1;
+    private static int _stableIdleSampleCount;
+
+    public static bool AdaptiveIdlePollingEnabled
+    {
+        get => _adaptiveIdlePollingEnabled;
+        set
+        {
+            _adaptiveIdlePollingEnabled = value;
+            lock (SyncLock)
+            {
+                if (!value)
+                {
+                    _stableIdleSampleCount = 0;
+                    MasterTimer.Interval = ActivePollIntervalMs;
+                }
+            }
+        }
+    }
+
+    public static double CurrentPollIntervalMs
+    {
+        get { lock (SyncLock) return MasterTimer.Interval; }
+    }
 
     private static Func<TelemetrySnapshot>? _customFullSampler;
     private static Func<TelemetrySnapshot>? _customFanOnlySampler;
@@ -353,7 +384,52 @@ public static class TelemetryCoordinator
             bool needsHardware = (RequestedMetrics & TelemetryMetrics.Hardware) != TelemetryMetrics.None &&
                 (_metricSampler != null || _customFullSampler != null || _customFanOnlySampler != null);
             if (!_overlayActive && !needsHardware) { MasterTimer.Stop(); return; }
+            double desiredInterval = ComputeDesiredPollIntervalMsLocked();
+            if (Math.Abs(MasterTimer.Interval - desiredInterval) > 1.0)
+                MasterTimer.Interval = desiredInterval;
             if (Volatile.Read(ref _cycleInProgress) == 0 && !MasterTimer.Enabled) MasterTimer.Start();
+        }
+    }
+
+    private static double ComputeDesiredPollIntervalMsLocked()
+    {
+        if (!_adaptiveIdlePollingEnabled || HasUiDemand || _overlayActive)
+        {
+            _stableIdleSampleCount = 0;
+            return ActivePollIntervalMs;
+        }
+        return _stableIdleSampleCount >= StableSamplesBeforeSlowdown
+            ? IdleSlowPollIntervalMs
+            : ActivePollIntervalMs;
+    }
+
+    private static void UpdateAdaptiveIdleStabilityLocked(TelemetrySnapshot snapshot)
+    {
+        if (!_adaptiveIdlePollingEnabled || HasUiDemand || _overlayActive || !snapshot.IsValid)
+        {
+            _stableIdleSampleCount = 0;
+            _lastStableCpuTemp = snapshot.CpuTemp ?? -1;
+            _lastStableGpuTemp = snapshot.GpuTemp ?? -1;
+            return;
+        }
+
+        int cpu = snapshot.CpuTemp ?? -1;
+        int gpu = snapshot.GpuTemp ?? -1;
+        bool cpuStable = _lastStableCpuTemp > 0 && cpu > 0 && Math.Abs(cpu - _lastStableCpuTemp) < ThermalDeltaWakeThresholdC;
+        bool gpuStable = (_lastStableGpuTemp <= 0 && gpu <= 0) || (_lastStableGpuTemp > 0 && gpu > 0 && Math.Abs(gpu - _lastStableGpuTemp) < ThermalDeltaWakeThresholdC);
+
+        // Stay fast whenever temperatures are elevated (>= 70C) so fan ramp never loses responsiveness.
+        bool coolEnough = cpu < 70 && gpu < 70;
+        if (coolEnough && cpuStable && gpuStable)
+        {
+            if (_stableIdleSampleCount < StableSamplesBeforeSlowdown)
+                _stableIdleSampleCount++;
+        }
+        else
+        {
+            _stableIdleSampleCount = 0;
+            _lastStableCpuTemp = cpu;
+            _lastStableGpuTemp = gpu;
         }
     }
 
@@ -433,6 +509,10 @@ public static class TelemetryCoordinator
             _frameSampler = null;
             _currentSnapshot = TelemetrySnapshot.Empty;
             _lastPollTicks = 0;
+            _lastStableCpuTemp = -1;
+            _lastStableGpuTemp = -1;
+            _stableIdleSampleCount = 0;
+            MasterTimer.Interval = ActivePollIntervalMs;
             Volatile.Write(ref _demandMask, 0);
             Interlocked.Exchange(ref _pollInProgress, 0);
             TelemetryInstrumentation.Reset();
@@ -564,7 +644,11 @@ public static class TelemetryCoordinator
                 {
                     _currentSnapshot = snapshot;
                     // A busy hardware gate only invalidates stale data; it does not consume a sampling interval.
-                    if (sampled) _lastPollTicks = _customTimestampProvider != null ? _customTimestampProvider() : Stopwatch.GetTimestamp();
+                    if (sampled)
+                    {
+                        _lastPollTicks = _customTimestampProvider != null ? _customTimestampProvider() : Stopwatch.GetTimestamp();
+                        UpdateAdaptiveIdleStabilityLocked(snapshot);
+                    }
                 }
                 Interlocked.Increment(ref TelemetryInstrumentation.TotalSnapshotsProduced);
             }

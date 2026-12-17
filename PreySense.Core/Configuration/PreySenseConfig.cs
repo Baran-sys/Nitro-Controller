@@ -89,12 +89,39 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Whether fan control diagnostic CSV logging (fanlog.csv) is enabled.</summary>
         public bool FanDiagnosticsLogEnabled { get; set; } = false;
+
+        /// <summary>Slow down background polling from 1s to 3s when UI is hidden and temperatures are cool/stable.</summary>
+        public bool AdaptiveIdlePolling { get; set; } = true;
+
+        /// <summary>Keep system and display awake while toggled on.</summary>
+        public bool KeepAwakeEnabled { get; set; } = false;
+
+        /// <summary>Render live CPU temperature on the system tray icon.</summary>
+        public bool ShowCpuTempInTray { get; set; } = false;
+
+        /// <summary>Briefly flash keyboard in the selected power mode's color on mode switch.</summary>
+        public bool ModeFlashEnabled { get; set; } = true;
     }
 
     public sealed class DisplayConfig
     {
         /// <summary>Automatically lower refresh rate when on battery.</summary>
         public bool AutoRefreshRate { get; set; } = false;
+
+        /// <summary>Acer internal panel LCD Overdrive preference (null = leave firmware default).</summary>
+        public bool? LcdOverdriveEnabled { get; set; }
+
+        /// <summary>Optional per-monitor refresh rate preferences keyed by monitor device/EDID name.</summary>
+        public Dictionary<string, MonitorRefreshPreference> PerMonitorRefreshRates { get; set; } = new();
+    }
+
+    public sealed class MonitorRefreshPreference
+    {
+        /// <summary>Preferred AC refresh rate in Hz (0 = leave Windows default).</summary>
+        public int AcRefreshRateHz { get; set; } = 0;
+
+        /// <summary>When true, drops to 60 Hz on battery; when false, keeps AcRefreshRateHz on both AC and battery.</summary>
+        public bool AutoDropOnBattery { get; set; } = true;
     }
 
     public sealed class BatteryConfig
@@ -107,6 +134,9 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Automatically engage Windows Energy Saver when on battery.</summary>
         public bool BatteryEnergySaver { get; set; } = false;
+
+        /// <summary>Opt-in: on sudden AC power loss, downgrade Turbo/Performance to Balanced and release manual fans to Auto, restoring on AC return.</summary>
+        public bool AutoDowngradeOnPowerLoss { get; set; } = false;
     }
 
     public sealed class SessionConfig
@@ -350,6 +380,10 @@ namespace PreySense.Core.Configuration
         [JsonPropertyOrder(16)]
         public bool ApplyGpuClockLock { get; set; } = false;
 
+        /// <summary>Optional NVAPI GPU thermal throttle target in °C (within driver-allowed range, null = stock).</summary>
+        [JsonPropertyOrder(17)]
+        public int? GpuThermalTargetCelsius { get; set; }
+
         /// <summary>Copies all tuning values and apply flags from another profile.</summary>
         public void CopyFrom(ModeTuningConfig source)
         {
@@ -372,6 +406,7 @@ namespace PreySense.Core.Configuration
             GpuClockLockWatts = source.GpuClockLockWatts;
             GpuFrequencyCeilingMhz = source.GpuFrequencyCeilingMhz;
             ApplyGpuClockLock = source.ApplyGpuClockLock;
+            GpuThermalTargetCelsius = source.GpuThermalTargetCelsius;
         }
     }
 
@@ -629,6 +664,8 @@ namespace PreySense.Core.Configuration
         public string Zone4ColorHex { get; set; } = "#00E5FF";
         public string EffectTag { get; set; } = "MODE";
         public string PresetTheme { get; set; } = "Mode";
+        /// <summary>Dedicated lighting off switch that preserves saved effect, brightness, and zone colors.</summary>
+        public bool IsOff { get; set; } = false;
     }
 
     public sealed class CoverLightingConfig

@@ -194,6 +194,9 @@ namespace PreySense.Frontend.Services
         private readonly uint _taskbarCreatedMsg;
         private NOTIFYICONDATA _nid;
         private IntPtr _hIcon = IntPtr.Zero;
+        private IntPtr _dynamicTempIcon = IntPtr.Zero;
+        private int? _lastRenderedCpuTemp;
+        private bool _showCpuTempIcon;
         private bool _isCreated = false;
         private bool _isVisible = true;
         private bool _disposed = false;
@@ -234,6 +237,102 @@ namespace PreySense.Frontend.Services
                     _nid.uTimeoutOrVersion = NOTIFYICON_VERSION_4;
                     Shell_NotifyIcon(NIM_SETVERSION, ref _nid);
                 }
+            }
+        }
+
+        public void SetShowCpuTemperature(bool enabled, int? currentTempC = null)
+        {
+            if (_disposed) return;
+            _showCpuTempIcon = enabled;
+            if (!enabled)
+            {
+                _lastRenderedCpuTemp = null;
+                RestoreLogoIcon();
+                return;
+            }
+            UpdateCpuTemperature(currentTempC);
+        }
+
+        public void UpdateCpuTemperature(int? cpuTempC)
+        {
+            if (_disposed || !_isCreated || !_showCpuTempIcon)
+                return;
+
+            if (cpuTempC is not int temp || temp is < 0 or > 125)
+            {
+                if (_lastRenderedCpuTemp.HasValue)
+                {
+                    _lastRenderedCpuTemp = null;
+                    RestoreLogoIcon();
+                }
+                return;
+            }
+
+            if (_lastRenderedCpuTemp == temp)
+                return;
+
+            IntPtr newIcon = CreateTemperatureIcon(temp);
+            if (newIcon == IntPtr.Zero)
+                return;
+
+            IntPtr oldDynamic = _dynamicTempIcon;
+            _dynamicTempIcon = newIcon;
+            _lastRenderedCpuTemp = temp;
+
+            _nid.hIcon = newIcon;
+            _nid.szTip = $"PreySense • CPU {temp}°C";
+            _nid.uFlags = NIF_ICON | NIF_TIP;
+            Shell_NotifyIcon(NIM_MODIFY, ref _nid);
+            _nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+
+            if (oldDynamic != IntPtr.Zero)
+                DestroyIcon(oldDynamic);
+        }
+
+        private void RestoreLogoIcon()
+        {
+            IntPtr oldDynamic = _dynamicTempIcon;
+            _dynamicTempIcon = IntPtr.Zero;
+            if (_isCreated)
+            {
+                _nid.hIcon = _hIcon;
+                _nid.szTip = "PreySense";
+                _nid.uFlags = NIF_ICON | NIF_TIP;
+                Shell_NotifyIcon(NIM_MODIFY, ref _nid);
+                _nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+            }
+            if (oldDynamic != IntPtr.Zero)
+                DestroyIcon(oldDynamic);
+        }
+
+        private static IntPtr CreateTemperatureIcon(int tempC)
+        {
+            try
+            {
+                string label = Math.Clamp(tempC, 0, 99).ToString();
+                var textColor = tempC >= 83
+                    ? System.Drawing.Color.FromArgb(255, 92, 92)
+                    : tempC >= 68
+                        ? System.Drawing.Color.FromArgb(255, 190, 64)
+                        : System.Drawing.Color.FromArgb(0, 224, 240);
+
+                using var bmp = new System.Drawing.Bitmap(16, 16, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                using var g = System.Drawing.Graphics.FromImage(bmp);
+                g.Clear(System.Drawing.Color.FromArgb(210, 18, 20, 26));
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
+                using var font = new System.Drawing.Font("Segoe UI", 8.5f, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel);
+                using var brush = new System.Drawing.SolidBrush(textColor);
+                using var sf = new System.Drawing.StringFormat
+                {
+                    Alignment = System.Drawing.StringAlignment.Center,
+                    LineAlignment = System.Drawing.StringAlignment.Center
+                };
+                g.DrawString(label, font, brush, new System.Drawing.RectangleF(-1, 0, 18, 16), sf);
+                return bmp.GetHicon();
+            }
+            catch
+            {
+                return IntPtr.Zero;
             }
         }
 
@@ -412,6 +511,12 @@ namespace PreySense.Frontend.Services
             {
                 Shell_NotifyIcon(NIM_DELETE, ref _nid);
                 _isCreated = false;
+            }
+
+            if (_dynamicTempIcon != IntPtr.Zero)
+            {
+                DestroyIcon(_dynamicTempIcon);
+                _dynamicTempIcon = IntPtr.Zero;
             }
 
             if (_hIcon != IntPtr.Zero)

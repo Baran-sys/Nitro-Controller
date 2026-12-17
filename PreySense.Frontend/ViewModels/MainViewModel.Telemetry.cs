@@ -17,6 +17,8 @@ public partial class MainViewModel
     [ObservableProperty] private string _batteryStateText = "N/A";
     [ObservableProperty] private string _batteryStatusSummaryText = "N/A";
     [ObservableProperty] private BatteryPowerState _batteryPowerState = BatteryPowerState.Unavailable;
+    [ObservableProperty] private string _hybridDrainWarningText = string.Empty;
+    private readonly HybridDrainMonitor _hybridDrainMonitor = new();
     private volatile bool _mainWindowTelemetryVisible;
     private int _mainWindowTelemetryRevision;
 
@@ -63,6 +65,20 @@ public partial class MainViewModel
         BatteryStateText = battery.StateText;
         BatteryStatusSummaryText = battery.SummaryText;
         BatteryPowerState = battery.State;
+        if (snapshot.IsValid && snapshot.BatteryPower is { } bpReading)
+        {
+            string? drainWarning = _hybridDrainMonitor.Update(bpReading, DateTimeOffset.UtcNow);
+            if (!string.IsNullOrEmpty(drainWarning))
+            {
+                HybridDrainWarningText = drainWarning;
+                DiagnosticMessage = drainWarning;
+                AppLogger.Log($"[HybridDrain] {drainWarning}");
+            }
+            else if (!_hybridDrainMonitor.IsActivelyDrainingOnAc && !string.IsNullOrEmpty(HybridDrainWarningText))
+            {
+                HybridDrainWarningText = string.Empty;
+            }
+        }
         RetryGpuDiscoveryFromTelemetry(snapshot);
     }
 

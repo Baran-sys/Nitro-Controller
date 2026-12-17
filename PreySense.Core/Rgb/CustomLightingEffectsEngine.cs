@@ -31,7 +31,8 @@ namespace PreySense.Rgb
         PlasmaOrb = 22,
         GlitchStorm = 23,
         BioHazard = 24,
-        SolarFlare = 25
+        SolarFlare = 25,
+        ScreenAmbient = 26
     }
 
     /// <summary>
@@ -60,6 +61,9 @@ namespace PreySense.Rgb
         private bool _forceHwDispatch;
         private bool _hasLastFrame;
         private readonly Color[] _lastFrame = new Color[4];
+        private ScreenAmbientSampler? _ambientSampler;
+        private Color? _modeFlashColor;
+        private long _modeFlashUntilTicks;
         private static readonly Color[] IdleOffFrame =
         {
             Color.Black, Color.Black, Color.Black, Color.Black
@@ -141,6 +145,40 @@ namespace PreySense.Rgb
             {
                 _speed = Math.Clamp((int)speed, 0, 100);
             }
+        }
+
+        /// <summary>
+        /// Briefly flashes all 4 zones in the operating mode's signature color, then seamlessly
+        /// resumes either the running software effect or the previously saved lighting state.
+        /// </summary>
+        public void TriggerModeFlash(Color flashColor, byte brightness = 100, int durationMs = 550, Action? restoreAfterStatic = null)
+        {
+            if (_isDisposed) return;
+            int clampedMs = Math.Clamp(durationMs, 150, 2000);
+            if (IsRunning)
+            {
+                lock (_lock)
+                {
+                    _modeFlashColor = flashColor;
+                    _modeFlashUntilTicks = Stopwatch.GetTimestamp() + (long)(Stopwatch.Frequency * (clampedMs / 1000.0));
+                    _forceHwDispatch = true;
+                }
+                return;
+            }
+
+            // Static / hardware mode: perform a brief non-blocking flash then invoke restore callback.
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var flashFrame = new[] { flashColor, flashColor, flashColor, flashColor };
+                    _wmi.SetZoneColors(flashFrame, Math.Clamp(brightness, (byte)20, (byte)100));
+                    await Task.Delay(clampedMs).ConfigureAwait(false);
+                    if (!_isDisposed && !IsRunning)
+                        restoreAfterStatic?.Invoke();
+                }
+                catch { }
+            });
         }
 
         /// <summary>
@@ -383,9 +421,46 @@ namespace PreySense.Rgb
                             hwThrottleMs = Math.Max(55, 160 - (int)(_speed * 1.0));
                             break;
 
+                        case CustomEffectMode.ScreenAmbient:
+                            _ambientSampler ??= new ScreenAmbientSampler();
+                            // Cap WMI-only keyboards to 5 Hz (200 ms) to prevent ACPI/DPC audio latency spikes;
+                            // HID/USB keyboards smoothly run at ~12 Hz (80 ms).
+                            hwThrottleMs = _wmi.IsEnekRgbAvailable ? 80 : 200;
+                            if (_ambientSampler.TrySampleZones(frame, out bool ambientChanged))
+                            {
+                                if (!ambientChanged && _hasLastFrame)
+                                {
+                                    // Keep last frame without forcing redundant EC writes when screen is static.
+                                    Array.Copy(_lastFrame, frame, 4);
+                                    lastHwDispatch = Stopwatch.GetTimestamp();
+                                }
+                            }
+                            else
+                            {
+                                for (int i = 0; i < 4; i++) frame[i] = _zoneColors[i];
+                            }
+                            break;
+
                         default:
                             for (int i = 0; i < 4; i++) frame[i] = _zoneColors[i];
                             break;
+                    }
+
+                    // Overlay active mode-change flash if within its brief display window.
+                    Color? activeFlash;
+                    lock (_lock)
+                    {
+                        if (_modeFlashColor.HasValue && Stopwatch.GetTimestamp() < _modeFlashUntilTicks)
+                            activeFlash = _modeFlashColor;
+                        else
+                        {
+                            _modeFlashColor = null;
+                            activeFlash = null;
+                        }
+                    }
+                    if (activeFlash is Color fc)
+                    {
+                        for (int i = 0; i < 4; i++) frame[i] = fc;
                     }
 
                     int timeoutSeconds;
@@ -865,6 +940,8 @@ namespace PreySense.Rgb
             if (_isDisposed) return;
             _isDisposed = true;
             StopAndWait();
+            try { _ambientSampler?.Dispose(); } catch { }
+            _ambientSampler = null;
         }
     }
 }
