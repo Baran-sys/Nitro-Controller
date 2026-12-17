@@ -312,6 +312,9 @@ namespace PreySense.Frontend.ViewModels
             catch (ObjectDisposedException) { }
         }
 
+        private int _modeReadbackVersion;
+        internal int[]? ModeReadbackDelaysMs { get; set; }
+
         private async Task<bool> ApplyModeSwitchCoreAsync(byte mode, bool applyCustomLimits = true)
         {
             if (!ProfileManager.IsSupportedMode(mode)) return false;
@@ -360,7 +363,52 @@ namespace PreySense.Frontend.ViewModels
                 DiagnosticMessage = "Mode selected, but CPU boost failed.";
             await Task.Run(RestoreFanMode).ConfigureAwait(true);
             PersistSessionSettings();
+            if (mode == 0x05)
+                SchedulePowerModeReadbackVerification(mode);
             return true;
+        }
+
+        private void SchedulePowerModeReadbackVerification(byte requestedMode)
+        {
+            int version = System.Threading.Interlocked.Increment(ref _modeReadbackVersion);
+            int[] delays = ModeReadbackDelaysMs ?? [1200, 4500];
+            _ = VerifyPowerModeStuckAsync(requestedMode, version, delays);
+        }
+
+        private async Task VerifyPowerModeStuckAsync(byte requestedMode, int version, int[] delaysMs)
+        {
+            foreach (int delay in delaysMs)
+            {
+                if (delay > 0)
+                    await Task.Delay(delay).ConfigureAwait(true);
+                if (_disposed || version != System.Threading.Volatile.Read(ref _modeReadbackVersion))
+                    return;
+                if (ActivePowerMode != requestedMode)
+                    return;
+
+                byte? actual = null;
+                try { actual = await Task.Run(() => _hw.TryGetPowerMode(out byte current) ? (byte?)current : null).ConfigureAwait(true); }
+                catch (Exception ex) { AppLogger.Error($"Mode readback check failed: {ex.Message}"); return; }
+
+                if (_disposed || version != System.Threading.Volatile.Read(ref _modeReadbackVersion))
+                    return;
+
+                if (actual.HasValue && actual.Value != requestedMode)
+                {
+                    string reqName = ProfileManager.IsSupportedMode(requestedMode) ? ProfileManager.ModeToProfileName(requestedMode) : $"0x{requestedMode:X2}";
+                    string actName = ProfileManager.IsSupportedMode(actual.Value) ? ProfileManager.ModeToProfileName(actual.Value) : $"0x{actual.Value:X2}";
+                    AppLogger.Error(
+                        $"[PowerMode] EC firmware reverted {reqName} (0x{requestedMode:X2}) back to {actName} (0x{actual.Value:X2}) after {delay} ms " +
+                        $"(AC={IsAcConnected}, Model='{PreySense.Core.Hardware.AcerModel.ProductName}').");
+                    ActivePowerMode = actual.Value;
+                    UpdateModeName(actual.Value);
+                    NotifyModeSelectionsChanged();
+                    DiagnosticMessage = requestedMode == 0x05
+                        ? $"Turbo mode was reverted to {actName} by EC firmware (requires AC power, sufficient battery/adapter capacity, and model support)."
+                        : $"{reqName} mode was reverted to {actName} by EC firmware.";
+                    return;
+                }
+            }
         }
 
         private async Task RefreshModeAfterFailedSwitchAsync()

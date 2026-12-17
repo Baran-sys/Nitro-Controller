@@ -69,5 +69,11 @@ namespace PreySense.Frontend.Views
             dialog.ShowDialog();
         }
 
+        private async void BtnExportDiagnosticBundle_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ViewModels.MainViewModel vm) return;
+            await vm.ExportDiagnosticBundleAsync();
+        }
+
     }
 }

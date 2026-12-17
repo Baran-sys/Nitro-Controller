@@ -123,11 +123,12 @@ namespace PreySense.Frontend.ViewModels
         public bool ShowAdvancedOptimusTile => ShowDdsGpuTiles && !IsGpuIgpuOnlyActive;
         internal Func<string>? SystemModelProvider { get; set; }
         private string CurrentSystemModel => SystemModelProvider?.Invoke() ?? PreySense.Core.Hardware.AcerModel.ProductName;
-        private bool IsBlockedNoMuxDevice => ActiveGpuMuxMode < 0 && PreySense.Core.Hardware.AcerModel.IsKnownNoMuxModel(CurrentSystemModel);
+        private bool IsBlockedNoMuxDevice => PreySense.Core.Hardware.AcerModel.IsKnownNoMuxModel(CurrentSystemModel);
 
         // Allow BIOS-only hardware MUX laptops (e.g. Nitro AN515-58 without NVIDIA DDS) when firmware MUX
-        // readback succeeds, while strictly blocking known non-MUX models (e.g. Nitro V15 ANV15-41) to prevent POST bricks.
-        public bool IsDgpuOnlySupported => IsBiosDiscreteGpuActive || (!IsGpuIgpuOnlyActive && !IsBlockedNoMuxDevice && (IsFirmwareGpuMuxSupported || ActiveGpuMuxMode >= 0));
+        // readback succeeds or NVIDIA DDS is active, while strictly hiding and blocking known non-MUX models
+        // (e.g. Nitro V15 ANV15-41) regardless of what WMI/DDS reports, preventing black-screen POST bricks.
+        public bool IsDgpuOnlySupported => !IsBlockedNoMuxDevice && (IsBiosDiscreteGpuActive || (!IsGpuIgpuOnlyActive && (IsFirmwareGpuMuxSupported || ActiveGpuMuxMode >= 0)));
         public bool ShowDgpuOnlyTile => IsDgpuOnlySupported;
         public int GpuModeTileColumns
         {
@@ -594,8 +595,7 @@ namespace PreySense.Frontend.ViewModels
                 return false;
             }
 
-            bool hasDds = _hw.IsDdsAvailable && _hw.IsDdsSupported() && _hw.GetDdsStatus() is { IsSupported: true };
-            if (!hasDds && PreySense.Core.Hardware.AcerModel.IsKnownNoMuxModel(CurrentSystemModel))
+            if (PreySense.Core.Hardware.AcerModel.IsKnownNoMuxModel(CurrentSystemModel))
             {
                 reason = "dGPU Only mode is blocked because this laptop does not have a supported hardware display MUX.";
                 return false;

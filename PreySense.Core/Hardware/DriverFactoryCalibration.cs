@@ -106,7 +106,7 @@ public sealed class DriverFactoryCalibration(ICpuDriverBackend backend, IPhysica
         IAcerPowerModeController modes, bool? cpuBoost)
     {
         if (!backend.TryReadMchbar(out ulong mchbar) || mchbar == 0)
-            throw new InvalidOperationException("Could not find CPU power registers.");
+            throw new InvalidOperationException(CpuPowerLimitController.FormatMissingRegistersMessage());
 
         if (!modes.TryGetAcerPowerMode(out byte originalMode) || !ModeList.Any(item => item.Mode == originalMode))
             throw new InvalidOperationException("Could not read the current Acer mode.");

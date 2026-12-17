@@ -19,6 +19,7 @@ namespace PreySense.Frontend.Services
         private readonly object _directEcGate = new();
         private PreySense.Core.Hardware.CompalDirectEcFanController? _directEcFans;
         private bool _directEcAttempted;
+        private bool _directEcWmiClearedOnce;
         private string? _directEcStatus;
         private int _kbdTimeoutSeconds;
 
@@ -255,7 +256,16 @@ namespace PreySense.Frontend.Services
                 ?? PreySense.Core.Hardware.CpuDriverRuntime.Telemetry?.LastThrottleLimitCelsius
                 ?? (PreySense.Core.Hardware.CpuVendorHelper.IsAmd ? ThermalLimits.AmdCpuDefault : ThermalLimits.IntelCpuDefault);
             int gpuLimit = NvmlHelper.GetCachedGpuSlowdownTemp(allowLiveQuery: false) ?? ThermalLimits.GpuDefault;
-            return new ThermalLimits(cpuLimit, gpuLimit);
+            var fans = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().Fans;
+            return new ThermalLimits(cpuLimit, gpuLimit, fans?.HardOverrideCpuTempC, fans?.HardOverrideGpuTempC);
+        }
+
+        public double LastEcSensorLatencyMs => _wmi.LastSensorLatencyMs;
+        public bool IsEcContentionActive => _wmi.IsEcContentionActive;
+        public event EventHandler<double>? ExternalEcContentionDetected
+        {
+            add => _wmi.ExternalEcContentionDetected += value;
+            remove => _wmi.ExternalEcContentionDetected -= value;
         }
 
         public bool IsDustDefenderSupported() => _wmi.IsDustDefenderSupported();
@@ -358,17 +368,40 @@ namespace PreySense.Frontend.Services
                 PreySense.Core.Hardware.AcerModel.BaseBoardProduct,
                 PreySense.Core.Hardware.AcerModel.EcVersion);
 
+        public bool LastDirectEcRejectedByThermalGuard
+        {
+            get
+            {
+                lock (_directEcGate) { return _directEcFans?.LastFailureWasThermalGuard == true; }
+            }
+        }
+
         public bool TrySetDirectEcFanLevels(byte? cpuLevel, byte? gpuLevel)
         {
             var ctrl = EnsureDirectEcController();
             if (ctrl is null)
                 return false;
+            if (!ctrl.IsOverrideActive && (_wmi.HasActiveFanOverride || !_directEcWmiClearedOnce))
+            {
+                // Compal EC prioritizes latched WMI Max/Manual (0x820009 / 0xC30009) over Direct-EC XRAM LUT levels;
+                // cleanly release WMI fan override back to Auto before asserting Direct-EC control.
+                _wmi.InvalidateFanTargets();
+                if (_wmi.SetFanControl(0))
+                {
+                    _directEcWmiClearedOnce = true;
+                    System.Threading.Thread.Sleep(150);
+                }
+            }
+            int prevRecoveries = ctrl.StaleBusyRecoveryCount;
             if (!ctrl.TrySetDirectLevels(cpuLevel, gpuLevel, out string? err))
             {
                 if (!string.IsNullOrWhiteSpace(err))
                     AppLogger.Log($"[DirectEC] SetDirectLevels({cpuLevel}, {gpuLevel}) failed: {err}");
                 return false;
             }
+            int newRecoveries = ctrl.StaleBusyRecoveryCount;
+            if (newRecoveries > prevRecoveries)
+                AppLogger.Log($"[DirectEC] Recovered orphaned ECCD ECTB busy lock (total recoveries: {newRecoveries}).");
             return true;
         }
 

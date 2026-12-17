@@ -328,6 +328,10 @@ public class NitroEcAndSilentIdleTests
     /// </summary>
     private sealed class ReadWriteFakeMemory(ulong baseAddress, byte[] buffer) : IPhysicalMemoryByteAccess
     {
+        public int MailboxWriteCount { get; private set; }
+        public int BusyDurationMs { get; set; }
+        private System.Diagnostics.Stopwatch? _busySw;
+
         public bool ReadPhysicalByte(ulong physicalAddress, out byte value)
         {
             if (physicalAddress < baseAddress || physicalAddress >= baseAddress + (ulong)buffer.Length)
@@ -335,7 +339,19 @@ public class NitroEcAndSilentIdleTests
                 value = 0;
                 return false;
             }
-            value = buffer[physicalAddress - baseAddress];
+            ulong offset = physicalAddress - baseAddress;
+            if (offset == CompalDirectEcFanController.OffsetEccdControl && BusyDurationMs > 0)
+            {
+                _busySw ??= System.Diagnostics.Stopwatch.StartNew();
+                if (_busySw.ElapsedMilliseconds < BusyDurationMs)
+                {
+                    value = (byte)(buffer[offset] | 0x01); // ECTB busy bit set
+                    return true;
+                }
+                BusyDurationMs = 0;
+                _busySw = null;
+            }
+            value = buffer[offset];
             return true;
         }
 
@@ -362,6 +378,7 @@ public class NitroEcAndSilentIdleTests
                 {
                     if (cmd == 0xB1) // EIDW / ERWT write byte
                     {
+                        MailboxWriteCount++;
                         if (erib is >= 0xF500 and <= 0xF5FF)
                             buffer[0x100 + (erib - 0xF500)] = buffer[CompalDirectEcFanController.OffsetEccdData2];
                         else
@@ -441,9 +458,10 @@ public class NitroEcAndSilentIdleTests
             Assert.AreEqual((byte)0x10, mem[0x12D]);
             Assert.AreEqual((byte)0x00, mem[0xAB], "INIT bit 3 must be cleared while override is active.");
 
-            // Simulate thermal spike >= 88°C -> must refuse override and immediately restore Auto!
-            mem[0xB0] = 89;
+            // Simulate critical thermal spike >= EmergencyCpuTempC (100°C) -> must refuse override and immediately restore Auto!
+            mem[0xB0] = 100;
             Assert.IsFalse(ctrl.TrySetDirectLevels(20, 20, out string? thermalErr));
+            Assert.IsTrue(ctrl.LastFailureWasThermalGuard);
             Assert.IsNotNull(thermalErr);
             Assert.IsFalse(ctrl.IsOverrideActive);
             Assert.AreEqual((byte)0x05, mem[0x106], "Boot low nibble 0x05 must be preserved after Auto restore.");
@@ -762,6 +780,87 @@ public class NitroEcAndSilentIdleTests
                 cfg.Fans.Performance.UseDirectEcFanControl = prevPerf;
                 cfg.Fans.Turbo.UseDirectEcFanControl = prevTurbo;
             });
+        }
+    }
+
+    [TestMethod]
+    public void CreateLinearCalibration_PreservesStableTimestamp_WithoutUtcNowDrift()
+    {
+        var calWithoutWmi1 = CompalDirectEcFanController.CreateLinearCalibration(wmiCal: null, zeroRpmCapable: true);
+        var calWithoutWmi2 = CompalDirectEcFanController.CreateLinearCalibration(wmiCal: null, zeroRpmCapable: true);
+        Assert.AreEqual(DateTime.MinValue, calWithoutWmi1.CalibratedAtUtc);
+        Assert.AreEqual(calWithoutWmi1.CalibratedAtUtc, calWithoutWmi2.CalibratedAtUtc);
+
+        DateTime fixedStamp = new(2026, 3, 15, 10, 30, 0, DateTimeKind.Utc);
+        var wmiCal = new FanCalibrationData { CalibratedAtUtc = fixedStamp };
+        var calWithWmi = CompalDirectEcFanController.CreateLinearCalibration(wmiCal: wmiCal, zeroRpmCapable: true);
+        Assert.AreEqual(fixedStamp, calWithWmi.CalibratedAtUtc);
+    }
+
+    [TestMethod]
+    public void CompalDirectEcFanController_RetriesTransientBusyTimeout_AndSkipsRedundantWrites()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio(cpuTempC: 48);
+        using var fake = new ReadWriteFakeMemory(CompalEcMmioReader.ExpectedAn51558Base, mem);
+        var qual = CompalDirectEcFanController.TryCreate(fake, "Nitro AN515-58", "Jimny_ADH", "2.12", out var ctrl, 0xFE0B0800UL, 0x1000UL);
+        Assert.IsTrue(qual.Qualified);
+        Assert.IsNotNull(ctrl);
+
+        using (ctrl)
+        {
+            // Transient ECCD busy timeout (~115ms) fails attempt 1 (100ms wait), clears during 25ms backoff, and succeeds on attempt 2 without dropping to Auto.
+            fake.BusyDurationMs = 115;
+            Assert.IsTrue(ctrl.TrySetDirectLevels(15, 0, out string? err), err);
+            Assert.IsTrue(ctrl.IsOverrideActive);
+            Assert.AreEqual((byte)15, mem[0x125]);
+            Assert.AreEqual((byte)0, mem[0x14C]);
+            Assert.AreEqual((byte)0x00, mem[0xAB], "INIT bit 3 must stay cleared after transient retry succeeds.");
+
+            // Repeating the exact same levels when INIT=0 and override bits are set must skip all redundant XRAM mailbox writes.
+            int writesBefore = fake.MailboxWriteCount;
+            Assert.IsTrue(ctrl.TrySetDirectLevels(15, 0, out string? err2), err2);
+            Assert.AreEqual(writesBefore, fake.MailboxWriteCount, "Unchanged Direct-EC levels must skip redundant XRAM mailbox writes.");
+        }
+    }
+
+    [TestMethod]
+    public void CompalDirectEcFanController_RecoversOrphanedEctbLock_WhenEcteIsIdle()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio(cpuTempC: 48);
+        // Simulate a hard-killed process leaving ECTB (bit 0 = 0x01) latched while ECTE (bit 1 = 0x02) is 0.
+        mem[CompalDirectEcFanController.OffsetEccdControl] = 0x01;
+        using var fake = new ReadWriteFakeMemory(CompalEcMmioReader.ExpectedAn51558Base, mem);
+        var qual = CompalDirectEcFanController.TryCreate(fake, "Nitro AN515-58", "Jimny_ADH", "2.12", out var ctrl, 0xFE0B0800UL, 0x1000UL);
+        Assert.IsTrue(qual.Qualified);
+        Assert.IsNotNull(ctrl);
+
+        using (ctrl)
+        {
+            Assert.IsTrue(ctrl.TrySetDirectLevels(0, 0, out string? err), err);
+            Assert.AreEqual(1, ctrl.StaleBusyRecoveryCount, "Orphaned ECTB=1/ECTE=0 lock must be safely recovered once.");
+            Assert.IsTrue(ctrl.IsOverrideActive);
+            Assert.AreEqual((byte)0, mem[0x125]);
+            Assert.AreEqual((byte)0, mem[0x14C]);
+            Assert.AreEqual((byte)0, (byte)(mem[CompalDirectEcFanController.OffsetEccdControl] & 0x03), "ECTB/ECTE must be clean after write.");
+        }
+    }
+
+    [TestMethod]
+    public void CompalDirectEcFanController_DoesNotForceClear_WhenEcteExecuteBitIsActive()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio(cpuTempC: 48);
+        // ECTE (bit 1 = 0x02) is set: EC firmware is actively executing a command — must never force-clear!
+        mem[CompalDirectEcFanController.OffsetEccdControl] = 0x03;
+        using var fake = new ReadWriteFakeMemory(CompalEcMmioReader.ExpectedAn51558Base, mem);
+        var qual = CompalDirectEcFanController.TryCreate(fake, "Nitro AN515-58", "Jimny_ADH", "2.12", out var ctrl, 0xFE0B0800UL, 0x1000UL);
+        Assert.IsTrue(qual.Qualified);
+        Assert.IsNotNull(ctrl);
+
+        using (ctrl)
+        {
+            Assert.IsFalse(ctrl.TrySetDirectLevels(15, 0, out string? err));
+            Assert.AreEqual(0, ctrl.StaleBusyRecoveryCount, "Must never force-clear when ECTE=1.");
+            StringAssert.Contains(err ?? string.Empty, "ctrl=0x03");
         }
     }
 }

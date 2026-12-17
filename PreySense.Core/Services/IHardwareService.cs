@@ -54,6 +54,9 @@ namespace PreySense.Core.Services
         void InvalidateFanTargets() { }
         bool TryReadExactFanRpms(out int cpuRpm, out int gpuRpm) { cpuRpm = -1; gpuRpm = -1; return false; }
         ThermalLimits GetThermalLimits() => ThermalLimits.ForCpuVendor(PreySense.Core.Hardware.CpuVendorHelper.IsAmd);
+        double LastEcSensorLatencyMs => 0.0;
+        bool IsEcContentionActive => false;
+        event EventHandler<double>? ExternalEcContentionDetected { add { } remove { } }
         bool IsDustDefenderSupported() => false;
         bool IsDustDefenderRunning() => false;
         string BuildEcProbeReport() => "EC Probe unavailable on mock hardware.";
@@ -61,6 +64,7 @@ namespace PreySense.Core.Services
         bool IsDirectEcCandidateHardware => IsDirectEcFanControlSupported;
         PreySense.Core.Hardware.CompalDirectEcProfile? ActiveDirectEcProfile => null;
         bool TrySetDirectEcFanLevels(byte? cpuLevel, byte? gpuLevel) => false;
+        bool LastDirectEcRejectedByThermalGuard => false;
         bool RestoreDirectEcFansToAuto() => true;
         System.Threading.Tasks.Task<PreySense.Core.Hardware.DirectEcVerificationResult?> TryVerifyDirectEcAsync(
             IProgress<string>? progress = null,

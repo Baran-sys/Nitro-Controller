@@ -501,27 +501,94 @@ public class FanCurveFollowerTests
         follower.EvaluateClosedLoop(60, 55, 2500, 2500, profile, cal, 0);
         Assert.IsFalse(follower.EmergencyActive);
 
-        // Trigger on CPU >= 95C: must bypass RampUp=10s and immediately output 100/100.
+        // Single-sample transient 95C spike must NOT slam fans to 100/100 (requires sustained confirmation).
         var (cpu, gpu, _) = follower.EvaluateClosedLoop(95, 55, 2500, 2500, profile, cal, 1000);
+        Assert.IsFalse(follower.EmergencyActive);
+        Assert.IsLessThan(100, cpu);
+
+        // Dropping back to 85C resets the confirmation streak.
+        follower.EvaluateClosedLoop(85, 55, 2500, 2500, profile, cal, 2000);
+        Assert.IsFalse(follower.EmergencyActive);
+
+        // Sustained CPU >= 95C (3 consecutive samples) must bypass RampUp=10s and output 100/100.
+        follower.EvaluateClosedLoop(95, 55, 2500, 2500, profile, cal, 3000);
+        Assert.IsFalse(follower.EmergencyActive);
+        follower.EvaluateClosedLoop(95, 55, 2500, 2500, profile, cal, 4000);
+        Assert.IsFalse(follower.EmergencyActive);
+        (cpu, gpu, _) = follower.EvaluateClosedLoop(95, 55, 2500, 2500, profile, cal, 5000);
         Assert.IsTrue(follower.EmergencyActive);
         Assert.AreEqual(100, cpu);
         Assert.AreEqual(100, gpu);
 
         // Hold above recovery hysteresis (Cpu <= 88 && Gpu <= 80).
-        (cpu, gpu, _) = follower.EvaluateClosedLoop(89, 75, 6200, 6200, profile, cal, 2000);
+        (cpu, gpu, _) = follower.EvaluateClosedLoop(89, 75, 6200, 6200, profile, cal, 6000);
         Assert.IsTrue(follower.EmergencyActive);
         Assert.AreEqual(100, cpu);
         Assert.AreEqual(100, gpu);
 
         // GPU trigger at 87C; if CPU recovers to 88C while GPU is 81C, emergency must hold.
-        follower.EvaluateClosedLoop(88, 87, 6200, 6200, profile, cal, 3000);
+        follower.EvaluateClosedLoop(88, 87, 6200, 6200, profile, cal, 7000);
         Assert.IsTrue(follower.EmergencyActive);
-        follower.EvaluateClosedLoop(88, 81, 6200, 6200, profile, cal, 4000);
+        follower.EvaluateClosedLoop(88, 81, 6200, 6200, profile, cal, 8000);
         Assert.IsTrue(follower.EmergencyActive);
 
         // Both <= 88C CPU and <= 80C GPU releases emergency.
-        follower.EvaluateClosedLoop(88, 80, 6200, 6200, profile, cal, 5000);
+        follower.EvaluateClosedLoop(88, 80, 6200, 6200, profile, cal, 9000);
         Assert.IsFalse(follower.EmergencyActive);
+
+        // Critical single-sample spike (>= 100C CPU) must still trigger immediately on 1 sample.
+        (cpu, gpu, _) = follower.EvaluateClosedLoop(100, 75, 4000, 4000, profile, cal, 10000);
+        Assert.IsTrue(follower.EmergencyActive);
+        Assert.AreEqual(100, cpu);
+        Assert.AreEqual(100, gpu);
+    }
+
+    [TestMethod]
+    public void EvaluateClosedLoop_Transient96CSpikeDuringGaming_DoesNotSpikeToMaxRpm_AndEmergencyExitBypassesDwell()
+    {
+        var follower = new FanCurveFollower();
+        var cal = CreateTestCalibration(); // MaxRpm = 6200
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            RampUpSeconds = 9,
+            RampDownSeconds = 8,
+            CooldownDwellSeconds = 6,
+            HysteresisCelsius = 4,
+            MinRpmFloor = 1800,
+            CpuPoints = [new(60, 0), new(78, 2500), new(87, 3500), new(90, 4200), new(96, 6200)],
+            GpuPoints = [new(55, 0), new(73, 2500), new(82, 3500), new(89, 6200)]
+        };
+
+        // Steady gaming around 85C CPU / 79C GPU (~3500-4000 RPM)
+        long t = 0;
+        for (int i = 0; i < 6; i++, t += 1000)
+            follower.EvaluateClosedLoop(85, 79, 3600, 3200, profile, cal, t);
+
+        double targetBeforeSpike = follower.LastTargetCpuRpm;
+
+        // Single 1-second 96C CPU spike then back to 85C must NOT trigger emergency or jump toward 6200 RPM.
+        follower.EvaluateClosedLoop(96, 79, 3600, 3200, profile, cal, t);
+        t += 1000;
+        Assert.IsFalse(follower.EmergencyActive);
+        Assert.IsLessThan(targetBeforeSpike + 600.0, follower.LastTargetCpuRpm);
+
+        follower.EvaluateClosedLoop(85, 79, 3600, 3200, profile, cal, t);
+        t += 1000;
+        Assert.IsFalse(follower.EmergencyActive);
+        Assert.IsLessThan(targetBeforeSpike + 600.0, follower.LastTargetCpuRpm);
+
+        // If a real critical emergency occurs (100C) and fans only reached 4800 RPM before cooling to 85C/78C,
+        // exiting emergency must NOT stay latched at 6200 RPM for CooldownDwellSeconds=6s.
+        follower.EvaluateClosedLoop(100, 79, 4200, 3400, profile, cal, t);
+        t += 1000;
+        Assert.IsTrue(follower.EmergencyActive);
+
+        follower.EvaluateClosedLoop(85, 78, 4800, 4500, profile, cal, t);
+        t += 1000;
+        Assert.IsFalse(follower.EmergencyActive);
+        Assert.IsLessThan(4800.0, follower.LastTargetCpuRpm, "Emergency exit must seed from measured RPM and descend immediately without 6s dwell hold at MaxRpm.");
+        Assert.IsLessThan(4500.0, follower.LastTargetGpuRpm);
     }
 
     [TestMethod]
@@ -658,8 +725,10 @@ public class FanCurveFollowerTests
         Assert.IsFalse(autoFollower.LastGpuEcAuto);
         Assert.IsGreaterThan(4000.0, autoFollower.LastTargetGpuRpm);
 
-        // 4. Thermal Emergency (CPU >= 95C) with sleeping dGPU forces 100/100 immediately.
-        var (emCpu, emGpu, _) = autoFollower.EvaluateClosedLoop(95, gpuTemp, 5400, 2200, autoProfile, cal, 4000);
+        // 4. Thermal Emergency (sustained CPU >= 95C or critical >= 100C) with sleeping dGPU forces 100/100.
+        autoFollower.EvaluateClosedLoop(95, gpuTemp, 5400, 2200, autoProfile, cal, 6000);
+        autoFollower.EvaluateClosedLoop(95, gpuTemp, 5400, 2200, autoProfile, cal, 7000);
+        var (emCpu, emGpu, _) = autoFollower.EvaluateClosedLoop(95, gpuTemp, 5400, 2200, autoProfile, cal, 8000);
         Assert.IsTrue(autoFollower.EmergencyActive);
         Assert.AreEqual(100, emCpu);
         Assert.AreEqual(100, emGpu);
@@ -1337,13 +1406,13 @@ public class FanCurveFollowerTests
         Assert.IsGreaterThanOrEqualTo(10, g0);
         Assert.IsGreaterThan(4000.0, follower.LastTargetGpuRpm);
 
-        // 2. Thermal Emergency from cold EC Auto must fire (100, 100) in 1 single tick (AutoExitStreak never blocks it).
+        // 2. Critical Thermal Emergency (>= 100C) from cold EC Auto must fire (100, 100) in 1 single tick (AutoExitStreak never blocks it).
         var emFollower = new FanCurveFollower();
         emFollower.EvaluateClosedLoop(50, 0, 1800, 1800, profile, cal, 0);
         Assert.IsTrue(emFollower.LastCpuEcAuto);
         Assert.IsTrue(emFollower.LastGpuEcAuto);
 
-        var (emCpu, emGpu, _) = emFollower.EvaluateClosedLoop(95, 0, 1800, 1800, profile, cal, 1000);
+        var (emCpu, emGpu, _) = emFollower.EvaluateClosedLoop(100, 0, 1800, 1800, profile, cal, 1000);
         Assert.IsTrue(emFollower.EmergencyActive);
         Assert.IsFalse(emFollower.LastCpuEcAuto);
         Assert.IsFalse(emFollower.LastGpuEcAuto);
@@ -1500,5 +1569,135 @@ public class FanCurveFollowerTests
 
         Assert.AreEqual(3120, Math.Round(gpu), "0 RPM GPU fan should wake to 78% of 4000 RPM CPU fan.");
         Assert.AreEqual(3650, Math.Round(cpu), "CPU fan should gently trim by capped 350 RPM when safe (<88°C).");
+    }
+
+    [TestMethod]
+    public void AcousticFanBalancing_BlendsWakeSmoothly_AndFadesTrimAcrossCeiling()
+    {
+        // Smooth wake blend across 2500..2900 RPM: at 2600 RPM (25% into blend), GPU wakes gently above minGpuRpm instead of jumping to full 78% (2028 RPM).
+        var (_, gpuAt2600) = FanCurveFollower.ApplyAcousticFanBalancing(
+            rawCpuRpm: 2600, rawGpuRpm: 0,
+            cpuTemp: 70, gpuTemp: 40,
+            minCpuRpm: 1250, maxCpuRpm: 6000,
+            minGpuRpm: 1250, maxGpuRpm: 6000);
+        Assert.IsGreaterThan(1250.0, gpuAt2600);
+        Assert.IsLessThan(1600.0, gpuAt2600, "Wake blend at 2600 RPM must ramp smoothly rather than step-jumping to 2028 RPM.");
+
+        // Smooth trim fade-out across 85..88C CPU: 86C trims ~2/3 of full trim, 87C trims ~1/3, 88C trims 0.
+        var (cpu85, _) = FanCurveFollower.ApplyAcousticFanBalancing(4000, 2000, 85, 55, 1800, 6000, 1800, 6000);
+        var (cpu86, _) = FanCurveFollower.ApplyAcousticFanBalancing(4000, 2000, 86, 55, 1800, 6000, 1800, 6000);
+        var (cpu87, _) = FanCurveFollower.ApplyAcousticFanBalancing(4000, 2000, 87, 55, 1800, 6000, 1800, 6000);
+        var (cpu88, _) = FanCurveFollower.ApplyAcousticFanBalancing(4000, 2000, 88, 55, 1800, 6000, 1800, 6000);
+        Assert.IsLessThan(cpu86, cpu85);
+        Assert.IsLessThan(cpu87, cpu86);
+        Assert.IsLessThan(cpu88, cpu87);
+        Assert.AreEqual(4000.0, Math.Round(cpu88));
+    }
+
+    [TestMethod]
+    public void EvaluateClosedLoop_92CProchotSingle89CSpike_RespectsSpikeFilterAndSlowRamp()
+    {
+        var follower = new FanCurveFollower();
+        var cal = CreateTestCalibration();
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            RampUpSeconds = 9,
+            RampDownSeconds = 8,
+            CooldownDwellSeconds = 6,
+            HysteresisCelsius = 4,
+            MinRpmFloor = 1800,
+            CpuPoints = [new(60, 0), new(75, 2200), new(85, 3400), new(92, 5600)],
+            GpuPoints = [new(55, 0), new(75, 2500), new(85, 4500)]
+        };
+        var limits = new ThermalLimits(92, 87);
+
+        long t = 0;
+        for (int i = 0; i < 4; i++, t += 1000)
+            follower.EvaluateClosedLoop(75, 50, 2200, 1800, profile, cal, t, thermalLimits: limits);
+
+        double beforeSpike = follower.LastTargetCpuRpm;
+        // Single-tick 89C spike (< 90C hard override and < 100C critical) must stay filtered by median3.
+        follower.EvaluateClosedLoop(89, 50, 2200, 1800, profile, cal, t, thermalLimits: limits);
+        Assert.IsLessThan(beforeSpike + 250.0, follower.LastTargetCpuRpm, "Single 89C spike on 92C PROCHOT laptop must not bypass median filter or trigger hard override.");
+    }
+
+    [TestMethod]
+    public void EvaluateClosedLoop_FirstSampleZeroMeasuredRpm_SeedsFromMinRpm_AndScalesUpDutyStepWithRampUpSeconds()
+    {
+        var follower = new FanCurveFollower();
+        var cal = CreateTestCalibration();
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            RampUpSeconds = 9,
+            RampDownSeconds = 6,
+            CooldownDwellSeconds = 0,
+            HysteresisCelsius = 2,
+            MinRpmFloor = 1800,
+            UseEcAutoBelowMin = false,
+            CpuPoints = [new(40, 1800), new(80, 5000)],
+            GpuPoints = [new(40, 1800), new(80, 5000)]
+        };
+
+        // First sample with measuredRpm=0 and hot CPU (80C -> 5000 RPM) must seed from effectiveMinRpm (1800) and ramp smoothly.
+        var (d0, _, _) = follower.EvaluateClosedLoop(80, 40, 0, 0, profile, cal, nowMs: 1000);
+        Assert.IsLessThan(2600.0, follower.LastTargetCpuRpm, "First sample from 0 RPM with RampUpSeconds=9 must seed from effectiveMinRpm rather than jumping to 5000 RPM.");
+
+        var (d1, _, _) = follower.EvaluateClosedLoop(80, 40, 1800, 1800, profile, cal, nowMs: 2000);
+        Assert.IsLessThanOrEqualTo(5, d1 - d0, "With RampUpSeconds=9, maxUpDutyStep must scale to <= 5%/s instead of jumping +10%/s.");
+    }
+
+    [TestMethod]
+    public void EvaluateClosedLoop_SharedHeatsinkHot_HasHysteresis_AndPreserves200RpmBeatOffset()
+    {
+        var follower = new FanCurveFollower();
+        var cal = CreateTestCalibration();
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            RampUpSeconds = 0,
+            RampDownSeconds = 0,
+            CooldownDwellSeconds = 0,
+            HysteresisCelsius = 0,
+            MinRpmFloor = 1800,
+            UseEcAutoBelowMin = true,
+            CpuPoints = [new(55, 0), new(60, 2200), new(76, 3600), new(80, 4000)],
+            GpuPoints = [new(60, 0), new(85, 5000)]
+        };
+
+        // At 76C CPU with sleeping dGPU (gpuTemp=0), shared heatsink must NOT engage yet (< 78C).
+        long t = 0;
+        follower.EvaluateClosedLoop(76, 0, 3600, 0, profile, cal, t);
+        Assert.IsTrue(follower.LastGpuEcAuto, "Shared heatsink must not engage below 78C.");
+
+        // Crossing 78C engages shared heatsink with a 200 RPM beat-frequency offset below CPU target.
+        for (int i = 0; i < 4; i++)
+        {
+            t += 1000;
+            follower.EvaluateClosedLoop(80, 0, 4000, 0, profile, cal, t);
+        }
+        Assert.IsFalse(follower.LastGpuEcAuto, "Shared heatsink must engage at >= 78C.");
+        Assert.IsGreaterThan(3800.0, follower.LastTargetCpuRpm);
+        Assert.AreEqual(
+            Math.Round(follower.LastTargetCpuRpm - 200.0),
+            Math.Round(follower.LastTargetGpuRpm),
+            "Shared GPU cooling must preserve 200 RPM beat offset below CPU RPM.");
+
+        // Dropping to 74C stays engaged (above 72C release threshold).
+        for (int i = 0; i < 4; i++)
+        {
+            t += 1000;
+            follower.EvaluateClosedLoop(74, 0, 3400, 3200, profile, cal, t);
+        }
+        Assert.IsFalse(follower.LastGpuEcAuto, "Shared heatsink must stay engaged at 74C (hysteresis release <= 72C).");
+
+        // Dropping to 71C settles _heldCpuTemp <= 72C and releases shared heatsink back to EC Auto.
+        for (int i = 0; i < 5; i++)
+        {
+            t += 1000;
+            follower.EvaluateClosedLoop(71, 0, 3100, 2900, profile, cal, t);
+        }
+        Assert.IsTrue(follower.LastGpuEcAuto, "Shared heatsink must release at <= 72C.");
     }
 }

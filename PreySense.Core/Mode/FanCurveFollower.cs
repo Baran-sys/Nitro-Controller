@@ -358,6 +358,7 @@ public sealed class FanCurveFollower
         public double PrevFilteredMeasuredRpm = double.NaN;
         public int ZeroGlitchStreak;
         public long? DescentPendingSinceMs;
+        public bool RecoveringFromEmergency;
 
         // Uncalibrated EC Auto -> Custom kick-zone guard state
         public bool AutoExitKickWatchActive;
@@ -394,6 +395,7 @@ public sealed class FanCurveFollower
             PrevFilteredMeasuredRpm = double.NaN;
             ZeroGlitchStreak = 0;
             DescentPendingSinceMs = null;
+            RecoveringFromEmergency = false;
 
             AutoExitKickWatchActive = false;
             AutoExitBaselineRpm = -1;
@@ -408,24 +410,33 @@ public sealed class FanCurveFollower
         }
     }
 
+    public const int SustainedEmergencyCpuTempC = 95;
+    public const int SustainedEmergencyGpuTempC = 87;
+    public const int CriticalEmergencyCpuTempC = 100;
+    public const int CriticalEmergencyGpuTempC = 91;
+    public const int EmergencyConfirmSamples = 3;
+    public const int EmergencyReleaseCpuTempC = 88;
+    public const int EmergencyReleaseGpuTempC = 80;
+
     private bool _hasClosedLoopSample;
     private long _lastClosedLoopMs;
-    private double _filteredCpuTemp = double.NaN;
-    private double _filteredGpuTemp = double.NaN;
+    private int _emergencyTriggerStreak;
+    private readonly TempSpikeFilter _cpuTempFilter = new();
+    private readonly TempSpikeFilter _gpuTempFilter = new();
     private double _heldCpuTemp = double.NaN;
     private double _heldGpuTemp = double.NaN;
     private bool _cpuCoolingActive;
     private bool _gpuCoolingActive;
-    private int _cpuHist0, _cpuHist1, _cpuHist2, _cpuHistCount;
-    private int _gpuHist0, _gpuHist1, _gpuHist2, _gpuHistCount;
+    private bool _gpuSharedHeatsinkHot;
     private readonly ClosedLoopFanState _cpuLoop = new();
     private readonly ClosedLoopFanState _gpuLoop = new();
     private string? _lastCalibrationSignature;
 
-    public double LastFilteredCpuTemp => double.IsNaN(_filteredCpuTemp) ? 0.0 : _filteredCpuTemp;
-    public double LastFilteredGpuTemp => double.IsNaN(_filteredGpuTemp) ? 0.0 : _filteredGpuTemp;
-    public int LastMedianCpuTemp { get; private set; }
-    public int LastMedianGpuTemp { get; private set; }
+    public double LastFilteredCpuTemp => double.IsNaN(_cpuTempFilter.FilteredTemp) ? 0.0 : _cpuTempFilter.FilteredTemp;
+    public double LastFilteredGpuTemp => double.IsNaN(_gpuTempFilter.FilteredTemp) ? 0.0 : _gpuTempFilter.FilteredTemp;
+    public int LastMedianCpuTemp => _cpuTempFilter.LastMedianTemp;
+    public int LastMedianGpuTemp => _gpuTempFilter.LastMedianTemp;
+    public FanOverrideReason LastOverrideReason { get; private set; } = FanOverrideReason.Curve;
     public double LastTargetCpuRpm { get; private set; }
     public double LastTargetGpuRpm { get; private set; }
     public double LastFeedforwardCpuDuty { get; private set; }
@@ -458,16 +469,20 @@ public sealed class FanCurveFollower
     }
 
     public const int SafetyMinRpmFloor = 1600;
+    public const int DirectEcSafetyMinRpmFloor = 1000;
 
-    public static int ResolveEffectiveMinRpm(int profileMinRpmFloor, SingleFanCalibration? fanCal)
+    public static int ResolveEffectiveMinRpm(int profileMinRpmFloor, SingleFanCalibration? fanCal, bool useDirectEc = false)
     {
+        int safetyFloor = useDirectEc ? DirectEcSafetyMinRpmFloor : SafetyMinRpmFloor;
         if (fanCal is { IsCalibrated: true, MinStableRpm: > 0 })
         {
-            int minRpm = Math.Max(fanCal.MinStableRpm, SafetyMinRpmFloor);
+            int minRpm = Math.Max(fanCal.MinStableRpm, safetyFloor);
             int upper = Math.Max(minRpm, 4000);
             return Math.Clamp(profileMinRpmFloor, minRpm, upper);
         }
-        return Math.Max(Math.Max(profileMinRpmFloor, FanStage.MinManualRpmFloor), SafetyMinRpmFloor);
+        if (useDirectEc)
+            return Math.Clamp(profileMinRpmFloor, safetyFloor, 4000);
+        return Math.Max(Math.Max(profileMinRpmFloor, FanStage.MinManualRpmFloor), safetyFloor);
     }
 
     /// <summary>
@@ -511,7 +526,9 @@ public sealed class FanCurveFollower
         }
         _lastCalibrationSignature = calSignature;
 
+        bool wasEmergency = EmergencyActive;
         UpdateEmergencyState(cpuTemp, gpuTemp);
+        bool justExitedEmergency = wasEmergency && !EmergencyActive;
 
         bool isFirstSample = !_hasClosedLoopSample;
         double dtSec = !isFirstSample && nowMs > _lastClosedLoopMs
@@ -523,43 +540,64 @@ public sealed class FanCurveFollower
         int hystC = Math.Clamp(profile.HysteresisCelsius, 0, 5);
         int idleStopHystC = Math.Clamp(profile.IdleStopHysteresisCelsius, 0, 15);
         bool useSpikeFilter = profile.RampUpSeconds > 0;
-        int effectiveCpuForFilter = useSpikeFilter
-            ? PushMedian3(cpuTemp, ref _cpuHist0, ref _cpuHist1, ref _cpuHist2, ref _cpuHistCount)
-            : cpuTemp;
-        int effectiveGpuForFilter;
+        var limits = thermalLimits ?? ThermalLimits.Default;
+        int cpuHardOverrideC = limits.EffectiveHardOverrideCpuTempC;
+        int gpuHardOverrideC = limits.EffectiveHardOverrideGpuTempC;
+
+        int prevRawCpuTemp = _cpuTempFilter.HasSample ? _cpuTempFilter.LastRawTemp : cpuTemp;
+        int cpuEvalTemp = _cpuTempFilter.Step(
+            cpuTemp,
+            dtSec,
+            useSpikeFilter,
+            cpuHardOverrideC,
+            CriticalEmergencyCpuTempC,
+            tauTempSec: TempSpikeFilter.DefaultTauSeconds,
+            allowInstantJumpBypass: _cpuLoop.WasEcAuto && profile.UseEcAutoBelowMin);
+
+        int gpuEvalTempFromSensor;
         if (gpuTemp > 0)
         {
-            effectiveGpuForFilter = useSpikeFilter
-                ? PushMedian3(gpuTemp, ref _gpuHist0, ref _gpuHist1, ref _gpuHist2, ref _gpuHistCount)
-                : gpuTemp;
+            gpuEvalTempFromSensor = _gpuTempFilter.Step(
+                gpuTemp,
+                dtSec,
+                useSpikeFilter,
+                gpuHardOverrideC,
+                CriticalEmergencyGpuTempC,
+                tauTempSec: TempSpikeFilter.DefaultTauSeconds,
+                allowInstantJumpBypass: _gpuLoop.WasEcAuto && profile.UseEcAutoBelowMin);
         }
         else
         {
-            _gpuHistCount = 0;
-            effectiveGpuForFilter = 0;
+            _gpuTempFilter.ClearInactiveSensor();
+            gpuEvalTempFromSensor = 0;
         }
-        LastMedianCpuTemp = effectiveCpuForFilter;
-        LastMedianGpuTemp = effectiveGpuForFilter;
 
-        double tauTempSec = useSpikeFilter
-            ? Math.Clamp(1.0 + Math.Max(0, Math.Clamp(profile.RampUpSeconds, 0, 10) - 2) * 0.15, 1.0, 2.2)
-            : 1.35;
-        int filterCpuInput = useSpikeFilter ? Math.Min(cpuTemp, effectiveCpuForFilter) : cpuTemp;
-        int filterGpuInput = useSpikeFilter && gpuTemp > 0 ? Math.Min(gpuTemp, effectiveGpuForFilter) : gpuTemp;
-        UpdateFilteredAndHeldTemps(filterCpuInput, filterGpuInput, isFirstSample, dtSec, hystC, tauTempSec);
+        UpdateHeldTempsFromFilters(gpuTemp, isFirstSample, dtSec, hystC);
 
-        var limits = thermalLimits ?? ThermalLimits.Default;
-        int cpuHardOverrideC = AntiThrottlePolicy.ComputeHardOverrideCpuTemp(limits.CpuLimitC);
-        int gpuHardOverrideC = AntiThrottlePolicy.ComputeHardOverrideGpuTemp(limits.GpuLimitC);
-        if ((useSpikeFilter ? effectiveCpuForFilter : cpuTemp) >= cpuHardOverrideC || cpuTemp >= 95)
+        if (justExitedEmergency)
         {
-            _filteredCpuTemp = Math.Max(_filteredCpuTemp, cpuTemp);
+            _cpuTempFilter.ClampDownTo(cpuTemp);
+            _heldCpuTemp = Math.Min(_heldCpuTemp, cpuTemp);
+            _cpuCoolingActive = true;
+            if (gpuTemp > 0)
+            {
+                _gpuTempFilter.ClampDownTo(gpuTemp);
+                _heldGpuTemp = Math.Min(_heldGpuTemp, gpuTemp);
+                _gpuCoolingActive = true;
+            }
+        }
+
+        bool cpuHardOverrideActive = cpuEvalTemp >= cpuHardOverrideC || cpuTemp >= CriticalEmergencyCpuTempC;
+        bool gpuHardOverrideActive = gpuTemp > 0 && (gpuEvalTempFromSensor >= gpuHardOverrideC || gpuTemp >= CriticalEmergencyGpuTempC);
+        if (cpuHardOverrideActive)
+        {
+            _cpuTempFilter.ClampUpTo(cpuTemp);
             _heldCpuTemp = Math.Max(_heldCpuTemp, cpuTemp);
             _cpuCoolingActive = false;
         }
-        if (gpuTemp > 0 && ((useSpikeFilter ? effectiveGpuForFilter : gpuTemp) >= gpuHardOverrideC || gpuTemp >= 87))
+        if (gpuHardOverrideActive)
         {
-            _filteredGpuTemp = Math.Max(_filteredGpuTemp, gpuTemp);
+            _gpuTempFilter.ClampUpTo(gpuTemp);
             _heldGpuTemp = Math.Max(_heldGpuTemp, gpuTemp);
             _gpuCoolingActive = false;
         }
@@ -586,6 +624,7 @@ public sealed class FanCurveFollower
             LastPiTrimGpuDuty = 0.0;
             LastCpuEcAuto = false;
             LastGpuEcAuto = false;
+            LastOverrideReason = FanOverrideReason.Emergency;
             return (100, 100, 0);
         }
 
@@ -600,6 +639,7 @@ public sealed class FanCurveFollower
             LastPiTrimGpuDuty = 0.0;
             LastCpuEcAuto = sharedDuty <= 0;
             LastGpuEcAuto = sharedDuty <= 0;
+            LastOverrideReason = FanOverrideReason.Curve;
             return (sharedDuty, sharedDuty, 0);
         }
 
@@ -619,18 +659,19 @@ public sealed class FanCurveFollower
             (cpuPoints, gpuPoints) = FanCurveProfile.MigrateFromLegacyStages(profile.Stages, calibration);
         }
 
-        int effectiveMinCpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Cpu);
-        int effectiveMinGpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Gpu);
+        int effectiveMinCpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Cpu, profile.UseDirectEcFanControl);
+        int effectiveMinGpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Gpu, profile.UseDirectEcFanControl);
 
-        int cpuEvalTemp = (useSpikeFilter && cpuTemp < cpuHardOverrideC) ? effectiveCpuForFilter : cpuTemp;
         int? cpuFirstNonZeroTemp = FirstNonZeroPointTemp(cpuPoints);
+        bool cpuSuddenHotJump = cpuEvalTemp >= 75 || (cpuTemp - prevRawCpuTemp >= 8 && cpuEvalTemp >= 70);
         bool cpuImmediateAutoExit = _cpuLoop.WasEcAuto
             && profile.UseEcAutoBelowMin
-            && ((cpuFirstNonZeroTemp.HasValue && cpuEvalTemp >= cpuFirstNonZeroTemp.Value + 7)
+            && (cpuSuddenHotJump
+                || (cpuFirstNonZeroTemp.HasValue && cpuEvalTemp >= cpuFirstNonZeroTemp.Value + 7)
                 || minCpuRpmFloorOverride > 0);
-        if (cpuImmediateAutoExit && cpuFirstNonZeroTemp.HasValue && _filteredCpuTemp < cpuFirstNonZeroTemp.Value)
+        if (cpuImmediateAutoExit && cpuFirstNonZeroTemp.HasValue && _cpuTempFilter.FilteredTemp < cpuFirstNonZeroTemp.Value)
         {
-            _filteredCpuTemp = cpuFirstNonZeroTemp.Value;
+            _cpuTempFilter.ClampUpTo(cpuFirstNonZeroTemp.Value);
             _heldCpuTemp = Math.Max(_heldCpuTemp, cpuFirstNonZeroTemp.Value);
             _cpuCoolingActive = false;
         }
@@ -638,15 +679,28 @@ public sealed class FanCurveFollower
         double rawCpuRpm = EvaluateCurveRpm(_heldCpuTemp, cpuPoints);
         if (cpuImmediateAutoExit && rawCpuRpm < effectiveMinCpuRpm)
             rawCpuRpm = EvaluateCurveRpm(cpuEvalTemp, cpuPoints);
+        bool cpuAntiThrottleRaised = minCpuRpmFloorOverride > 0 && minCpuRpmFloorOverride > rawCpuRpm;
         if (minCpuRpmFloorOverride > 0)
             rawCpuRpm = Math.Max(rawCpuRpm, minCpuRpmFloorOverride);
         bool cpuRawCurveZero = EvaluateCurveRpm(cpuEvalTemp, cpuPoints) < effectiveMinCpuRpm;
 
-        bool gpuSharedHeatsinkHot = gpuTemp <= 0 && _heldCpuTemp >= 75.0;
+        if (gpuTemp > 0)
+        {
+            _gpuSharedHeatsinkHot = false;
+        }
+        else if (!_gpuSharedHeatsinkHot && _heldCpuTemp >= 78.0)
+        {
+            _gpuSharedHeatsinkHot = true;
+        }
+        else if (_gpuSharedHeatsinkHot && _heldCpuTemp <= 72.0)
+        {
+            _gpuSharedHeatsinkHot = false;
+        }
+        bool gpuSharedHeatsinkHot = _gpuSharedHeatsinkHot;
         int? gpuFirstNonZeroTemp = FirstNonZeroPointTemp(gpuPoints);
         int effectiveRawGpuTemp = gpuTemp > 0 ? gpuTemp : (gpuSharedHeatsinkHot ? cpuTemp : 0);
         int gpuEvalTemp = gpuTemp > 0
-            ? ((useSpikeFilter && gpuTemp < gpuHardOverrideC) ? effectiveGpuForFilter : gpuTemp)
+            ? gpuEvalTempFromSensor
             : (gpuSharedHeatsinkHot ? cpuEvalTemp : 0);
         bool gpuImmediateAutoExit = _gpuLoop.WasEcAuto
             && profile.UseEcAutoBelowMin
@@ -654,32 +708,32 @@ public sealed class FanCurveFollower
             && ((gpuSharedHeatsinkHot && rawCpuRpm > 0.0)
                 || (gpuFirstNonZeroTemp.HasValue && gpuEvalTemp >= gpuFirstNonZeroTemp.Value + 7)
                 || minGpuRpmFloorOverride > 0);
-        if (gpuImmediateAutoExit && gpuTemp > 0 && gpuFirstNonZeroTemp.HasValue && _filteredGpuTemp < gpuFirstNonZeroTemp.Value)
+        if (gpuImmediateAutoExit && gpuTemp > 0 && gpuFirstNonZeroTemp.HasValue && _gpuTempFilter.FilteredTemp < gpuFirstNonZeroTemp.Value)
         {
-            _filteredGpuTemp = gpuFirstNonZeroTemp.Value;
+            _gpuTempFilter.ClampUpTo(gpuFirstNonZeroTemp.Value);
             _heldGpuTemp = Math.Max(_heldGpuTemp, gpuFirstNonZeroTemp.Value);
             _gpuCoolingActive = false;
         }
 
+        double sharedGpuCoolingRpm = Math.Clamp(Math.Max(effectiveMinGpuRpm, rawCpuRpm - 200.0), effectiveMinGpuRpm, maxGpuRpm);
         double rawGpuRpm = gpuTemp > 0
             ? EvaluateCurveRpm(_heldGpuTemp, gpuPoints)
             : (gpuSharedHeatsinkHot && rawCpuRpm > 0.0
-                ? Math.Clamp(rawCpuRpm, effectiveMinGpuRpm, maxGpuRpm)
+                ? sharedGpuCoolingRpm
                 : 0.0);
         if (gpuImmediateAutoExit && rawGpuRpm < effectiveMinGpuRpm && gpuEvalTemp > 0)
         {
             rawGpuRpm = gpuSharedHeatsinkHot
-                ? (rawCpuRpm > 0.0 ? Math.Clamp(rawCpuRpm, effectiveMinGpuRpm, maxGpuRpm) : 0.0)
+                ? (rawCpuRpm > 0.0 ? sharedGpuCoolingRpm : 0.0)
                 : EvaluateCurveRpm(gpuEvalTemp, gpuPoints);
         }
+        bool gpuAntiThrottleRaised = minGpuRpmFloorOverride > 0 && minGpuRpmFloorOverride > rawGpuRpm;
         if (minGpuRpmFloorOverride > 0)
             rawGpuRpm = Math.Max(rawGpuRpm, minGpuRpmFloorOverride);
         bool gpuRawCurveZero = gpuTemp > 0
             ? EvaluateCurveRpm(gpuEvalTemp, gpuPoints) < effectiveMinGpuRpm
             : (!gpuSharedHeatsinkHot || cpuRawCurveZero);
 
-        bool acousticWokeCpu = false;
-        bool acousticWokeGpu = false;
         if (profile.AcousticFanBalancing)
         {
             double preBalanceCpuRpm = !cpuRawCurveZero && rawCpuRpm > 0.0
@@ -688,19 +742,25 @@ public sealed class FanCurveFollower
             double preBalanceGpuRpm = !gpuRawCurveZero && rawGpuRpm > 0.0
                 ? Math.Max(rawGpuRpm, effectiveMinGpuRpm)
                 : rawGpuRpm;
+            int balanceCpuTemp = !double.IsNaN(_heldCpuTemp)
+                ? (int)Math.Round(_heldCpuTemp, MidpointRounding.AwayFromZero)
+                : cpuEvalTemp;
+            int balanceGpuTemp = gpuTemp > 0
+                ? (!double.IsNaN(_heldGpuTemp)
+                    ? (int)Math.Round(_heldGpuTemp, MidpointRounding.AwayFromZero)
+                    : gpuEvalTemp)
+                : 0;
 
             var (balancedCpuRpm, balancedGpuRpm) = ApplyAcousticFanBalancing(
                 preBalanceCpuRpm,
                 preBalanceGpuRpm,
-                cpuTemp,
-                gpuTemp,
+                balanceCpuTemp,
+                balanceGpuTemp,
                 effectiveMinCpuRpm,
                 maxCpuRpm,
                 effectiveMinGpuRpm,
                 maxGpuRpm);
 
-            acousticWokeCpu = preBalanceCpuRpm < effectiveMinCpuRpm && balancedCpuRpm >= effectiveMinCpuRpm;
-            acousticWokeGpu = preBalanceGpuRpm < effectiveMinGpuRpm && balancedGpuRpm >= effectiveMinGpuRpm;
             rawCpuRpm = balancedCpuRpm;
             rawGpuRpm = balancedGpuRpm;
             if (rawCpuRpm >= effectiveMinCpuRpm)
@@ -734,9 +794,11 @@ public sealed class FanCurveFollower
             out double ffCpu,
             out double trimCpu,
             out bool cpuAuto,
-            forceImmediateAutoExit: acousticWokeCpu,
+            forceImmediateAutoExit: cpuSuddenHotJump && rawCpuRpm > 0.0,
             spikeFilteredTemp: cpuEvalTemp,
-            idleStopHysteresisCelsius: idleStopHystC);
+            idleStopHysteresisCelsius: idleStopHystC,
+            criticalRawTempC: CriticalEmergencyCpuTempC,
+            justExitedEmergency: justExitedEmergency);
 
         int gpuDuty = EvaluateSingleClosedLoopFan(
             _gpuLoop,
@@ -763,9 +825,11 @@ public sealed class FanCurveFollower
             out double ffGpu,
             out double trimGpu,
             out bool gpuAuto,
-            forceImmediateAutoExit: (gpuSharedHeatsinkHot && rawGpuRpm > 0.0) || acousticWokeGpu,
+            forceImmediateAutoExit: gpuSharedHeatsinkHot && rawGpuRpm > 0.0,
             spikeFilteredTemp: gpuEvalTemp,
-            idleStopHysteresisCelsius: idleStopHystC);
+            idleStopHysteresisCelsius: idleStopHystC,
+            criticalRawTempC: gpuSharedHeatsinkHot ? CriticalEmergencyCpuTempC : CriticalEmergencyGpuTempC,
+            justExitedEmergency: justExitedEmergency);
 
         LastTargetCpuRpm = activeTargetCpuRpm;
         LastTargetGpuRpm = activeTargetGpuRpm;
@@ -775,19 +839,38 @@ public sealed class FanCurveFollower
         LastPiTrimGpuDuty = trimGpu;
         LastCpuEcAuto = cpuAuto;
         LastGpuEcAuto = gpuAuto;
+        LastOverrideReason = cpuHardOverrideActive || gpuHardOverrideActive
+            ? FanOverrideReason.HardOverride
+            : (cpuAntiThrottleRaised || gpuAntiThrottleRaised)
+                ? FanOverrideReason.AntiThrottle
+                : (gpuSharedHeatsinkHot && gpuTemp <= 0 && rawGpuRpm > 0.0)
+                    ? FanOverrideReason.SharedHeatsink
+                    : FanOverrideReason.Curve;
 
         return (cpuDuty, gpuDuty, 0);
     }
 
     public void UpdateEmergencyState(int cpuTemp, int gpuTemp)
     {
-        if (cpuTemp >= 95 || (gpuTemp > 0 && gpuTemp >= 87))
+        if (cpuTemp >= CriticalEmergencyCpuTempC || (gpuTemp > 0 && gpuTemp >= CriticalEmergencyGpuTempC))
         {
+            _emergencyTriggerStreak = EmergencyConfirmSamples;
             EmergencyActive = true;
             return;
         }
 
-        if (EmergencyActive && cpuTemp <= 88 && (gpuTemp <= 0 || gpuTemp <= 80))
+        if (cpuTemp >= SustainedEmergencyCpuTempC || (gpuTemp > 0 && gpuTemp >= SustainedEmergencyGpuTempC))
+        {
+            if (_emergencyTriggerStreak < EmergencyConfirmSamples)
+                _emergencyTriggerStreak++;
+            if (_emergencyTriggerStreak >= EmergencyConfirmSamples)
+                EmergencyActive = true;
+            return;
+        }
+
+        _emergencyTriggerStreak = 0;
+
+        if (EmergencyActive && cpuTemp <= EmergencyReleaseCpuTempC && (gpuTemp <= 0 || gpuTemp <= EmergencyReleaseGpuTempC))
         {
             EmergencyActive = false;
         }
@@ -816,46 +899,32 @@ public sealed class FanCurveFollower
         return Median3(h0, h1, h2);
     }
 
-    private void UpdateFilteredAndHeldTemps(int cpuTemp, int gpuTemp, bool isFirstSample, double dtSec, int hystC, double tauTempSec = 1.35)
+    private void UpdateHeldTempsFromFilters(int gpuTemp, bool isFirstSample, double dtSec, int hystC)
     {
-
-        if (isFirstSample || double.IsNaN(_filteredCpuTemp))
+        if (isFirstSample || double.IsNaN(_heldCpuTemp))
         {
-            _filteredCpuTemp = cpuTemp;
-            _heldCpuTemp = cpuTemp;
+            _heldCpuTemp = _cpuTempFilter.FilteredTemp;
             _cpuCoolingActive = false;
         }
         else if (dtSec > 0.0)
         {
-            double alpha = 1.0 - Math.Exp(-dtSec / tauTempSec);
-            _filteredCpuTemp += alpha * (cpuTemp - _filteredCpuTemp);
-            if (Math.Abs(cpuTemp - _filteredCpuTemp) <= 0.1)
-                _filteredCpuTemp = cpuTemp;
-
-            UpdateSensorHeldTemp(_filteredCpuTemp, hystC, ref _heldCpuTemp, ref _cpuCoolingActive);
+            UpdateSensorHeldTemp(_cpuTempFilter.FilteredTemp, hystC, ref _heldCpuTemp, ref _cpuCoolingActive);
         }
 
         if (gpuTemp > 0)
         {
-            if (isFirstSample || double.IsNaN(_filteredGpuTemp) || _filteredGpuTemp <= 0.0)
+            if (isFirstSample || double.IsNaN(_heldGpuTemp) || _heldGpuTemp <= 0.0)
             {
-                _filteredGpuTemp = gpuTemp;
-                _heldGpuTemp = gpuTemp;
+                _heldGpuTemp = _gpuTempFilter.FilteredTemp;
                 _gpuCoolingActive = false;
             }
             else if (dtSec > 0.0)
             {
-                double alpha = 1.0 - Math.Exp(-dtSec / tauTempSec);
-                _filteredGpuTemp += alpha * (gpuTemp - _filteredGpuTemp);
-                if (Math.Abs(gpuTemp - _filteredGpuTemp) <= 0.1)
-                    _filteredGpuTemp = gpuTemp;
-
-                UpdateSensorHeldTemp(_filteredGpuTemp, hystC, ref _heldGpuTemp, ref _gpuCoolingActive);
+                UpdateSensorHeldTemp(_gpuTempFilter.FilteredTemp, hystC, ref _heldGpuTemp, ref _gpuCoolingActive);
             }
         }
         else
         {
-            _filteredGpuTemp = 0.0;
             _heldGpuTemp = 0.0;
             _gpuCoolingActive = false;
         }
@@ -1002,7 +1071,9 @@ public sealed class FanCurveFollower
         out bool isEcAuto,
         bool forceImmediateAutoExit = false,
         int? spikeFilteredTemp = null,
-        int idleStopHysteresisCelsius = 0)
+        int idleStopHysteresisCelsius = 0,
+        int criticalRawTempC = CriticalEmergencyCpuTempC,
+        bool justExitedEmergency = false)
     {
         int evalTemp = spikeFilteredTemp ?? rawTemp;
         bool wantEcAuto = useEcAutoBelowMin && rawRpm < effectiveMinRpm;
@@ -1051,8 +1122,20 @@ public sealed class FanCurveFollower
         }
 
         double clampedActiveRpm = Math.Clamp(rawRpm, effectiveMinRpm, maxRpm);
-        bool hardOverride = evalTemp >= hardOverrideTempC || rawTemp >= 95;
+        bool hardOverride = evalTemp >= hardOverrideTempC || rawTemp >= criticalRawTempC;
         int dwellSec = Math.Clamp(cooldownDwellSeconds, 0, 10);
+
+        if (justExitedEmergency)
+        {
+            state.RecoveringFromEmergency = true;
+            state.DescentPendingSinceMs = null;
+            if (!double.IsNaN(state.SmoothedTargetRpm) && measuredRpm > 0)
+            {
+                double measuredClamped = Math.Clamp(measuredRpm, effectiveMinRpm, maxRpm);
+                double floorRpm = wantEcAuto ? effectiveMinRpm : clampedActiveRpm;
+                state.SmoothedTargetRpm = Math.Min(state.SmoothedTargetRpm, Math.Max(floorRpm, measuredClamped));
+            }
+        }
 
         if (isFirstSample || double.IsNaN(state.SmoothedTargetRpm))
         {
@@ -1061,9 +1144,13 @@ public sealed class FanCurveFollower
             {
                 state.SmoothedTargetRpm = 0.0;
             }
-            else if (!hardOverride && measuredRpm > 0 && (rampUpSeconds > 0 || rampDownSeconds > 0))
+            else if (!hardOverride
+                && (measuredRpm > 0 || (measuredRpm == 0 && rampUpSeconds > 0))
+                && (rampUpSeconds > 0 || rampDownSeconds > 0))
             {
-                double seededRpm = Math.Clamp(measuredRpm, effectiveMinRpm, maxRpm);
+                double seededRpm = measuredRpm > 0
+                    ? Math.Clamp(measuredRpm, effectiveMinRpm, maxRpm)
+                    : effectiveMinRpm;
                 state.SmoothedTargetRpm = StepTargetRpm(
                     seededRpm,
                     clampedActiveRpm,
@@ -1103,7 +1190,10 @@ public sealed class FanCurveFollower
             bool wantsDescent = (wantEcAuto && !state.WasEcAuto)
                 || (!wantEcAuto && clampedActiveRpm < state.SmoothedTargetRpm - 15.0);
 
-            if (wantsDescent && dwellSec > 0)
+            if (!wantsDescent)
+                state.RecoveringFromEmergency = false;
+
+            if (wantsDescent && dwellSec > 0 && !state.RecoveringFromEmergency)
             {
                 state.DescentPendingSinceMs ??= nowMs;
                 if (nowMs - state.DescentPendingSinceMs.Value < dwellSec * 1000L)
@@ -1393,13 +1483,14 @@ public sealed class FanCurveFollower
         bool freezeIntegral = targetRamping || (nowMs - state.LastTargetChangeMs) < 2000L;
 
         bool isCalibrated = fanCal is { IsCalibrated: true };
-        double kp = isCalibrated ? 0.004 : 0.0025;
-        double ki = isCalibrated ? 0.0025 : 0.0022;
-        double kd = isCalibrated ? 0.0012 : 0.0018;
-        // Uncalibrated linear guesses can be off by 1000-1500 RPM on Acer Nitro/Predator fans;
+        bool isMeasuredCalibration = isCalibrated && !fanCal!.IsEstimatedLinear;
+        double kp = isMeasuredCalibration ? 0.004 : (isCalibrated ? 0.003 : 0.0025);
+        double ki = isMeasuredCalibration ? 0.0025 : (isCalibrated ? 0.0025 : 0.0022);
+        double kd = isMeasuredCalibration ? 0.0012 : 0.0018;
+        // Uncalibrated and synthetic Direct-EC linear curves can be off by 1000+ RPM on Acer Nitro/Predator fans;
         // wider trim authority + derivative-on-measurement damping converges to exact target RPM without hunting.
-        double maxTrim = isCalibrated ? 8.0 : 32.0;
-        double deadbandRpm = isCalibrated ? 75.0 : 60.0;
+        double maxTrim = isMeasuredCalibration ? 8.0 : (isCalibrated ? 28.0 : 32.0);
+        double deadbandRpm = isMeasuredCalibration ? 75.0 : 60.0;
 
         double error = 0.0;
         if (measuredRpm >= 0)
@@ -1514,9 +1605,12 @@ public sealed class FanCurveFollower
             if (referencePrevDuty > 0)
             {
                 double clampedDt = Math.Clamp(dtSec, 0.25, 2.5);
+                double upDutyPerSec = rampUpSeconds > 0
+                    ? Math.Clamp(45.0 / rampUpSeconds, 4.0, 10.0)
+                    : 10.0;
                 int maxUpDutyStep = hardOverride
                     ? Math.Max(8, (int)Math.Round(12.0 * clampedDt, MidpointRounding.AwayFromZero))
-                    : Math.Max(6, (int)Math.Round(10.0 * clampedDt, MidpointRounding.AwayFromZero));
+                    : Math.Max(3, (int)Math.Round(upDutyPerSec * clampedDt, MidpointRounding.AwayFromZero));
                 double downDutyPerSec = rampDownSeconds > 4
                     ? Math.Clamp(40.0 / rampDownSeconds, 4.0, 9.0)
                     : 10.0;
@@ -1678,29 +1772,28 @@ public sealed class FanCurveFollower
 
         _hasClosedLoopSample = false;
         _lastClosedLoopMs = 0;
-        _filteredCpuTemp = double.NaN;
-        _filteredGpuTemp = double.NaN;
+        _cpuTempFilter.Reset();
+        _gpuTempFilter.Reset();
         _heldCpuTemp = double.NaN;
         _heldGpuTemp = double.NaN;
         _cpuCoolingActive = false;
         _gpuCoolingActive = false;
-        _cpuHist0 = _cpuHist1 = _cpuHist2 = _cpuHistCount = 0;
-        _gpuHist0 = _gpuHist1 = _gpuHist2 = _gpuHistCount = 0;
+        _gpuSharedHeatsinkHot = false;
         _cpuLoop.Reset(resetRuntimeMin: true);
         _gpuLoop.Reset(resetRuntimeMin: true);
         _lastCalibrationSignature = null;
 
-        LastMedianCpuTemp = 0;
-        LastMedianGpuTemp = 0;
         LastTargetCpuRpm = 0.0;
         LastTargetGpuRpm = 0.0;
         LastFeedforwardCpuDuty = 0.0;
         LastFeedforwardGpuDuty = 0.0;
         LastPiTrimCpuDuty = 0.0;
         LastPiTrimGpuDuty = 0.0;
+        _emergencyTriggerStreak = 0;
         EmergencyActive = false;
         LastCpuEcAuto = false;
         LastGpuEcAuto = false;
+        LastOverrideReason = FanOverrideReason.Curve;
     }
 
     /// <summary>
@@ -1721,12 +1814,15 @@ public sealed class FanCurveFollower
     {
         const double CrossCoolRatio = 0.78;
         const double MinImbalanceRpm = 500.0;
-        const double WakeIdleThresholdRpm = 2600.0;
+        const double WakeIdleStartRpm = 2500.0;
+        const double WakeIdleFullRpm = 2900.0;
         const double BeatOffsetRpm = 200.0;
         const double MaxHotTrimRpm = 350.0;
         const double TrimPerBoostGain = 0.30;
-        const int CpuTrimSafetyCeilingC = 88;
-        const int GpuTrimSafetyCeilingC = 82;
+        const double CpuTrimFadeStartC = 85.0;
+        const double CpuTrimSafetyCeilingC = 88.0;
+        const double GpuTrimFadeStartC = 79.0;
+        const double GpuTrimSafetyCeilingC = 82.0;
 
         bool cpuHotter = rawCpuRpm >= rawGpuRpm;
         double hotRpm = cpuHotter ? rawCpuRpm : rawGpuRpm;
@@ -1738,23 +1834,43 @@ public sealed class FanCurveFollower
         if (hotRpm < minHotRpm || hotRpm - coolRpm < MinImbalanceRpm)
             return (rawCpuRpm, rawGpuRpm);
 
-        // Keep the cooler fan silent during light/moderate loads when it is at 0 RPM.
-        if (coolRpm < minCoolRpm && hotRpm < WakeIdleThresholdRpm)
-            return (rawCpuRpm, rawGpuRpm);
+        double fullCoolTarget = Math.Min(hotRpm * CrossCoolRatio, hotRpm - BeatOffsetRpm);
+        fullCoolTarget = Math.Clamp(fullCoolTarget, minCoolRpm, maxCoolRpm);
 
-        double boostedCoolTarget = Math.Min(hotRpm * CrossCoolRatio, hotRpm - BeatOffsetRpm);
-        boostedCoolTarget = Math.Clamp(boostedCoolTarget, minCoolRpm, maxCoolRpm);
+        double boostedCoolTarget = fullCoolTarget;
+        // Keep the cooler fan silent during light/moderate loads when it is at 0 RPM,
+        // then smoothly blend it in across WakeIdleStartRpm..WakeIdleFullRpm instead of stepping abruptly.
+        if (coolRpm < minCoolRpm)
+        {
+            if (hotRpm <= WakeIdleStartRpm)
+                return (rawCpuRpm, rawGpuRpm);
+
+            double wakeBlend = Math.Clamp(
+                (hotRpm - WakeIdleStartRpm) / (WakeIdleFullRpm - WakeIdleStartRpm),
+                0.0,
+                1.0);
+            boostedCoolTarget = minCoolRpm + wakeBlend * Math.Max(0.0, fullCoolTarget - minCoolRpm);
+        }
+
         double newCoolRpm = Math.Max(coolRpm, boostedCoolTarget);
         double boostGain = newCoolRpm - coolRpm;
 
         double newHotRpm = hotRpm;
-        bool hotDieSafeForTrim = cpuHotter
-            ? cpuTemp < CpuTrimSafetyCeilingC
-            : (gpuTemp <= 0 || gpuTemp < GpuTrimSafetyCeilingC);
+        double trimFactor = cpuHotter
+            ? (cpuTemp <= CpuTrimFadeStartC
+                ? 1.0
+                : cpuTemp >= CpuTrimSafetyCeilingC
+                    ? 0.0
+                    : (CpuTrimSafetyCeilingC - cpuTemp) / (CpuTrimSafetyCeilingC - CpuTrimFadeStartC))
+            : (gpuTemp <= 0 || gpuTemp <= GpuTrimFadeStartC
+                ? 1.0
+                : gpuTemp >= GpuTrimSafetyCeilingC
+                    ? 0.0
+                    : (GpuTrimSafetyCeilingC - gpuTemp) / (GpuTrimSafetyCeilingC - GpuTrimFadeStartC));
 
-        if (hotDieSafeForTrim && boostGain > 0.0)
+        if (trimFactor > 0.0 && boostGain > 0.0)
         {
-            double trim = Math.Min(MaxHotTrimRpm, boostGain * TrimPerBoostGain);
+            double trim = Math.Min(MaxHotTrimRpm, boostGain * TrimPerBoostGain) * trimFactor;
             double hotFloor = Math.Max(minHotRpm, newCoolRpm + BeatOffsetRpm);
             newHotRpm = Math.Max(hotFloor, hotRpm - trim);
         }

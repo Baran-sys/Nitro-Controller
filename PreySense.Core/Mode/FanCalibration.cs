@@ -22,6 +22,10 @@ public sealed class SingleFanCalibration
     [JsonIgnore]
     public bool IsCalibrated => Points is { Count: >= 2 } && MaxRpm > 0;
 
+    /// <summary>True when points are an analytical linear estimate (e.g. Direct-EC fallback) rather than a physical RPM sweep.</summary>
+    [JsonIgnore]
+    public bool IsEstimatedLinear { get; set; }
+
     public bool IsDutyInKickZone(int duty) => BlackoutMaxDuty > 0 && duty >= 1 && duty <= BlackoutMaxDuty;
 
     public SingleFanCalibration Copy() => new()
@@ -34,6 +38,7 @@ public sealed class SingleFanCalibration
         BlackoutMaxDuty = BlackoutMaxDuty,
         EcAutoBaselineRpm = EcAutoBaselineRpm,
         MaxRpm = MaxRpm,
+        IsEstimatedLinear = IsEstimatedLinear,
         Points = Points?.Select(p => new FanCalibrationPoint(p.Duty, p.Rpm)).ToList() ?? new()
     };
 

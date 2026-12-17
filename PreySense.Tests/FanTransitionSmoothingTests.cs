@@ -18,6 +18,19 @@ public class FanTransitionSmoothingTests
         public List<string> Calls { get; } = new();
         public ThermalLimits Limits { get; set; } = new(92, 87);
         public byte CurrentPowerMode { get; set; } = 0x04;
+        public bool DirectEcSupported { get; set; }
+
+        public bool IsDirectEcFanControlSupported => DirectEcSupported;
+        public bool TrySetDirectEcFanLevels(byte? cpuLevel, byte? gpuLevel)
+        {
+            Calls.Add($"direct:{cpuLevel}/{gpuLevel}");
+            return true;
+        }
+        public bool RestoreDirectEcFansToAuto()
+        {
+            Calls.Add("direct:auto");
+            return true;
+        }
 
         public event EventHandler<byte>? PowerModeChanged { add { } remove { } }
 
@@ -172,7 +185,7 @@ public class FanTransitionSmoothingTests
     [TestMethod]
     public void HardOverride_AtCpuLimit92_DoesNotTriggerAt82C_AndRampsControlledAt88C()
     {
-        Assert.AreEqual(87, AntiThrottlePolicy.ComputeHardOverrideCpuTemp(92));
+        Assert.AreEqual(90, AntiThrottlePolicy.ComputeHardOverrideCpuTemp(92));
 
         var follower = new FanCurveFollower();
         var profile = CreateCurveProfile(FanControlMode.Custom, rampUp: 3, rampDown: 4);
@@ -182,7 +195,7 @@ public class FanTransitionSmoothingTests
         Assert.IsLessThanOrEqualTo(3150.0, follower.LastTargetCpuRpm);
 
         double before = follower.LastTargetCpuRpm;
-        follower.EvaluateClosedLoop(88, 50, (int)before, 2500, profile, calibration: null, nowMs: 3000, thermalLimits: new ThermalLimits(92, 87));
+        follower.EvaluateClosedLoop(90, 50, (int)before, 2500, profile, calibration: null, nowMs: 3000, thermalLimits: new ThermalLimits(92, 87));
         double step = follower.LastTargetCpuRpm - before;
         Assert.IsLessThanOrEqualTo(1200.01, step);
         Assert.IsLessThan(4800.0, follower.LastTargetCpuRpm);
@@ -311,5 +324,128 @@ public class FanTransitionSmoothingTests
                 break;
         }
         Assert.Contains("mode:0", hw.Calls, "Expected smooth return to EC Auto after Anti-Throttle cooldown.");
+    }
+
+    [TestMethod]
+    public void DirectEc_WmiThermalFallbackThenCooldown_ResetsWmiAutoBeforeResumingDirectEc()
+    {
+        var hw = new FakeTransitionHardware { DirectEcSupported = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 10, 14, 11, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, () => tickMs, () => utc);
+
+        var profile = CreateCurveProfile(FanControlMode.Custom, rampUp: 0, rampDown: 0);
+        profile.UseDirectEcFanControl = true;
+        SetRunningProfile(vm, profile);
+
+        // Normal Direct-EC operation at 70C/70C.
+        InvokeProcess(vm, MakeTelemetry(70, 70, 3200, 3200));
+        Assert.IsTrue(hw.Calls.Exists(c => c.StartsWith("direct:")));
+        hw.Calls.Clear();
+
+        // GPU hits 86C -> Direct-EC thermal guard restores EC Auto and falls back to WMI speed write.
+        tickMs += 1000;
+        utc = utc.AddSeconds(1);
+        InvokeProcess(vm, MakeTelemetry(83, 86, 5600, 6800));
+        Assert.Contains("direct:auto", hw.Calls);
+        Assert.IsTrue(hw.Calls.Exists(c => c.StartsWith("speed:")), "Expected WMI fallback speed write at GPU 86C.");
+        hw.Calls.Clear();
+
+        // GPU cools back to 75C -> resuming Direct-EC MUST first send WMI mode:0 (Auto) to release Compal WMI latch.
+        tickMs += 1000;
+        utc = utc.AddSeconds(1);
+        InvokeProcess(vm, MakeTelemetry(75, 75, 6666, 6818));
+        int mode0Idx = hw.Calls.IndexOf("mode:0");
+        int directIdx = hw.Calls.FindIndex(c => c.StartsWith("direct:") && c != "direct:auto");
+        Assert.IsGreaterThanOrEqualTo(0, mode0Idx, "Expected WMI Auto reset (mode:0) before resuming Direct-EC.");
+        Assert.IsGreaterThan(mode0Idx, directIdx, "Expected WMI Auto reset (mode:0) to occur BEFORE Direct-EC level write.");
+    }
+
+    [TestMethod]
+    public void MaxToDirectEcCustom_ResetsWmiAutoLatchBeforeApplyingDirectEc()
+    {
+        var hw = new FakeTransitionHardware { DirectEcSupported = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 10, 14, 15, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, () => tickMs, () => utc);
+
+        // Enter Max fan mode (sends WMI mode:1 latch).
+        SetRunningProfile(vm, CreateCurveProfile(FanControlMode.Max, rampUp: 0, rampDown: 0));
+        InvokeProcess(vm, MakeTelemetry(65, 60, 2400, 2400));
+        Assert.Contains("mode:1", hw.Calls);
+        hw.Calls.Clear();
+
+        // Simulate SaveFanProfile/RestoreFanMode resetting follower state before switching to Custom Direct-EC.
+        var resetMethod = typeof(MainViewModel).GetMethod("ResetFanFollower", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        resetMethod.Invoke(vm, null);
+
+        var customDirect = CreateCurveProfile(FanControlMode.Custom, rampUp: 0, rampDown: 0);
+        customDirect.UseDirectEcFanControl = true;
+        SetRunningProfile(vm, customDirect);
+
+        tickMs += 1000;
+        utc = utc.AddSeconds(1);
+        InvokeProcess(vm, MakeTelemetry(70, 65, 6666, 6818));
+
+        int mode0Idx = hw.Calls.IndexOf("mode:0");
+        int directIdx = hw.Calls.FindIndex(c => c.StartsWith("direct:") && c != "direct:auto");
+        Assert.IsGreaterThanOrEqualTo(0, mode0Idx, "Switching from Max to Direct-EC Custom must send WMI Auto (mode:0) to break EC Max latch.");
+        Assert.IsGreaterThan(mode0Idx, directIdx, "WMI Auto unlatch (mode:0) must precede Direct-EC level writes.");
+    }
+
+    [TestMethod]
+    public void MaxToAuto_SoftRelease_DisengagesWmiMaxLatchFirst()
+    {
+        var hw = new FakeTransitionHardware();
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 10, 14, 20, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, () => tickMs, () => utc);
+
+        SetRunningProfile(vm, CreateCurveProfile(FanControlMode.Max, rampUp: 0, rampDown: 4));
+        InvokeProcess(vm, MakeTelemetry(60, 50, 2400, 2400));
+        Assert.Contains("mode:1", hw.Calls);
+        hw.Calls.Clear();
+
+        var resetMethod = typeof(MainViewModel).GetMethod("ResetFanFollower", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        resetMethod.Invoke(vm, null);
+        SetRunningProfile(vm, CreateCurveProfile(FanControlMode.Auto, rampUp: 2, rampDown: 4));
+
+        tickMs += 1000;
+        utc = utc.AddSeconds(1);
+        InvokeProcess(vm, MakeTelemetry(55, 45, 6666, 6818));
+
+        int mode0Idx = hw.Calls.IndexOf("mode:0");
+        Assert.IsGreaterThanOrEqualTo(0, mode0Idx, "Switching from Max to Auto must disengage sticky WMI Max latch via mode:0.");
+    }
+
+    [TestMethod]
+    public void DirectEc_StuckAtMaxRpmWithDriftingTarget_UnlatchesWithin5Seconds()
+    {
+        var hw = new FakeTransitionHardware { DirectEcSupported = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 10, 14, 25, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, () => tickMs, () => utc);
+
+        var profile = CreateCurveProfile(FanControlMode.Custom, rampUp: 0, rampDown: 0);
+        profile.UseDirectEcFanControl = true;
+        SetRunningProfile(vm, profile);
+
+        // Initial Direct-EC write at 68C/60C.
+        InvokeProcess(vm, MakeTelemetry(68, 60, 6800, 6800));
+        hw.Calls.Clear();
+
+        // Simulate slightly fluctuating CPU temps (so targetRpm drifts by >100 RPM) while fan stays latched at 6800 RPM.
+        int[] temps = [66, 69, 65, 68, 66, 67];
+        foreach (int t in temps)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            InvokeProcess(vm, MakeTelemetry(t, 60, 6800, 6800));
+        }
+
+        int mode0Idx = hw.Calls.IndexOf("mode:0");
+        int directIdx = hw.Calls.FindLastIndex(c => c.StartsWith("direct:") && c != "direct:auto");
+        Assert.IsGreaterThanOrEqualTo(0, mode0Idx, "Direct-EC watchdog must send WMI Auto (mode:0) to break severe over-speed latch even when target drifts.");
+        Assert.IsGreaterThan(mode0Idx, directIdx, "Direct-EC must re-apply levels after WMI Auto unlatch.");
     }
 }

@@ -32,6 +32,17 @@ public partial class WmiController
         lock (_lock) { _fanTargetsInvalidated = true; }
     }
 
+    public bool HasActiveFanOverride
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _lastSetFanMode is 1 or 2 || _lastSetManualZero;
+            }
+        }
+    }
+
     private bool ResolveFixedFanSpeeds()
     {
         string overrideVal = FanModeOverrideForTests ?? "Auto";
@@ -76,6 +87,8 @@ public partial class WmiController
             {
                 // Disengage Acer EC Max fan latch by resetting to Auto before applying Custom/other modes.
                 SetFanBehavior(0);
+                if (CommandOverride is null)
+                    System.Threading.Thread.Sleep(mode == 2 ? 150 : 100);
             }
 
             int cachedCpuSpeed = cpuSpeed;
@@ -210,6 +223,8 @@ public partial class WmiController
             {
                 // Disengage Acer EC Max fan latch by resetting to Auto before applying Manual 0%.
                 SetFanBehavior(0);
+                if (CommandOverride is null)
+                    System.Threading.Thread.Sleep(150);
             }
 
             var fans = _cachedDiscoveredFans ?? (CommandOverride is null ? GetDiscoveredFans() : [AcerFanChannel.Cpu, AcerFanChannel.Gpu]);

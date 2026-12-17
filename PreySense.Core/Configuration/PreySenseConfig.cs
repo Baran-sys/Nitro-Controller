@@ -378,6 +378,10 @@ namespace PreySense.Core.Configuration
     public sealed class FanConfig
     {
         public string FirmwareFanModeOverride { get; set; } = "Auto";
+        /// <summary>Optional user-configured CPU hard thermal override temperature (°C). Null uses automatic policy (default 93°C / TjMax-2).</summary>
+        public int? HardOverrideCpuTempC { get; set; }
+        /// <summary>Optional user-configured GPU hard thermal override temperature (°C). Null uses automatic policy (default 86°C / Limit-1).</summary>
+        public int? HardOverrideGpuTempC { get; set; }
         public FanCalibrationData? Calibration { get; set; }
         public DirectEcVerificationRecord? DirectEcVerification { get; set; }
         public ModeFanCurveConfig Quiet { get; set; } = ModeFanCurveConfig.CreateDefaultQuiet();

@@ -20,7 +20,19 @@ namespace PreySense.Core.Services
         int MeasuredCpuRpm,
         int MeasuredGpuRpm,
         string EcState,
-        bool EmergencyActive);
+        bool EmergencyActive,
+        string OverrideReason = "Curve",
+        int SentCpuEcRaw = 0,
+        int SentGpuEcRaw = 0,
+        float? CpuPowerW = null,
+        float? GpuPowerW = null,
+        int? CpuClockMhz = null,
+        int? Pl1W = null,
+        int? Pl2W = null,
+        bool? OnAc = null,
+        float? BatteryPct = null,
+        double? EcLatencyMs = null,
+        string? ExternalTools = null);
 
     /// <summary>
     /// Thread-safe CSV diagnostic logger for fan telemetry and control loop events.
@@ -29,7 +41,7 @@ namespace PreySense.Core.Services
     public sealed class FanDiagnosticLogger
     {
         public const string CsvHeader =
-            "TimestampUtc,PowerMode,ControlMode,CpuTempC,GpuTempC,CpuTargetRpm,GpuTargetRpm,SentCpuDuty,SentGpuDuty,MeasuredCpuRpm,MeasuredGpuRpm,EcState,EmergencyActive";
+            "TimestampUtc,TimestampLocal,PowerMode,ControlMode,CpuTempC,GpuTempC,CpuTargetRpm,GpuTargetRpm,SentCpuDuty,SentGpuDuty,SentCpuEcRaw,SentGpuEcRaw,MeasuredCpuRpm,MeasuredGpuRpm,EcState,EmergencyActive,OverrideReason,CpuPowerW,GpuPowerW,CpuClockMHz,Pl1W,Pl2W,OnAc,BatteryPct,EcLatencyMs,ExternalTools";
 
         public const long DefaultMaxFileSizeBytes = 10L * 1024L * 1024L;
 
@@ -95,7 +107,19 @@ namespace PreySense.Core.Services
             int measuredGpuRpm,
             string ecState,
             bool emergencyActive,
-            DateTime? timestampUtc = null)
+            DateTime? timestampUtc = null,
+            string overrideReason = "Curve",
+            int sentCpuEcRaw = 0,
+            int sentGpuEcRaw = 0,
+            float? cpuPowerW = null,
+            float? gpuPowerW = null,
+            int? cpuClockMhz = null,
+            int? pl1W = null,
+            int? pl2W = null,
+            bool? onAc = null,
+            float? batteryPct = null,
+            double? ecLatencyMs = null,
+            string? externalTools = null)
         {
             if (!_enabled)
                 return;
@@ -113,7 +137,19 @@ namespace PreySense.Core.Services
                 MeasuredCpuRpm: measuredCpuRpm,
                 MeasuredGpuRpm: measuredGpuRpm,
                 EcState: ecState ?? string.Empty,
-                EmergencyActive: emergencyActive);
+                EmergencyActive: emergencyActive,
+                OverrideReason: string.IsNullOrWhiteSpace(overrideReason) ? "Curve" : overrideReason,
+                SentCpuEcRaw: sentCpuEcRaw,
+                SentGpuEcRaw: sentGpuEcRaw,
+                CpuPowerW: cpuPowerW,
+                GpuPowerW: gpuPowerW,
+                CpuClockMhz: cpuClockMhz,
+                Pl1W: pl1W,
+                Pl2W: pl2W,
+                OnAc: onAc,
+                BatteryPct: batteryPct,
+                EcLatencyMs: ecLatencyMs,
+                ExternalTools: externalTools);
 
             Log(in entry);
         }
@@ -172,10 +208,28 @@ namespace PreySense.Core.Services
             DateTime utc = entry.TimestampUtc.Kind == DateTimeKind.Utc
                 ? entry.TimestampUtc
                 : entry.TimestampUtc.ToUniversalTime();
+            DateTimeOffset local = new DateTimeOffset(utc, TimeSpan.Zero).ToLocalTime();
+
+            string cpuPower = entry.CpuPowerW is float cp && float.IsFinite(cp)
+                ? cp.ToString("0.0", CultureInfo.InvariantCulture) : string.Empty;
+            string gpuPower = entry.GpuPowerW is float gp && float.IsFinite(gp)
+                ? gp.ToString("0.0", CultureInfo.InvariantCulture) : string.Empty;
+            string cpuClock = entry.CpuClockMhz is int clk && clk > 0
+                ? clk.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            string pl1 = entry.Pl1W is int p1 && p1 > 0
+                ? p1.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            string pl2 = entry.Pl2W is int p2 && p2 > 0
+                ? p2.ToString(CultureInfo.InvariantCulture) : string.Empty;
+            string onAc = entry.OnAc.HasValue ? (entry.OnAc.Value ? "true" : "false") : string.Empty;
+            string battPct = entry.BatteryPct is float bp && float.IsFinite(bp)
+                ? bp.ToString("0.#", CultureInfo.InvariantCulture) : string.Empty;
+            string ecLatency = entry.EcLatencyMs is double lat && double.IsFinite(lat) && lat > 0
+                ? lat.ToString("0", CultureInfo.InvariantCulture) : string.Empty;
+            string reason = string.IsNullOrWhiteSpace(entry.OverrideReason) ? "Curve" : entry.OverrideReason;
 
             return string.Create(
                 CultureInfo.InvariantCulture,
-                $"{utc:O},{EscapeCsv(entry.PowerMode)},{EscapeCsv(entry.ControlMode)},{entry.CpuTempC},{entry.GpuTempC},{entry.CpuTargetRpm},{entry.GpuTargetRpm},{entry.SentCpuDuty},{entry.SentGpuDuty},{entry.MeasuredCpuRpm},{entry.MeasuredGpuRpm},{EscapeCsv(entry.EcState)},{(entry.EmergencyActive ? "true" : "false")}");
+                $"{utc:O},{local:yyyy-MM-ddTHH:mm:ss.fffzzz},{EscapeCsv(entry.PowerMode)},{EscapeCsv(entry.ControlMode)},{entry.CpuTempC},{entry.GpuTempC},{entry.CpuTargetRpm},{entry.GpuTargetRpm},{entry.SentCpuDuty},{entry.SentGpuDuty},{entry.SentCpuEcRaw},{entry.SentGpuEcRaw},{entry.MeasuredCpuRpm},{entry.MeasuredGpuRpm},{EscapeCsv(entry.EcState)},{(entry.EmergencyActive ? "true" : "false")},{EscapeCsv(reason)},{cpuPower},{gpuPower},{cpuClock},{pl1},{pl2},{onAc},{battPct},{ecLatency},{EscapeCsv(entry.ExternalTools)}");
         }
 
         private static string EscapeCsv(string? value)

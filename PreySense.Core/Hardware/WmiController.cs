@@ -535,10 +535,16 @@ namespace PreySense.Helpers
             byte scaledBrightness = (byte)Math.Clamp((int)_brightness, 0, 100);
 
             if (EnekRgbClient.IsAvailable && EnekRgbClient.SetZoneColors(_zoneColors, scaledBrightness))
+            {
+                SyncHotkeyBacklightBrightness(scaledBrightness);
                 return;
+            }
 
             if (OemLighting.ApplyKeyboardFallback(_zoneColors, scaledBrightness))
+            {
+                SyncHotkeyBacklightBrightness(scaledBrightness);
                 return;
+            }
 
             if (ApplyZoneLightingWmi())
                 return;
@@ -576,6 +582,7 @@ namespace PreySense.Helpers
             {
                 if (EnekRgbClient.SetDynamicEffect(mode, effectColor, scaledBrightness, scaledSpeed, _direction))
                 {
+                    SyncHotkeyBacklightBrightness(scaledBrightness);
                     string modeName = mode >= 0 && mode < RgbProfile.UiModeNames.Length ? RgbProfile.UiModeNames[mode] : $"Unknown (0x{mode:X})";
                     AppLogger.Log($"Keyboard lighting mode set via ENEK5130 Direct HID: {modeName} (brightness={_brightness}, speed={_speed}, direction={_direction})");
                     return;
@@ -670,6 +677,16 @@ namespace PreySense.Helpers
             }
         }
 
+        private double _lastSensorLatencyMs;
+        private int _consecutiveSlowSensorReads;
+        private long _lastContentionNotifyTicks;
+        public const double SlowEcContentionThresholdMs = 1500.0;
+
+        public double LastSensorLatencyMs => Volatile.Read(ref _lastSensorLatencyMs);
+        public int ConsecutiveSlowSensorReads => Volatile.Read(ref _consecutiveSlowSensorReads);
+        public bool IsEcContentionActive => Volatile.Read(ref _consecutiveSlowSensorReads) >= 2;
+        public event EventHandler<double>? ExternalEcContentionDetected;
+
         private int ReadSensor(ManagementObject obj, ManagementBaseObject inParams, ulong sensorId)
         {
             long started = Stopwatch.GetTimestamp();
@@ -689,10 +706,35 @@ namespace PreySense.Helpers
             finally
             {
                 double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                if (elapsed >= 500)
-                    AppLogger.Error($"Slow EC sensor 0x{sensorId:X}: {elapsed:F0} ms. Other firmware operations may have waited.");
+                RecordSensorLatency(sensorId, elapsed);
             }
             return -1;
+        }
+
+        internal void RecordSensorLatency(ulong sensorId, double elapsedMs)
+        {
+            Volatile.Write(ref _lastSensorLatencyMs, elapsedMs);
+            if (elapsedMs >= 500)
+                AppLogger.Error($"Slow EC sensor 0x{sensorId:X}: {elapsedMs:F0} ms. Other firmware operations may have waited.");
+
+            if (elapsedMs >= SlowEcContentionThresholdMs)
+            {
+                int streak = Interlocked.Increment(ref _consecutiveSlowSensorReads);
+                if (streak >= 2)
+                {
+                    long now = Stopwatch.GetTimestamp();
+                    long prev = Volatile.Read(ref _lastContentionNotifyTicks);
+                    if (prev == 0 || Stopwatch.GetElapsedTime(prev, now).TotalSeconds >= 60.0)
+                    {
+                        Volatile.Write(ref _lastContentionNotifyTicks, now);
+                        ExternalEcContentionDetected?.Invoke(this, elapsedMs);
+                    }
+                }
+            }
+            else if (elapsedMs < 500.0)
+            {
+                Volatile.Write(ref _consecutiveSlowSensorReads, 0);
+            }
         }
 
 

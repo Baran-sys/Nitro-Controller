@@ -432,9 +432,10 @@ public class EcAutoBridgeAndUnlatchTests
         follower.EvaluateClosedLoop(58, 50, 2593, 2857, profile, cal, nowMs: 1000, thermalLimits: new ThermalLimits(92, 87));
         follower.EvaluateClosedLoop(58, 50, 2593, 2857, profile, cal, nowMs: 2000, thermalLimits: new ThermalLimits(92, 87));
 
-        // 1 tick at 88C (>= 87C HardOverride) bypasses median immediately and exits EC Auto!
-        var (dHard, _, _) = follower.EvaluateClosedLoop(88, 50, 2593, 2857, profile, cal, nowMs: 3000, thermalLimits: new ThermalLimits(92, 87));
-        Assert.IsGreaterThan(0, dHard, "Raw >= HardOverride must bypass median immediately.");
+        // Sustained 90C (>= 90C HardOverride at 92C limit) confirms median and exits EC Auto immediately!
+        follower.EvaluateClosedLoop(90, 50, 2593, 2857, profile, cal, nowMs: 3000, thermalLimits: new ThermalLimits(92, 87));
+        var (dHard, _, _) = follower.EvaluateClosedLoop(90, 50, 2593, 2857, profile, cal, nowMs: 4000, thermalLimits: new ThermalLimits(92, 87));
+        Assert.IsGreaterThan(0, dHard, "Sustained >= HardOverride must exit EC Auto immediately.");
     }
 
     [TestMethod]

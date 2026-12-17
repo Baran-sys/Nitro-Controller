@@ -1,0 +1,28 @@
+namespace PreySense.Mode;
+
+/// <summary>
+/// Identifies which rule or safety policy determined the active fan target on a control tick.
+/// </summary>
+public enum FanOverrideReason
+{
+    /// <summary>Normal user fan curve (or Auto/Max profile target).</summary>
+    Curve,
+
+    /// <summary>Smart Boost / Anti-Throttle RPM floor raised the fan above the curve.</summary>
+    AntiThrottle,
+
+    /// <summary>Hard thermal override threshold (CPU/GPU) bypassed dwell/smoothing.</summary>
+    HardOverride,
+
+    /// <summary>GPU fan was raised to assist a hot CPU sharing the same heatsink while dGPU sleeps.</summary>
+    SharedHeatsink,
+
+    /// <summary>Sustained or critical thermal emergency forced 100% cooling.</summary>
+    Emergency,
+
+    /// <summary>Consecutive invalid sensor reads triggered hardware Auto failsafe.</summary>
+    SensorFailsafe,
+
+    /// <summary>External EC contention / stale sensor latency held fans at the highest recent safe temperature.</summary>
+    EcStaleSafe
+}

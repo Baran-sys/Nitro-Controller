@@ -467,7 +467,8 @@ public sealed class CpuPowerLimitController
             restoreMsrToFloor = currentPl1 > restorePl1 || currentPl2 > restorePl2;
         }
 
-        bool skipMsr = belowStaticFloor && !restoreMsrToFloor;
+        bool mmioRequested = mchbarBase != 0;
+        bool skipMsr = belowStaticFloor && !restoreMsrToFloor && mmioRequested;
         int msrPl1Watts = restoreMsrToFloor ? staticPl1FloorWatts!.Value : pl1Watts;
         int msrPl2Watts = restoreMsrToFloor ? staticPl2FloorWatts!.Value : pl2Watts;
 
@@ -483,7 +484,6 @@ public sealed class CpuPowerLimitController
         }
 
         // 2. Snapshot original MMIO state
-        bool mmioRequested = mchbarBase != 0;
         if (skipMsr && !mmioRequested)
         {
             return new CombinedTransactionResult(
@@ -492,7 +492,7 @@ public sealed class CpuPowerLimitController
                 MmioUpdated: false,
                 RollbackAttempted: false,
                 RollbackSucceeded: true,
-                Status: "Could not find CPU power registers.");
+                Status: FormatMissingRegistersMessage());
         }
 
         uint origMmio1 = 0;
@@ -642,6 +642,17 @@ public sealed class CpuPowerLimitController
         }
 
         return best;
+    }
+
+    public static string FormatMissingRegistersMessage()
+    {
+        if (PreySense.Core.Diagnostics.ExternalMonitorDetector.IsThrottleStopRunning(forceRefresh: true))
+            return "Could not find CPU power registers (ThrottleStop is running and may hold MSR/MMIO access — close ThrottleStop and try again).";
+
+        if (CpuVendorHelper.IsAmd)
+            return "Could not find CPU power registers (Intel MCHBAR MMIO is not supported on AMD processors).";
+
+        return "Could not find CPU power registers (Intel MCHBAR unavailable — check PawnIO driver / Core Isolation or close conflicting tools like ThrottleStop).";
     }
 
     /// <summary>

@@ -301,6 +301,11 @@ namespace PreySense.Core.Configuration
             if (config.Lighting.Cover.Speed is < 0 or > 100)
                 throw new ArgumentOutOfRangeException(nameof(config.Lighting.Cover.Speed), "Cover speed must be 0-100.");
 
+            if (config.Fans?.HardOverrideCpuTempC is < 75 or > 100)
+                throw new ArgumentOutOfRangeException("Fans.HardOverrideCpuTempC", "Hard override CPU temperature must be between 75°C and 100°C.");
+            if (config.Fans?.HardOverrideGpuTempC is < 68 or > 95)
+                throw new ArgumentOutOfRangeException("Fans.HardOverrideGpuTempC", "Hard override GPU temperature must be between 68°C and 95°C.");
+
             config.Fans?.Calibration?.Normalize();
         }
 

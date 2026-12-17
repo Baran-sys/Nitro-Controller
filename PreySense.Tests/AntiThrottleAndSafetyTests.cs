@@ -131,6 +131,12 @@ public class AntiThrottleAndSafetyTests
         Assert.AreEqual(0.5, AntiThrottlePolicy.ComputeGpuBoostFraction(84, 87), 1e-6);
         Assert.AreEqual(1.0, AntiThrottlePolicy.ComputeGpuBoostFraction(87, 87), 1e-6);
         Assert.AreEqual(0, AntiThrottlePolicy.ComputeGpuTargetRpmFloor(0, 87, 1800, 6400));
+
+        // Hard override threshold: 92C PROCHOT laptop must NOT trigger at 87C (triggers at 90C = limit - 2);
+        // 100C Intel default remains 93C.
+        Assert.AreEqual(90, AntiThrottlePolicy.ComputeHardOverrideCpuTemp(92));
+        Assert.AreEqual(93, AntiThrottlePolicy.ComputeHardOverrideCpuTemp(100));
+        Assert.AreEqual(93, AntiThrottlePolicy.ComputeHardOverrideCpuTemp(95));
     }
 
     [TestMethod]
@@ -355,13 +361,15 @@ public class AntiThrottleAndSafetyTests
         vm.ResumeReapplyDelaysMs = [15, 45];
 
         vm.ScheduleStaggeredResumeReapply();
-        for (int i = 0; i < 40 && hw.Calls.FindAll(c => c == "power:0x01").Count < 2; i++)
+        for (int i = 0; i < 40 && hw.Calls.FindAll(c => c == "mode:0").Count < 2; i++)
             await Task.Delay(25);
 
         int powerReapplies = hw.Calls.FindAll(c => c == "power:0x01").Count;
         Assert.AreEqual(2, powerReapplies);
 
         // Cancellation test
+        vm.CancelPendingResumeReapply();
+        await Task.Delay(30);
         hw.Calls.Clear();
         vm.ResumeReapplyDelaysMs = [200, 400];
         vm.ScheduleStaggeredResumeReapply();

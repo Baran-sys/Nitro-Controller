@@ -54,6 +54,9 @@ public partial class FanCurveWindow : Window
             _mode = Vm.ActivePowerMode;
             ProfileRow.SelectedItem = ProfileManager.ModeToProfileName(_mode);
             SyncAllModesRow.IsChecked = ConfigurationService.Instance.GetCurrent().General.SyncAllFanModes;
+            var currentLimits = Vm.HardwareService.GetThermalLimits();
+            HardOverrideCpuRow.Value = currentLimits.EffectiveHardOverrideCpuTempC;
+            HardOverrideGpuRow.Value = currentLimits.EffectiveHardOverrideGpuTempC;
             RefreshDirectEcControlPresentation();
             _loading = false;
             LoadProfile();
@@ -377,8 +380,7 @@ public partial class FanCurveWindow : Window
 
     private int ResolveAutoMinFloorRpm(FanCalibrationData? cal)
     {
-        if (UseDirectEcFanControlRow?.IsChecked == true && Vm?.IsDirectEcFanControlSupported == true)
-            return FanCurveFollower.SafetyMinRpmFloor;
+        bool useDirectEc = UseDirectEcFanControlRow?.IsChecked == true && Vm?.IsDirectEcFanControlSupported == true;
         if (cal != null)
         {
             int cpuMin = cal.Cpu is { IsCalibrated: true }
@@ -394,7 +396,7 @@ public partial class FanCurveWindow : Window
             if (gpuMin > 0)
                 return gpuMin;
         }
-        return 1800;
+        return useDirectEc ? FanCurveFollower.DirectEcSafetyMinRpmFloor : 1800;
     }
 
     private void CurveSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -436,6 +438,10 @@ public partial class FanCurveWindow : Window
             RampDownRow.ValueText = $"{Math.Clamp((int)Math.Round(RampDownRow.Value), 0, 10)} s";
         if (HysteresisRow != null)
             HysteresisRow.ValueText = $"{Math.Clamp((int)Math.Round(HysteresisRow.Value), 0, 5)} °C";
+        if (HardOverrideCpuRow != null)
+            HardOverrideCpuRow.ValueText = $"{Math.Clamp((int)Math.Round(HardOverrideCpuRow.Value), 75, 100)} °C";
+        if (HardOverrideGpuRow != null)
+            HardOverrideGpuRow.ValueText = $"{Math.Clamp((int)Math.Round(HardOverrideGpuRow.Value), 68, 95)} °C";
     }
 
     internal static (int[] StageIndices, int[] Temperatures, int[] Duties, int LeadInDuty)
@@ -836,9 +842,16 @@ public partial class FanCurveWindow : Window
             }
         }
         var snapshots = _drafts.Select(entry => (entry.Key, Profile: entry.Value.Copy())).ToArray();
+        int cpuHardOverride = Math.Clamp((int)Math.Round(HardOverrideCpuRow.Value), 75, 100);
+        int gpuHardOverride = Math.Clamp((int)Math.Round(HardOverrideGpuRow.Value), 68, 95);
         await System.Threading.Tasks.Task.Run(() =>
         {
-            ConfigurationService.Instance.Update(cfg => cfg.General.SyncAllFanModes = syncAll);
+            ConfigurationService.Instance.Update(cfg =>
+            {
+                cfg.General.SyncAllFanModes = syncAll;
+                cfg.Fans.HardOverrideCpuTempC = cpuHardOverride;
+                cfg.Fans.HardOverrideGpuTempC = gpuHardOverride;
+            });
             foreach (var (mode, profile) in snapshots) vm.SaveFanProfile(mode, profile);
         });
         _drafts.Clear();

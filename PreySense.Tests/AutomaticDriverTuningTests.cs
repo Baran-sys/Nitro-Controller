@@ -220,7 +220,8 @@ public class AutomaticDriverTuningTests
         var vm = Create(new());
         typeof(MainViewModel).GetField("_hw", BindingFlags.NonPublic | BindingFlags.Instance)!
             .SetValue(vm, hw);
-        vm.DriverTuningExecutor = null;
+        // Avoid touching live host PawnIO/MSR registers when running elevated on a real Intel laptop.
+        vm.DriverTuningExecutor = _ => new(false, "stubbed no-driver");
         Assert.IsFalse(await vm.ApplyTuningProfileAsync(5, 60, 100, 56, new(25, 15), false, 10, true,
             applyCpuLimits: true, applyGpuLimits: false));
         Assert.AreEqual(before, hw.CurrentPowerMode);

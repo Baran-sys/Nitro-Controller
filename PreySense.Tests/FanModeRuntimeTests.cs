@@ -328,9 +328,12 @@ public class FanModeRuntimeTests
         Assert.AreEqual(2500.0, follower.LastTargetGpuRpm, 1.0);
         Assert.IsGreaterThan(vm.AppliedGpuFanPercent!.Value, vm.AppliedCpuFanPercent!.Value);
 
-        // Thermal Emergency (Cpu >= 95 or Gpu >= 87) forces 100/100 immediately.
-        nowMs += 1000;
-        Run(vm, "ProcessFanCurves", baseTelemetry with { CpuTemp = 95, GpuTemp = 60 });
+        // Thermal Emergency (sustained Cpu >= 95 for 3 samples) forces 100/100.
+        for (int i = 0; i < FanCurveFollower.EmergencyConfirmSamples; i++)
+        {
+            nowMs += 1000;
+            Run(vm, "ProcessFanCurves", baseTelemetry with { CpuTemp = 95, GpuTemp = 60 });
+        }
         Assert.AreEqual(100, vm.AppliedCpuFanPercent);
         Assert.AreEqual(100, vm.AppliedGpuFanPercent);
         Assert.IsTrue(follower.EmergencyActive);
@@ -390,8 +393,9 @@ public class FanModeRuntimeTests
         Assert.IsFalse(follower.EmergencyActive);
         Assert.IsFalse((bool)requiresTempProp.GetValue(vm)!);
 
-        // CPU >= 95C in Auto mode must force 100/100 immediately.
-        Run(vm, "ProcessFanCurves", normal with { CpuTemp = 95, GpuTemp = 55 });
+        // Sustained CPU >= 95C (3 samples) in Auto mode must force 100/100.
+        for (int i = 0; i < FanCurveFollower.EmergencyConfirmSamples; i++)
+            Run(vm, "ProcessFanCurves", normal with { CpuTemp = 95, GpuTemp = 55 });
         Assert.IsTrue(follower.EmergencyActive);
         Assert.AreEqual(100, vm.AppliedCpuFanPercent);
         Assert.AreEqual(100, vm.AppliedGpuFanPercent);
@@ -413,8 +417,9 @@ public class FanModeRuntimeTests
         Assert.AreEqual("mode:0", hardware.Calls[^1]);
         Assert.IsFalse((bool)requiresTempProp.GetValue(vm)!);
 
-        // GPU >= 87C in Auto mode also triggers emergency and releases at GPU <= 80C.
-        Run(vm, "ProcessFanCurves", normal with { CpuTemp = 70, GpuTemp = 87 });
+        // Sustained GPU >= 87C in Auto mode also triggers emergency and releases at GPU <= 80C.
+        for (int i = 0; i < FanCurveFollower.EmergencyConfirmSamples; i++)
+            Run(vm, "ProcessFanCurves", normal with { CpuTemp = 70, GpuTemp = 87 });
         Assert.IsTrue(follower.EmergencyActive);
         Assert.AreEqual("curve:100/100", hardware.Calls[^1]);
         Run(vm, "ProcessFanCurves", normal with { CpuTemp = 70, GpuTemp = 80 });
@@ -533,7 +538,7 @@ public class FanModeRuntimeTests
         Assert.IsTrue(hardware.QuietIdleBaseActive);
 
         nowMs += 1000;
-        Run(vm, "ProcessFanCurves", cold with { CpuTemp = 95 });
+        Run(vm, "ProcessFanCurves", cold with { CpuTemp = 100 });
         Assert.IsFalse(hardware.QuietIdleBaseActive);
         Assert.AreEqual("quietIdle:false/5", hardware.Calls[^2]);
         Assert.AreEqual("curve:100/100", hardware.Calls[^1]);

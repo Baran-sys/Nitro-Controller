@@ -80,6 +80,71 @@ namespace PreySense.Frontend
             }
         }
 
+        private static void ApplyBootLightingHeadless()
+        {
+            try
+            {
+                var cfg = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent();
+                var keyboard = cfg.Lighting.Keyboard;
+                var cover = cfg.Lighting.Cover;
+                using var wmi = new PreySense.Helpers.WmiController();
+
+                bool isMode = string.Equals(keyboard.EffectTag, "MODE", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(keyboard.EffectTag, "HW:Mode", StringComparison.OrdinalIgnoreCase);
+                byte brightness = (byte)Math.Clamp(isMode ? cfg.Lighting.ModeBrightness : keyboard.Brightness, 0, 100);
+
+                if (isMode)
+                {
+                    byte activeMode = cfg.Session.ActivePowerMode;
+                    var (z1, z2, z3, z4) = PreySense.Rgb.ModeKeyLighting.GetZoneColors(
+                        activeMode,
+                        new PreySense.Core.Configuration.DeviceLightingConfig { PowerModeColors = cfg.Lighting.PowerModeColors });
+                    wmi.SetZoneColors(new[]
+                    {
+                        System.Drawing.ColorTranslator.FromHtml(z1),
+                        System.Drawing.ColorTranslator.FromHtml(z2),
+                        System.Drawing.ColorTranslator.FromHtml(z3),
+                        System.Drawing.ColorTranslator.FromHtml(z4)
+                    }, brightness);
+                }
+                else if (keyboard.EffectTag.StartsWith("HW:", StringComparison.Ordinal)
+                    && int.TryParse(keyboard.EffectTag.AsSpan(3), out int hwMode)
+                    && hwMode != 0)
+                {
+                    var color = System.Drawing.ColorTranslator.FromHtml(keyboard.SelectedColorHex);
+                    byte speed = (byte)Math.Clamp((int)Math.Round(keyboard.Speed / 10.0), 1, 9);
+                    byte direction = hwMode is 3 or 4 && keyboard.Direction is int dir
+                        ? PreySense.Rgb.AcerHidLightingProtocol.NativeDirection(dir)
+                        : (byte)1;
+                    wmi.SetRgbMode(hwMode, color.R, color.G, color.B, brightness, speed, direction);
+                }
+                else
+                {
+                    wmi.SetZoneColors(new[]
+                    {
+                        System.Drawing.ColorTranslator.FromHtml(keyboard.Zone1ColorHex),
+                        System.Drawing.ColorTranslator.FromHtml(keyboard.Zone2ColorHex),
+                        System.Drawing.ColorTranslator.FromHtml(keyboard.Zone3ColorHex),
+                        System.Drawing.ColorTranslator.FromHtml(keyboard.Zone4ColorHex)
+                    }, brightness);
+                }
+
+                wmi.SetLedTimeoutSeconds(keyboard.BacklightTimeoutSeconds);
+
+                if (cover.Enabled && cover.Brightness > 0)
+                {
+                    var coverColor = System.Drawing.ColorTranslator.FromHtml(cover.ColorHex);
+                    wmi.SetLogoLighting(cover.Mode, coverColor.R, coverColor.G, coverColor.B, (byte)Math.Clamp(cover.Brightness, 0, 100), (byte)Math.Clamp(cover.Speed, 0, 100), true);
+                }
+
+                AppLogger.Log($"[BootLighting] Applied saved pre-logon lighting (effect={keyboard.EffectTag}, brightness={brightness}%).");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"[BootLighting] Failed to apply pre-logon lighting: {ex.Message}");
+            }
+        }
+
         private bool _failureReported;
         private void ShowStartupFailure(Exception exception)
         {
@@ -100,6 +165,14 @@ namespace PreySense.Frontend
                     Directory.SetCurrentDirectory(exeDir);
             }
             catch { }
+
+            if (e.Args.Any(a => string.Equals(a, "--apply-lighting", StringComparison.OrdinalIgnoreCase)))
+            {
+                ApplyBootLightingHeadless();
+                Shutdown(0);
+                return;
+            }
+
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Deactivated += (_, _) =>
             {

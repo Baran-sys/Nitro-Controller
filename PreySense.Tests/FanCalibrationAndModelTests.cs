@@ -57,11 +57,11 @@ public class FanCalibrationAndModelTests
 
         string[] lines = File.ReadAllLines(logPath);
         Assert.HasCount(3, lines);
-        Assert.AreEqual(
-            "TimestampUtc,PowerMode,ControlMode,CpuTempC,GpuTempC,CpuTargetRpm,GpuTargetRpm,SentCpuDuty,SentGpuDuty,MeasuredCpuRpm,MeasuredGpuRpm,EcState,EmergencyActive",
-            lines[0]);
-        Assert.AreEqual("2026-01-01T12:00:01.0000000Z,Balanced,Custom,62,55,3200,2900,35,30,3195,2905,Custom,false", lines[1]);
-        Assert.AreEqual("2026-01-01T12:00:02.0000000Z,Turbo,Max,80,74,6200,6100,100,100,6180,6090,Max,true", lines[2]);
+        Assert.AreEqual(FanDiagnosticLogger.CsvHeader, lines[0]);
+        Assert.StartsWith("2026-01-01T12:00:01.0000000Z,", lines[1]);
+        Assert.Contains(",Balanced,Custom,62,55,3200,2900,35,30,0,0,3195,2905,Custom,false,Curve,", lines[1]);
+        Assert.StartsWith("2026-01-01T12:00:02.0000000Z,", lines[2]);
+        Assert.Contains(",Turbo,Max,80,74,6200,6100,100,100,0,0,6180,6090,Max,true,Curve,", lines[2]);
     }
 
     [TestMethod]

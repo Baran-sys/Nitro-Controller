@@ -10,14 +10,123 @@ namespace PreySense.Frontend.Services
     public static class StartupTaskService
     {
         public const string TaskName = "PreySense";
+        public const string BootLightingTaskName = "PreySenseBootLighting";
         private const string TaskNamespace = "http://schemas.microsoft.com/windows/2004/02/mit/task";
 
+        private static string? GetAppExecutablePath()
+        {
+            string? exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe))
+                return null;
+            string fileName = Path.GetFileName(exe);
+            if (fileName.StartsWith("testhost", StringComparison.OrdinalIgnoreCase)
+                || fileName.Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase)
+                || fileName.StartsWith("vstest", StringComparison.OrdinalIgnoreCase))
+                return null;
+            return exe;
+        }
+
         private static readonly StartupTaskRegistration Registration = new(RunSchtasks,
-            () => Environment.ProcessPath, () => WindowsIdentity.GetCurrent().User?.Value);
+            GetAppExecutablePath, () => WindowsIdentity.GetCurrent().User?.Value);
 
         public static bool IsStartupEnabled() => Registration.IsEnabled();
-        public static bool SetStartupEnabled(bool enable) => Registration.SetEnabled(enable);
-        public static bool ReconcileExistingTask() => Registration.ReconcileExisting();
+
+        public static bool SetStartupEnabled(bool enable)
+        {
+            bool ok = Registration.SetEnabled(enable);
+            if (ok)
+                SetBootLightingEnabled(enable);
+            return ok;
+        }
+
+        public static bool ReconcileExistingTask()
+        {
+            bool ok = Registration.ReconcileExisting();
+            if (ok)
+                SetBootLightingEnabled(true);
+            return ok;
+        }
+
+        public static string BuildBootLightingTaskXml(string exePath)
+        {
+            string command = SecurityElement.Escape(exePath) ?? exePath;
+            string workingDirectory = SecurityElement.Escape(Path.GetDirectoryName(exePath)) ?? "";
+            return $"""
+                <?xml version="1.0" encoding="UTF-16"?>
+                <Task version="1.2" xmlns="{TaskNamespace}">
+                  <RegistrationInfo>
+                    <URI>\{BootLightingTaskName}</URI>
+                  </RegistrationInfo>
+                  <Principals>
+                    <Principal id="Author">
+                      <UserId>S-1-5-18</UserId>
+                      <RunLevel>HighestAvailable</RunLevel>
+                    </Principal>
+                  </Principals>
+                  <Settings>
+                    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+                    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                    <AllowHardTerminate>true</AllowHardTerminate>
+                    <StartWhenAvailable>true</StartWhenAvailable>
+                    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+                    <RunOnlyIfIdle>false</RunOnlyIfIdle>
+                    <AllowStartOnDemand>true</AllowStartOnDemand>
+                    <Enabled>true</Enabled>
+                    <Hidden>true</Hidden>
+                    <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
+                    <Priority>6</Priority>
+                  </Settings>
+                  <Triggers>
+                    <BootTrigger>
+                      <Enabled>true</Enabled>
+                    </BootTrigger>
+                  </Triggers>
+                  <Actions Context="Author">
+                    <Exec>
+                      <Command>{command}</Command>
+                      <Arguments>--apply-lighting</Arguments>
+                      <WorkingDirectory>{workingDirectory}</WorkingDirectory>
+                    </Exec>
+                  </Actions>
+                </Task>
+                """;
+        }
+
+        public static bool SetBootLightingEnabled(bool enable)
+        {
+            try
+            {
+                if (!enable)
+                {
+                    var deleted = RunSchtasks($"/Delete /F /TN \"{BootLightingTaskName}\"");
+                    return deleted.ExitCode == 0;
+                }
+
+                string? exe = GetAppExecutablePath();
+                if (string.IsNullOrWhiteSpace(exe) || !Path.IsPathFullyQualified(exe) || !File.Exists(exe))
+                    return false;
+
+                string path = Path.Combine(Path.GetTempPath(), $"PreySense-bootlighting-{Guid.NewGuid():N}.xml");
+                try
+                {
+                    File.WriteAllText(path, BuildBootLightingTaskXml(exe), Encoding.Unicode);
+                    var result = RunSchtasks($"/Create /F /TN \"{BootLightingTaskName}\" /XML \"{path}\"");
+                    if (result.ExitCode != 0)
+                    {
+                        AppLogger.Error($"Boot lighting task registration failed: {result.Output}");
+                        return false;
+                    }
+                    return true;
+                }
+                finally { try { File.Delete(path); } catch { } }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"Boot lighting task operation failed: {ex.Message}");
+                return false;
+            }
+        }
 
         public static string BuildLogonTaskXml(string exePath, string userId)
         {

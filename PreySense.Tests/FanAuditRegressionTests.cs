@@ -19,6 +19,30 @@ public class FanAuditRegressionTests
         public ThermalLimits Limits { get; set; } = new(92, 87);
         public byte CurrentPowerMode { get; set; } = 0x04;
         public bool FailSetFanMode { get; set; }
+        public bool DirectEcSupported { get; set; }
+        public int FailDirectEcWriteCount { get; set; }
+        public bool DirectEcThermalGuardRejected { get; set; }
+
+        public bool IsDirectEcFanControlSupported => DirectEcSupported;
+        public bool LastDirectEcRejectedByThermalGuard => DirectEcThermalGuardRejected;
+
+        public bool TrySetDirectEcFanLevels(byte? cpuLevel, byte? gpuLevel)
+        {
+            if (FailDirectEcWriteCount > 0)
+            {
+                FailDirectEcWriteCount--;
+                Calls.Add($"directEc-fail:{cpuLevel}/{gpuLevel}");
+                return false;
+            }
+            Calls.Add($"directEc:{cpuLevel}/{gpuLevel}");
+            return true;
+        }
+
+        public bool RestoreDirectEcFansToAuto()
+        {
+            Calls.Add("directEc:auto");
+            return true;
+        }
 
         public event EventHandler<byte>? PowerModeChanged { add { } remove { } }
 
@@ -284,13 +308,13 @@ public class FanAuditRegressionTests
         SetField(vm, "_runningFanProfileMode", (byte)0x04);
         SetField(vm, "_runningFanProfile", profile);
 
-        // CPU 95C during active backoff must bypass backoff and immediately apply 100/100.
+        // Critical CPU 100C during active backoff must bypass backoff and immediately apply 100/100.
         SetField(vm, "_nextFanRetryUtc", (DateTime?)utc.AddSeconds(10));
         SetField(vm, "_fanWriteInBackoff", true);
-        Invoke(vm, "ProcessFanCurves", MakeTelemetry(95, 50, 3000, 3000));
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(100, 50, 3000, 3000));
         CollectionAssert.Contains(hw.Calls, "speed:100/100");
 
-        // GPU 87C during active backoff must also bypass backoff and immediately apply 100/100.
+        // Critical GPU 91C during active backoff must also bypass backoff and immediately apply 100/100.
         hw.Calls.Clear();
         Invoke(vm, "ResetFanFollower");
         SetField(vm, "_sentCpuFan", null);
@@ -298,7 +322,7 @@ public class FanAuditRegressionTests
         SetField(vm, "_nextFanRetryUtc", (DateTime?)utc.AddSeconds(10));
         SetField(vm, "_fanWriteInBackoff", true);
         tickMs += 1000;
-        Invoke(vm, "ProcessFanCurves", MakeTelemetry(60, 87, 3000, 3000));
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(60, 91, 3000, 3000));
         CollectionAssert.Contains(hw.Calls, "speed:100/100");
 
         // EngageSensorLossFailsafe when SetFanMode(0, 0) fails must NOT latch _sensorLossFailsafeActive and must enter backoff.
@@ -586,5 +610,285 @@ public class FanAuditRegressionTests
 
         Assert.IsTrue(GetField<bool>(vm, "_quietIdleBaseEngaged"));
         CollectionAssert.DoesNotContain(hw.Calls, "quietIdle:false/4");
+    }
+
+    [TestMethod]
+    public void DirectEc_AllowZeroHysteresis_IgnoresSingleSpike_AndUsesGentleFloorInsteadOfEcAuto()
+    {
+        var cal = CreateAn51558Calibration();
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x01, DirectEcSupported = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 13, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseDirectEcFanControl = true,
+            AllowZeroRpmSilentIdle = true,
+            UseEcAutoBelowMin = true,
+            SafeQuietIdleBase = true,
+            RampUpSeconds = 6,
+            RampDownSeconds = 6,
+            CooldownDwellSeconds = 4,
+            HysteresisCelsius = 4,
+            MinRpmFloor = 1250,
+            CpuPoints = [new(64, 0), new(68, 1800), new(90, 6200)],
+            GpuPoints = [new(59, 0), new(64, 1800), new(85, 6200)]
+        };
+
+        SetField(vm, "_runningFanProfileMode", (byte)0x01);
+        SetField(vm, "_runningFanProfile", profile);
+
+        // 1. Cool idle -> enters Direct-EC 0/0 without touching SafeQuietIdleBase.
+        for (int i = 0; i < 3; i++)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(55, 45, 0, 0));
+        }
+        CollectionAssert.Contains(hw.Calls, "directEc:0/0");
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto");
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+
+        // 2. Single-tick 66C CPU spike -> median stays 55C, so 0/0 is preserved with no EC Auto drop.
+        hw.Calls.Clear();
+        tickMs += 1000;
+        utc = utc.AddSeconds(1);
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(66, 45, 0, 0));
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto");
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:15/15");
+        Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+
+        // 3. Sustained 65C CPU (still below 68C curve knee so follower outputs 0/0) -> commands gentle floor (15/15), NOT directEc:auto.
+        hw.Calls.Clear();
+        for (int i = 0; i < 3; i++)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(65, 45, 0, 0));
+        }
+        Assert.IsFalse(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+        CollectionAssert.Contains(hw.Calls, "directEc:15/15");
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto");
+
+        // 4. Drops to 63C -> inside 61..65C hysteresis band, stays at gentle floor (does not oscillate to 0/0).
+        hw.Calls.Clear();
+        for (int i = 0; i < 3; i++)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(63, 45, 1400, 1400));
+        }
+        Assert.IsFalse(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:0/0");
+
+        // 5. Drops to 61C (GPU <= 54C) -> re-allows 0 RPM and writes 0/0.
+        hw.Calls.Clear();
+        for (int i = 0; i < 3; i++)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(61, 45, 1400, 1400));
+        }
+        Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+        CollectionAssert.Contains(hw.Calls, "directEc:0/0");
+    }
+
+    [TestMethod]
+    public void DirectEc_TransientWriteFailure_RetriesOnceBeforeBackoff_AndCachesLinearCalibration()
+    {
+        var cal = CreateAn51558Calibration();
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x01, DirectEcSupported = true, FailDirectEcWriteCount = 1 };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 13, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseDirectEcFanControl = true,
+            AllowZeroRpmSilentIdle = true,
+            UseEcAutoBelowMin = true,
+            RampUpSeconds = 0,
+            RampDownSeconds = 0,
+            CpuPoints = [new(64, 0), new(70, 2200)],
+            GpuPoints = [new(59, 0), new(70, 2200)]
+        };
+
+        SetField(vm, "_runningFanProfileMode", (byte)0x01);
+        SetField(vm, "_runningFanProfile", profile);
+
+        // Single transient write failure recovers on immediate retry without entering backoff or dropping to EC Auto.
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(50, 45, 0, 0));
+        CollectionAssert.AreEqual(new[] { "directEc-fail:0/0", "directEc:0/0" }, hw.Calls);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+        Assert.IsFalse(GetField<bool>(vm, "_fanWriteInBackoff"));
+
+        var cached1 = GetField<FanCalibrationData>(vm, "_cachedDirectEcLinearCal");
+        tickMs += 1000;
+        utc = utc.AddSeconds(1);
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(51, 45, 0, 0));
+        var cached2 = GetField<FanCalibrationData>(vm, "_cachedDirectEcLinearCal");
+        Assert.AreSame(cached1, cached2, "Direct-EC linear calibration must be cached across ticks.");
+
+        // Two consecutive write failures fall back to EC Auto and enter 10s backoff.
+        hw.Calls.Clear();
+        hw.FailDirectEcWriteCount = 2;
+        tickMs += 1000;
+        utc = utc.AddSeconds(1);
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(72, 45, 0, 0));
+        CollectionAssert.Contains(hw.Calls, "directEc:auto");
+        Assert.IsTrue(GetField<bool>(vm, "_fanWriteInBackoff"));
+    }
+
+    [TestMethod]
+    public void DirectEc_SkipsSafeQuietIdleBase_AndDisengagesIfPreviouslyEngaged()
+    {
+        var cal = CreateAn51558Calibration();
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x05, DirectEcSupported = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 13, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseDirectEcFanControl = true,
+            AllowZeroRpmSilentIdle = true,
+            UseEcAutoBelowMin = true,
+            SafeQuietIdleBase = true,
+            RampUpSeconds = 0,
+            RampDownSeconds = 0,
+            CpuPoints = [new(64, 0), new(70, 2200)],
+            GpuPoints = [new(59, 0), new(70, 2200)]
+        };
+
+        SetField(vm, "_runningFanProfileMode", (byte)0x05);
+        SetField(vm, "_runningFanProfile", profile);
+        SetField(vm, "_quietIdleBaseEngaged", true);
+        SetField(vm, "_quietIdleBaseMode", (byte)0x01);
+
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(48, 42, 0, 0));
+        Assert.IsFalse(GetField<bool>(vm, "_quietIdleBaseEngaged"));
+        CollectionAssert.Contains(hw.Calls, "quietIdle:false/5");
+        Assert.IsFalse(hw.Calls.Exists(c => c.StartsWith("quietIdle:true", StringComparison.Ordinal)),
+            "Direct-EC must never engage SafeQuietIdleBase WMI power-mode switching.");
+    }
+
+    [TestMethod]
+    public void DirectEc_Watchdog_ZeroRpmLatchUnlatchesAfter5s_AndNonZeroRewritesSoftFirst()
+    {
+        var cal = CreateAn51558Calibration();
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x01, DirectEcSupported = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 13, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseDirectEcFanControl = true,
+            AllowZeroRpmSilentIdle = true,
+            UseEcAutoBelowMin = true,
+            RampUpSeconds = 0,
+            RampDownSeconds = 0,
+            HysteresisCelsius = 0,
+            MinRpmFloor = 1250,
+            CpuPoints = [new(64, 0), new(70, 3000), new(90, 6200)],
+            GpuPoints = [new(59, 0), new(70, 3000), new(90, 6200)]
+        };
+
+        SetField(vm, "_runningFanProfileMode", (byte)0x01);
+        SetField(vm, "_runningFanProfile", profile);
+
+        // Part A: Zero-RPM latch (commanded 0/0 while CPU spins >= 2800 RPM for 5s) must trigger unlatch.
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(50, 45, 0, 0));
+        hw.Calls.Clear();
+
+        for (int s = 1; s <= 6; s++)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(50, 45, 3200, 0));
+        }
+        CollectionAssert.Contains(hw.Calls, "directEc:auto");
+        CollectionAssert.Contains(hw.Calls, "mode:0");
+        CollectionAssert.Contains(hw.Calls, "directEc:0/0");
+
+        // Part B: Active non-zero Direct-EC divergence rewrites Direct-EC directly on 1st hit (no EC Auto drop),
+        // and only drops to EC Auto + mode:0 on a 2nd consecutive divergence.
+        tickMs += 20000;
+        utc = utc.AddSeconds(20);
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(70, 70, 3000, 3000));
+        hw.Calls.Clear();
+
+        // 1st sustained divergence (16s at 4200 RPM vs 3000 RPM target) -> soft Direct-EC rewrite without directEc:auto / mode:0.
+        for (int s = 1; s <= 17; s++)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(70, 70, 4200, 3000));
+        }
+        Assert.AreEqual(1, GetField<int>(vm, "_directEcConsecutiveWatchdogHits"),
+            "1st Direct-EC watchdog hit should perform soft rewrite and increment consecutive hit counter.");
+        Assert.IsTrue(hw.Calls.Exists(c => c.StartsWith("directEc:", StringComparison.Ordinal) && c != "directEc:auto"),
+            "1st Direct-EC watchdog hit should rewrite Direct-EC levels directly.");
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto");
+        CollectionAssert.DoesNotContain(hw.Calls, "mode:0");
+
+        // 2nd consecutive sustained divergence -> escalates to full WMI Auto unlatch.
+        hw.Calls.Clear();
+        for (int s = 1; s <= 17; s++)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(70, 70, 4200, 3000));
+        }
+        Assert.AreEqual(0, GetField<int>(vm, "_directEcConsecutiveWatchdogHits"));
+        CollectionAssert.Contains(hw.Calls, "directEc:auto");
+        CollectionAssert.Contains(hw.Calls, "mode:0");
+    }
+
+    [TestMethod]
+    public void CustomMode_SmartBoostAntiThrottle_IgnoresSingle89CSpikeBelow100C()
+    {
+        var cal = CreateAn51558Calibration();
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04, Limits = new ThermalLimits(92, 87) };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 13, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+
+        var sb = new SmartBoostController(_ => { }, () => tickMs) { IsEnabled = true };
+        SetField(vm, "_smartBoost", sb);
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            RampUpSeconds = 6,
+            RampDownSeconds = 6,
+            CooldownDwellSeconds = 4,
+            HysteresisCelsius = 4,
+            MinRpmFloor = 4500,
+            UseEcAutoBelowMin = false,
+            CpuPoints = [new(40, 4500), new(80, 4500), new(92, 7500)],
+            GpuPoints = [new(40, 4945), new(80, 4945), new(90, 7317)]
+        });
+
+        for (int i = 0; i < 4; i++)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(70, 55, 4500, 4945));
+        }
+
+        // Single-tick 89C spike (>= 87C hardOverride, < 100C critical emergency) must stay median-filtered (70C).
+        tickMs += 1000;
+        utc = utc.AddSeconds(1);
+        Invoke(vm, "ProcessFanCurves", MakeTelemetry(89, 55, 4500, 4945));
+
+        var follower = GetField<FanCurveFollower>(vm, "_fanFollower");
+        Assert.IsLessThan(4700.0, follower.LastTargetCpuRpm,
+            $"Single 89C spike below 100C critical emergency must not inject anti-throttle RPM floor (got {follower.LastTargetCpuRpm:F0}).");
     }
 }

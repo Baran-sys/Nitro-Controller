@@ -2,7 +2,11 @@ using System;
 
 namespace PreySense.Mode;
 
-public readonly record struct ThermalLimits(int CpuLimitC, int GpuLimitC)
+public readonly record struct ThermalLimits(
+    int CpuLimitC,
+    int GpuLimitC,
+    int? HardOverrideCpuTempC = null,
+    int? HardOverrideGpuTempC = null)
 {
     public const int IntelCpuDefault = 100;
     public const int AmdCpuDefault = 95;
@@ -12,6 +16,12 @@ public readonly record struct ThermalLimits(int CpuLimitC, int GpuLimitC)
 
     public static ThermalLimits ForCpuVendor(bool isAmd) =>
         new(isAmd ? AmdCpuDefault : IntelCpuDefault, GpuDefault);
+
+    public int EffectiveHardOverrideCpuTempC =>
+        AntiThrottlePolicy.ComputeHardOverrideCpuTemp(CpuLimitC, HardOverrideCpuTempC);
+
+    public int EffectiveHardOverrideGpuTempC =>
+        AntiThrottlePolicy.ComputeHardOverrideGpuTemp(GpuLimitC, HardOverrideGpuTempC);
 }
 
 public static class AntiThrottlePolicy
@@ -55,8 +65,16 @@ public static class AntiThrottlePolicy
     public static int ComputeCpuTargetRpmFloor(int cpuTempC, int cpuLimitC, int minRpm, int maxRpm) =>
         ComputeTargetRpmFloor(ComputeCpuBoostFraction(cpuTempC, cpuLimitC), minRpm, maxRpm);
 
-    public static int ComputeCustomCpuTargetRpmFloor(int cpuTempC, int cpuLimitC, int minRpm, int maxRpm)
+    public static int ComputeCustomCpuTargetRpmFloor(
+        int cpuTempC,
+        int cpuLimitC,
+        int minRpm,
+        int maxRpm,
+        bool applyProchotOffset = true)
     {
+        if (!applyProchotOffset)
+            return 0;
+
         int limit = Math.Clamp(cpuLimitC, 65, 115);
         int start = Math.Clamp(limit - 1, 80, 93);
         int full = Math.Clamp(start + 4, start + 1, 97);
@@ -71,9 +89,19 @@ public static class AntiThrottlePolicy
     public static int ComputeGpuTargetRpmFloor(int gpuTempC, int gpuLimitC, int minRpm, int maxRpm) =>
         ComputeTargetRpmFloor(ComputeGpuBoostFraction(gpuTempC, gpuLimitC), minRpm, maxRpm);
 
-    public static int ComputeHardOverrideCpuTemp(int cpuLimitC) =>
-        Math.Clamp(Math.Min(93, cpuLimitC - 5), 75, 95);
+    public static int ComputeHardOverrideCpuTemp(int cpuLimitC, int? userThresholdC = null)
+    {
+        int upper = Math.Clamp(cpuLimitC, 75, 100);
+        if (userThresholdC.HasValue)
+            return Math.Clamp(userThresholdC.Value, 75, upper);
+        return Math.Clamp(Math.Min(93, cpuLimitC - 2), 75, 95);
+    }
 
-    public static int ComputeHardOverrideGpuTemp(int gpuLimitC) =>
-        Math.Clamp(Math.Min(84, gpuLimitC - 3), 68, 87);
+    public static int ComputeHardOverrideGpuTemp(int gpuLimitC, int? userThresholdC = null)
+    {
+        int upper = Math.Clamp(gpuLimitC, 68, 95);
+        if (userThresholdC.HasValue)
+            return Math.Clamp(userThresholdC.Value, 68, upper);
+        return Math.Clamp(Math.Min(86, gpuLimitC - 1), 68, upper);
+    }
 }

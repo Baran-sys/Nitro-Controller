@@ -150,6 +150,47 @@ namespace PreySense.Frontend.ViewModels
         }
 
         [RelayCommand]
+        public async Task ExportDiagnosticBundleAsync()
+        {
+            if (_disposed) return;
+            try
+            {
+                var sfd = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "Export PreySense Diagnostic Bundle",
+                    Filter = "ZIP Archives (*.zip)|*.zip",
+                    FileName = $"PreySense_Diagnostics_{DateTime.Now:yyyyMMdd_HHmmss}.zip",
+                    DefaultExt = ".zip"
+                };
+
+                if (sfd.ShowDialog() != true)
+                    return;
+
+                IsBusy = true;
+                DiagnosticMessage = "Building diagnostic bundle...";
+                string zipPath = sfd.FileName;
+                var result = await Task.Run(() =>
+                {
+                    string hwReport = PreySense.Core.Diagnostics.HardwareDiagnosticsReportBuilder
+                        .BuildSanitizedReport(_hw, PreySense.Core.Services.TelemetryCoordinator.CurrentSnapshot);
+                    return PreySense.Core.Diagnostics.DiagnosticBundleBuilder.CreateBundle(
+                        zipPath,
+                        hardwareReport: hwReport);
+                });
+                DiagnosticMessage = $"Diagnostic bundle saved ({result.IncludedEntries.Count} files).";
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"Diagnostic bundle export failed: {ex}");
+                DiagnosticMessage = $"Diagnostic export failed: {ex.Message}";
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        [RelayCommand]
         public async Task CheckForUpdatesAsync()
         {
             if (_disposed) return;

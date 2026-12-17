@@ -219,6 +219,20 @@
           "default": "Auto",
           "title": "Firmware Fan Mode Override"
         },
+        "HardOverrideCpuTempC": {
+          "type": ["integer", "null"],
+          "minimum": 75,
+          "maximum": 100,
+          "default": null,
+          "title": "CPU Hard Override Temperature (°C)"
+        },
+        "HardOverrideGpuTempC": {
+          "type": ["integer", "null"],
+          "minimum": 68,
+          "maximum": 95,
+          "default": null,
+          "title": "GPU Hard Override Temperature (°C)"
+        },
         "Quiet": {
           "$ref": "#/definitions/ModeFanCurve",
           "title": "Quiet"

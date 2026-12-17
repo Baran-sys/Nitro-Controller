@@ -95,12 +95,12 @@ public sealed record DirectEcVerificationResult(
 ///   - Mailbox writes strictly whitelist ONLY the active profile's exact 4 fan registers (Flags/Level for CPU &amp; GPU).
 ///   - Uses official Compal ACPI DSDT ERIB (+0x5D/+0x5E) + ECCD (+0x582..+0x590) mailbox commands:
 ///     EIDR (cmd 0xB0 -> ERN1 @ +0x583) for reads and EIDW (cmd 0xB1 <- EDT2 @ +0x58D) for writes.
-///   - Hard EC-level thermal emergency guard (CTMP &gt;= 88 C) immediately restores EC Auto (INIT=1).
+///   - Hard EC-level thermal emergency guard (CTMP &gt;= 100 C) immediately restores EC Auto (INIT=1).
 /// </summary>
 public sealed class CompalDirectEcFanController : IDisposable
 {
     public const byte MaxDirectLevel = 79; // Default AN515-58 EC 2.12 upper bound (80-step LUT 0..79)
-    public const byte EmergencyCpuTempC = 88;
+    public const byte EmergencyCpuTempC = 100;
     public const byte SelfTestMaxStartTempC = 75;
     public const byte SelfTestMaxZeroRpmTempC = 65;
     public const byte SelfTestAbortTempC = 82;
@@ -277,6 +277,10 @@ public sealed class CompalDirectEcFanController : IDisposable
         get { lock (_gate) return _overrideActive; }
     }
 
+    /// <summary>Number of orphaned host ECTB (0x01) busy locks recovered while ECTE (0x02) was idle.</summary>
+    public int StaleBusyRecoveryCount => Volatile.Read(ref _staleBusyRecoveryCount);
+    private int _staleBusyRecoveryCount;
+
     private CompalDirectEcFanController(
         IPhysicalMemoryByteAccess memory,
         CompalDirectEcProfile profile,
@@ -344,11 +348,12 @@ public sealed class CompalDirectEcFanController : IDisposable
             {
                 StopThresholdDuty = 0,
                 MinStableDuty = 15,
-                MinStableRpm = 1460,
-                MinQuietDuty = 16,
-                MinQuietRpm = 1600,
+                MinStableRpm = 1150,
+                MinQuietDuty = 15,
+                MinQuietRpm = 1150,
                 EcAutoBaselineRpm = 1800,
                 MaxRpm = maxRpm,
+                IsEstimatedLinear = true,
                 Points =
                 [
                     new(0, 0),
@@ -368,7 +373,7 @@ public sealed class CompalDirectEcFanController : IDisposable
 
         var cal = new PreySense.Mode.FanCalibrationData
         {
-            CalibratedAtUtc = DateTime.UtcNow,
+            CalibratedAtUtc = wmiCal?.CalibratedAtUtc ?? DateTime.MinValue,
             Cpu = BuildFan(maxCpu),
             Gpu = BuildFan(maxGpu),
             ManualZeroStopsFans = zeroRpmCapable,
@@ -535,14 +540,44 @@ public sealed class CompalDirectEcFanController : IDisposable
         }
     }
 
+    private volatile bool _lastFailureWasThermalGuard;
+    private byte? _lastVerifiedCpuLevel;
+    private byte? _lastVerifiedGpuLevel;
+
+    /// <summary>True if the most recent <see cref="TrySetDirectLevels"/> call refused an override solely due to the live EC CTMP thermal guard.</summary>
+    public bool LastFailureWasThermalGuard => _lastFailureWasThermalGuard;
+
+    private static bool IsTransientMailboxError(string? err) =>
+        !string.IsNullOrEmpty(err)
+        && err.Contains("ECCD", StringComparison.OrdinalIgnoreCase)
+        && (err.Contains("timeout", StringComparison.OrdinalIgnoreCase)
+            || err.Contains("busy", StringComparison.OrdinalIgnoreCase));
+
+    private bool IsLevelAlreadyAppliedLocked(
+        ushort levelXram,
+        byte currentFlags,
+        byte controlFlags,
+        byte targetLevel,
+        byte? cachedLevel)
+    {
+        if ((controlFlags & InitAutoBit) != 0 || (currentFlags & DirectOverrideBit) == 0)
+            return false;
+
+        if (_linearExtendedAvailable && levelXram is >= 0xF500 and <= 0xF5FF)
+            return ReadEcXramByteLocked(levelXram, out byte liveLevel, out _) && liveLevel == targetLevel;
+
+        return _overrideActive && cachedLevel.HasValue && cachedLevel.Value == targetLevel;
+    }
+
     /// <summary>
-    /// Applies direct 0..MaxDirectLevel PWM LUT levels independently to CPU and/or GPU fans.
+    /// Sets direct PWM levels (0..MaxDirectLevel) for CPU and/or GPU fans using the Compal EC mailbox.
     /// Passing null for both fans cleanly restores EC Auto.
-    /// Refuses override and immediately restores EC Auto if live EC CTMP &gt;= 88 C.
+    /// Refuses override and immediately restores EC Auto if live EC CTMP &gt;= EmergencyCpuTempC.
     /// </summary>
     public bool TrySetDirectLevels(byte? cpuLevel, byte? gpuLevel, out string? error)
     {
         error = null;
+        _lastFailureWasThermalGuard = false;
         lock (_gate)
         {
             if (_disposed)
@@ -554,71 +589,104 @@ public sealed class CompalDirectEcFanController : IDisposable
             if (!cpuLevel.HasValue && !gpuLevel.HasValue)
                 return RestoreAutoLocked(out error);
 
-            // Hard EC-level thermal guard before writing any override
-            if (!_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetCpuTempC, out byte liveCpuTemp))
+            const int maxAttempts = 3;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
             {
-                RestoreAutoLocked(out _);
-                error = "Failed to read live EC CTMP before write; restored Auto.";
-                return false;
-            }
+                error = null;
 
-            if (liveCpuTemp >= EmergencyCpuTempC)
-            {
-                RestoreAutoLocked(out _);
-                error = $"Thermal emergency guard triggered (CTMP={liveCpuTemp} C >= {EmergencyCpuTempC} C); restored EC Auto.";
-                return false;
-            }
+                // Hard EC-level thermal guard before writing any override
+                if (!_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetCpuTempC, out byte liveCpuTemp))
+                {
+                    RestoreAutoLocked(out _);
+                    error = "Failed to read live EC CTMP before write; restored Auto.";
+                    return false;
+                }
 
-            if (!ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte cpuFlags, out error)
-                || !ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gpuFlags, out error)
-                || !_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte controlFlags))
-            {
-                RestoreAutoLocked(out _);
-                error ??= "Failed to read EC fan control flags before write; restored Auto.";
-                return false;
-            }
+                if (liveCpuTemp >= EmergencyCpuTempC)
+                {
+                    _lastFailureWasThermalGuard = true;
+                    RestoreAutoLocked(out _);
+                    error = $"Thermal emergency guard triggered (CTMP={liveCpuTemp} C >= {EmergencyCpuTempC} C); restored EC Auto.";
+                    return false;
+                }
 
-            // Clear INIT (0xF4AB bit 3) FIRST so the EC's automatic thermal tick stops overwriting direct levels.
-            bool ok = true;
-            byte nextControl = (byte)(controlFlags & ~InitAutoBit);
-            if (nextControl != controlFlags)
-                ok &= _memory.WritePhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, nextControl);
+                if (!ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte cpuFlags, out error)
+                    || !ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gpuFlags, out error)
+                    || !_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte controlFlags))
+                {
+                    if (attempt < maxAttempts && IsTransientMailboxError(error))
+                    {
+                        Thread.Sleep(25 * attempt);
+                        continue;
+                    }
 
-            if (ok && cpuLevel.HasValue)
-            {
-                byte clampedCpu = Math.Min(cpuLevel.Value, _profile.MaxDirectLevel);
-                ok &= WriteDirectLevelWithVerifyLocked(_profile.CpuLevelXram, clampedCpu, out error);
-                byte nextCpuFlags = (byte)(cpuFlags | DirectOverrideBit);
-                if (ok && nextCpuFlags != cpuFlags)
-                    ok &= WriteEcXramByteViaMailboxLocked(_profile.CpuFlagsXram, nextCpuFlags, out error);
-            }
-            else if (ok && (cpuFlags & DirectOverrideBit) != 0)
-            {
-                ok &= WriteEcXramByteViaMailboxLocked(_profile.CpuFlagsXram, (byte)(cpuFlags & ~DirectOverrideBit), out error);
-            }
+                    RestoreAutoLocked(out _);
+                    error ??= "Failed to read EC fan control flags before write; restored Auto.";
+                    return false;
+                }
 
-            if (ok && gpuLevel.HasValue)
-            {
-                byte clampedGpu = Math.Min(gpuLevel.Value, _profile.MaxDirectLevel);
-                ok &= WriteDirectLevelWithVerifyLocked(_profile.GpuLevelXram, clampedGpu, out error);
-                byte nextGpuFlags = (byte)(gpuFlags | DirectOverrideBit);
-                if (ok && nextGpuFlags != gpuFlags)
-                    ok &= WriteEcXramByteViaMailboxLocked(_profile.GpuFlagsXram, nextGpuFlags, out error);
-            }
-            else if (ok && (gpuFlags & DirectOverrideBit) != 0)
-            {
-                ok &= WriteEcXramByteViaMailboxLocked(_profile.GpuFlagsXram, (byte)(gpuFlags & ~DirectOverrideBit), out error);
-            }
+                // Clear INIT (0xF4AB bit 3) FIRST so the EC's automatic thermal tick stops overwriting direct levels.
+                bool ok = true;
+                byte nextControl = (byte)(controlFlags & ~InitAutoBit);
+                if (nextControl != controlFlags)
+                    ok &= _memory.WritePhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, nextControl);
 
-            if (!ok)
-            {
+                byte? appliedCpuLevel = null;
+                if (ok && cpuLevel.HasValue)
+                {
+                    byte clampedCpu = Math.Min(cpuLevel.Value, _profile.MaxDirectLevel);
+                    if (!IsLevelAlreadyAppliedLocked(_profile.CpuLevelXram, cpuFlags, controlFlags, clampedCpu, _lastVerifiedCpuLevel))
+                        ok &= WriteDirectLevelWithVerifyLocked(_profile.CpuLevelXram, clampedCpu, out error);
+                    byte nextCpuFlags = (byte)(cpuFlags | DirectOverrideBit);
+                    if (ok && nextCpuFlags != cpuFlags)
+                        ok &= WriteEcXramByteViaMailboxLocked(_profile.CpuFlagsXram, nextCpuFlags, out error);
+                    if (ok)
+                        appliedCpuLevel = clampedCpu;
+                }
+                else if (ok && (cpuFlags & DirectOverrideBit) != 0)
+                {
+                    ok &= WriteEcXramByteViaMailboxLocked(_profile.CpuFlagsXram, (byte)(cpuFlags & ~DirectOverrideBit), out error);
+                }
+
+                byte? appliedGpuLevel = null;
+                if (ok && gpuLevel.HasValue)
+                {
+                    byte clampedGpu = Math.Min(gpuLevel.Value, _profile.MaxDirectLevel);
+                    if (!IsLevelAlreadyAppliedLocked(_profile.GpuLevelXram, gpuFlags, controlFlags, clampedGpu, _lastVerifiedGpuLevel))
+                        ok &= WriteDirectLevelWithVerifyLocked(_profile.GpuLevelXram, clampedGpu, out error);
+                    byte nextGpuFlags = (byte)(gpuFlags | DirectOverrideBit);
+                    if (ok && nextGpuFlags != gpuFlags)
+                        ok &= WriteEcXramByteViaMailboxLocked(_profile.GpuFlagsXram, nextGpuFlags, out error);
+                    if (ok)
+                        appliedGpuLevel = clampedGpu;
+                }
+                else if (ok && (gpuFlags & DirectOverrideBit) != 0)
+                {
+                    ok &= WriteEcXramByteViaMailboxLocked(_profile.GpuFlagsXram, (byte)(gpuFlags & ~DirectOverrideBit), out error);
+                }
+
+                if (ok)
+                {
+                    _overrideActive = true;
+                    _lastVerifiedCpuLevel = appliedCpuLevel;
+                    _lastVerifiedGpuLevel = appliedGpuLevel;
+                    return true;
+                }
+
+                if (attempt < maxAttempts && IsTransientMailboxError(error))
+                {
+                    Thread.Sleep(25 * attempt);
+                    continue;
+                }
+
                 RestoreAutoLocked(out _);
                 error ??= "EC mailbox write failed during Direct-EC apply; attempted Auto restore.";
                 return false;
             }
 
-            _overrideActive = true;
-            return true;
+            RestoreAutoLocked(out _);
+            error ??= "EC mailbox write failed during Direct-EC apply; attempted Auto restore.";
+            return false;
         }
     }
 
@@ -675,6 +743,8 @@ public sealed class CompalDirectEcFanController : IDisposable
         }
 
         _overrideActive = false;
+        _lastVerifiedCpuLevel = null;
+        _lastVerifiedGpuLevel = null;
         if (!ok)
             error = "One or more MMIO/mailbox operations failed while restoring EC Auto.";
         return ok;
@@ -747,9 +817,9 @@ public sealed class CompalDirectEcFanController : IDisposable
         bool busyClaimed = false;
         try
         {
-            if (!WaitEccdFlagClear(EccdBusyBit | EccdExecuteBit, timeoutMs: 100))
+            if (!WaitEccdIdleOrRecoverStaleBusyLocked(waitMs: 100, out byte preCtrl))
             {
-                error = "ECCD mailbox busy timeout before read.";
+                error = $"ECCD mailbox busy timeout before read (ctrl=0x{preCtrl:X2}).";
                 return false;
             }
             if (!_memory.ReadPhysicalByte(_mmioBase + OffsetEccdControl, out byte ctrl))
@@ -836,10 +906,11 @@ public sealed class CompalDirectEcFanController : IDisposable
             bool busyClaimed = false;
             try
             {
-                // Wait up to 100 ms for any concurrent ACPI ERCD transaction to clear ECTB/ECTE
-                if (!WaitEccdFlagClear(EccdBusyBit | EccdExecuteBit, timeoutMs: 100))
+                // Wait up to 100 ms for any concurrent ACPI ERCD transaction to clear ECTB/ECTE;
+                // if ECTB (0x01) stays stuck while ECTE (0x02) is 0 (e.g. after a hard process kill), recover it safely.
+                if (!WaitEccdIdleOrRecoverStaleBusyLocked(waitMs: 100, out byte preCtrl))
                 {
-                    error = "ECCD mailbox busy timeout before write.";
+                    error = $"ECCD mailbox busy timeout before write (ctrl=0x{preCtrl:X2}).";
                     return false;
                 }
                 if (!_memory.ReadPhysicalByte(_mmioBase + OffsetEccdControl, out byte ctrl))
@@ -896,6 +967,54 @@ public sealed class CompalDirectEcFanController : IDisposable
             }
             ExitMailboxMutex(mutexAcquired);
         }
+    }
+
+    private bool WaitEccdIdleOrRecoverStaleBusyLocked(int waitMs, out byte lastCtrl)
+    {
+        lastCtrl = 0;
+        if (WaitEccdFlagClear(EccdBusyBit | EccdExecuteBit, timeoutMs: waitMs))
+            return true;
+
+        if (!_memory.ReadPhysicalByte(_mmioBase + OffsetEccdControl, out lastCtrl))
+            return false;
+
+        // Only recover an orphaned software ECTB (0x01) lock when ECTE (0x02) is 0 and MMIO is valid (!= 0xFF).
+        // Never force-clear if the EC firmware itself is executing (ECTE=1) or MMIO is unreadable (0xFF).
+        if (lastCtrl == 0xFF || (lastCtrl & EccdBusyBit) == 0 || (lastCtrl & EccdExecuteBit) != 0)
+            return false;
+
+        if (!_memory.ReadPhysicalByte(_mmioBase + OffsetEccdCmd, out byte initialCmd))
+            return false;
+
+        // Confirm ECTB=1, ECTE=0, and unchanged ECCD cmd for an additional 250 ms (350 ms total continuous)
+        // while holding the cross-process mailbox mutex so we never preempt a live ACPI ERCD transaction.
+        var confirmSw = System.Diagnostics.Stopwatch.StartNew();
+        while (confirmSw.ElapsedMilliseconds < 250)
+        {
+            Thread.Sleep(10);
+            if (!_memory.ReadPhysicalByte(_mmioBase + OffsetEccdControl, out lastCtrl))
+                return false;
+            if ((lastCtrl & (EccdBusyBit | EccdExecuteBit)) == 0)
+                return true;
+            if (lastCtrl == 0xFF || (lastCtrl & EccdExecuteBit) != 0)
+                return false;
+            if (!_memory.ReadPhysicalByte(_mmioBase + OffsetEccdCmd, out byte curCmd) || curCmd != initialCmd)
+                return false;
+        }
+
+        // Orphaned software lock confirmed: clear ONLY ECTB (bit 0) and verify mailbox is idle.
+        if (!_memory.WritePhysicalByte(_mmioBase + OffsetEccdControl, (byte)(lastCtrl & ~EccdBusyBit)))
+            return false;
+
+        if (!WaitEccdFlagClear(EccdBusyBit | EccdExecuteBit, timeoutMs: 15))
+        {
+            _memory.ReadPhysicalByte(_mmioBase + OffsetEccdControl, out lastCtrl);
+            return false;
+        }
+
+        Interlocked.Increment(ref _staleBusyRecoveryCount);
+        lastCtrl = 0;
+        return true;
     }
 
     private bool WaitEccdFlagClear(byte mask, int timeoutMs)
