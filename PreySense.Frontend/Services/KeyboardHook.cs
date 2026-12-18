@@ -240,7 +240,7 @@ namespace PreySense.Frontend.Services
                             if (isKeyDown)
                             {
                                 long now = Environment.TickCount64;
-                                if (now - _lastBrightnessKeyTicks >= 65)
+                                if (now - _lastBrightnessKeyTicks >= 90)
                                 {
                                     _lastBrightnessKeyTicks = now;
                                     PreySense.AppLogger.Log($"TurboKey: Fn brightness vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} delta={brightnessDelta}");

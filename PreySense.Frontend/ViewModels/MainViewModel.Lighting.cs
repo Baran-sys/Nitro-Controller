@@ -426,7 +426,15 @@ namespace PreySense.Frontend.ViewModels
             });
         }
 
-        private void StopHardwareKeyboardBrightnessWatcher() { }
+        private void StopHardwareKeyboardBrightnessWatcher()
+        {
+            var prev = Interlocked.Exchange(ref _fnBrightnessApplyCts, null);
+            if (prev is not null)
+            {
+                try { prev.Cancel(); } catch { }
+                try { prev.Dispose(); } catch { }
+            }
+        }
 
         private void OnWmiKeyboardBrightnessDelta(object? sender, int delta)
         {
@@ -548,6 +556,46 @@ namespace PreySense.Frontend.ViewModels
             }
         }
 
+        private CancellationTokenSource? _fnBrightnessApplyCts;
+
+        private void ScheduleFnBrightnessHardwareApply()
+        {
+            var prev = Interlocked.Exchange(ref _fnBrightnessApplyCts, null);
+            if (prev is not null)
+            {
+                try { prev.Cancel(); } catch { }
+                try { prev.Dispose(); } catch { }
+            }
+
+            if (_disposed || _hw is PreySense.Core.Services.MockHardwareService)
+            {
+                _fnKeyboardBrightnessSave = QueueLighting(LightingWork.Brightness | LightingWork.Save);
+                return;
+            }
+
+            var cts = new CancellationTokenSource();
+            _fnBrightnessApplyCts = cts;
+            var token = cts.Token;
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _fnKeyboardBrightnessSave = tcs.Task;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    // Wait 45ms so Acer Compal EC finishes its own internal 25% Fn jump first,
+                    // then write our exact target brightness (5/10/20/25/50% step) to hardware
+                    // so the physical keyboard LEDs always match the OSD toast 100%.
+                    await Task.Delay(45, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested || _disposed) return;
+                    await QueueLighting(LightingWork.Keyboard | LightingWork.Brightness | LightingWork.Save).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { }
+                catch { }
+                finally { tcs.TrySetResult(); }
+            });
+        }
+
         [RelayCommand]
         public void StepKeyboardBrightness(int delta)
         {
@@ -572,7 +620,10 @@ namespace PreySense.Frontend.ViewModels
                     NoteAppliedKeyboardBrightness(ModeLightingBrightness);
                     DiagnosticMessage = $"Mode Lighting Brightness: {ModeLightingBrightness}%";
                     if (_hw is not PreySense.Core.Services.MockHardwareService)
+                    {
                         Views.ModeToastWindow.ShowKeyboardBrightness(ModeLightingBrightness);
+                        ScheduleFnBrightnessHardwareApply();
+                    }
                     return;
                 }
 
@@ -596,7 +647,7 @@ namespace PreySense.Frontend.ViewModels
                     _deviceLightingBrightness = next;
                     OnPropertyChanged(nameof(DeviceLightingBrightness));
                 }
-                _fnKeyboardBrightnessSave = QueueLighting(LightingWork.Brightness | LightingWork.Save);
+                ScheduleFnBrightnessHardwareApply();
                 DiagnosticMessage = $"Keyboard Brightness: {next}%";
                 if (_hw is not PreySense.Core.Services.MockHardwareService)
                     Views.ModeToastWindow.ShowKeyboardBrightness(next);
