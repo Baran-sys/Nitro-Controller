@@ -69,6 +69,8 @@ namespace PreySense.Frontend.ViewModels
             catch { }
             _ = QueueLighting(LightingWork.Keyboard | LightingWork.Save);
             DiagnosticMessage = value ? "Keyboard lighting turned off (saved settings preserved)." : "Keyboard lighting restored.";
+            if (_hw is not PreySense.Core.Services.MockHardwareService)
+                Views.ModeToastWindow.ShowKeyboardBrightness(value ? 0 : RgbBrightness);
         }
 
         [RelayCommand]
@@ -382,6 +384,8 @@ namespace PreySense.Frontend.ViewModels
                 {
                     StepSharedModeBrightness(delta);
                     DiagnosticMessage = $"Mode Lighting Brightness: {ModeLightingBrightness}%";
+                    if (_hw is not PreySense.Core.Services.MockHardwareService)
+                        Views.ModeToastWindow.ShowKeyboardBrightness(ModeLightingBrightness);
                     return;
                 }
 
@@ -399,6 +403,8 @@ namespace PreySense.Frontend.ViewModels
                 }
                 _fnKeyboardBrightnessSave = QueueLighting(LightingWork.Brightness | LightingWork.Save);
                 DiagnosticMessage = $"Keyboard Brightness: {next}%";
+                if (_hw is not PreySense.Core.Services.MockHardwareService)
+                    Views.ModeToastWindow.ShowKeyboardBrightness(next);
                 AppLogger.Log($"TurboKey: Fn brightness {next}% saved");
             });
         }

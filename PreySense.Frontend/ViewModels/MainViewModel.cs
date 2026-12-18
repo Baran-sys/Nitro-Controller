@@ -70,10 +70,14 @@ namespace PreySense.Frontend.ViewModels
                 return;
 
             string trimmed = message.Trim();
-            // Skip intermediate progress text and routine startup/mode-switch status lines.
+            // Skip intermediate progress text and status lines that already have dedicated OSD toasts.
             if (trimmed.EndsWith("...", StringComparison.Ordinal) ||
                 trimmed.StartsWith("Saved settings applied", StringComparison.OrdinalIgnoreCase) ||
-                trimmed.StartsWith("Power source: N/A", StringComparison.OrdinalIgnoreCase))
+                trimmed.StartsWith("Power source: N/A", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Keyboard Brightness:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Mode Lighting Brightness:", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Keyboard lighting turned off", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Keyboard lighting restored", StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }

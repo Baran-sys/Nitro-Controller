@@ -163,6 +163,7 @@ internal static partial class UiText
         Turkish["Overdrive, DTS audio, lighting, boot sound"] = "Overdrive, DTS ses, aydınlatma, açılış sesi";
         Turkish["Hotkeys, lock keys, toasts, keep awake"] = "Kısayollar, kilit tuşları, bildirimler, uyanık tut";
         Turkish["Diagnostics, dGPU sentinel, logs, backup"] = "Tanılama, dGPU takip, günlükler, yedekleme";
+        Turkish["Keyboard Brightness"] = "Klavye Parlaklığı";
 
         Chinese["General & Appearance"] = "常规与外观";
         Chinese["Battery & Power"] = "电池与电源";
@@ -181,6 +182,7 @@ internal static partial class UiText
         Chinese["Overdrive, DTS audio, lighting, boot sound"] = "响应加速、DTS 音效、灯光与开机音效";
         Chinese["Hotkeys, lock keys, toasts, keep awake"] = "快捷键、锁定键提示、弹窗与常亮";
         Chinese["Diagnostics, dGPU sentinel, logs, backup"] = "硬件诊断、独显进程、日志与备份";
+        Chinese["Keyboard Brightness"] = "键盘亮度";
 
         Hindi["General & Appearance"] = "सामान्य और रूप";
         Hindi["Battery & Power"] = "बैटरी और पावर";
@@ -199,6 +201,7 @@ internal static partial class UiText
         Hindi["Overdrive, DTS audio, lighting, boot sound"] = "ओवरड्राइव, DTS ऑडियो, लाइटिंग, बूट साउंड";
         Hindi["Hotkeys, lock keys, toasts, keep awake"] = "शॉर्टकट, लॉक कुंजी, टोस्ट, स्क्रीन चालू रखें";
         Hindi["Diagnostics, dGPU sentinel, logs, backup"] = "निदान, dGPU प्रक्रियाएँ, लॉग, बैकअप";
+        Hindi["Keyboard Brightness"] = "कीबोर्ड चमक";
 
         Spanish["General & Appearance"] = "General y apariencia";
         Spanish["Battery & Power"] = "Batería y energía";
@@ -217,6 +220,7 @@ internal static partial class UiText
         Spanish["Overdrive, DTS audio, lighting, boot sound"] = "Overdrive, audio DTS, iluminación, sonido de inicio";
         Spanish["Hotkeys, lock keys, toasts, keep awake"] = "Atajos, teclas de bloqueo, avisos, pantalla activa";
         Spanish["Diagnostics, dGPU sentinel, logs, backup"] = "Diagnóstico, procesos dGPU, registros, copia";
+        Spanish["Keyboard Brightness"] = "Brillo del teclado";
 
         French["General & Appearance"] = "Général et apparence";
         French["Battery & Power"] = "Batterie et alimentation";
@@ -235,6 +239,7 @@ internal static partial class UiText
         French["Overdrive, DTS audio, lighting, boot sound"] = "Overdrive, audio DTS, éclairage, son de démarrage";
         French["Hotkeys, lock keys, toasts, keep awake"] = "Raccourcis, verrouillage, notifications, veille";
         French["Diagnostics, dGPU sentinel, logs, backup"] = "Diagnostics, processus dGPU, journaux, sauvegarde";
+        French["Keyboard Brightness"] = "Luminosité du clavier";
 
         // Add Phase 3 XAML keys to Chinese, Hindi, Spanish, French too so every language has 100% XAML coverage.
         AddPhase3Shared(Chinese, "固定窗口，切换到其他应用时不自动隐藏。", "单次 100% 充电", "临时充满至 100% 方便外出，充满或拔掉电源后自动恢复 80% 上限。",

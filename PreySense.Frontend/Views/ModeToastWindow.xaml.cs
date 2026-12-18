@@ -31,6 +31,8 @@ namespace PreySense.Frontend.Views
             "M12,2L8,6H11V18H8L12,22L16,18H13V6H16L12,2Z";
         private const string InsertKeyIconPath =
             "M9,4V6H11V18H9V20H15V18H13V6H15V4H9Z";
+        private const string KeyboardBrightnessIconPath =
+            "M4,15H20V17H4V15M11,6H13V10H11V6M5.64,8.05L7.05,6.64L9.88,9.46L8.46,10.88L5.64,8.05M18.36,8.05L15.54,10.88L14.12,9.46L16.95,6.64L18.36,8.05M2,12H5V14H2V12M19,12H22V14H19V12Z";
 
         public static readonly string[] SupportedPositions =
         {
@@ -174,6 +176,41 @@ namespace PreySense.Frontend.Views
                     stateText: stateText,
                     stateIsActive: isOn,
                     barFillRatio: isOn ? 1.0 : 0.0);
+            });
+        }
+
+        public static void ShowKeyboardBrightness(int percent)
+        {
+            var general = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().General;
+            string position = NormalizePosition(general.ModeToastPosition);
+            if (string.Equals(position, "Off", StringComparison.OrdinalIgnoreCase))
+                return;
+            int durationMs = Math.Clamp(Math.Min(general.ModeToastDurationMs, 1600), 800, 5000);
+            int clamped = Math.Clamp(percent, 0, 100);
+
+            if (App.Current?.Dispatcher is not { HasShutdownStarted: false, HasShutdownFinished: false } dispatcher)
+                return;
+
+            dispatcher.InvokeAsync(() =>
+            {
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                    return;
+                Services.ThemeManager.RefreshWindowsAccent();
+                _currentToast ??= new ModeToastWindow();
+                string label = Services.LocalizationService.Translate("Keyboard Brightness");
+                string stateText = clamped <= 0
+                    ? Services.LocalizationService.Translate("Off")
+                    : $"{clamped}%";
+                _currentToast.Display(
+                    label,
+                    KeyboardBrightnessIconPath,
+                    iconBrushKey: "IconForegroundBrush",
+                    barBrushKey: "WindowsAccentBrush",
+                    position: position,
+                    durationMs: durationMs,
+                    stateText: stateText,
+                    stateIsActive: clamped > 0,
+                    barFillRatio: clamped / 100.0);
             });
         }
 
