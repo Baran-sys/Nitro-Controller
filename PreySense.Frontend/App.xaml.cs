@@ -92,6 +92,35 @@ namespace PreySense.Frontend
             try { PreySense.Core.Hardware.CpuDriverRuntime.Dispose(); } catch { }
         }
 
+        private static void OnAnyWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key != System.Windows.Input.Key.Escape || sender is not Window window)
+                return;
+            if (window is Views.ModeToastWindow)
+                return;
+            if (window is Views.CustomModalDialog modal && !modal.AllowClose)
+                return;
+
+            // If a ComboBox dropdown is open, let Escape close the dropdown first rather than the window.
+            if (e.OriginalSource is DependencyObject src)
+            {
+                DependencyObject? cur = src;
+                while (cur is not null)
+                {
+                    if (cur is System.Windows.Controls.ComboBox { IsDropDownOpen: true })
+                        return;
+                    cur = System.Windows.Media.VisualTreeHelper.GetParent(cur)
+                        ?? LogicalTreeHelper.GetParent(cur);
+                }
+            }
+
+            e.Handled = true;
+            if (window is MainWindow mw)
+                mw.HideApplicationWindowsForAutoHide();
+            else
+                window.Close();
+        }
+
         private void EmergencyRestoreHardwareState()
         {
             if (!_ownsSingleInstanceMutex) return;
@@ -103,6 +132,10 @@ namespace PreySense.Frontend
             // SoftwareOnly avoids Intel D3D9Ex presentation stalls and prevents WPF from creating a
             // D3D9 GPU surface that can pin an idle dGPU awake or block Advanced Optimus return.
             System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
+            // Press Escape in any active PreySense window to close (or hide MainWindow) cleanly.
+            EventManager.RegisterClassHandler(typeof(Window), UIElement.PreviewKeyDownEvent,
+                new System.Windows.Input.KeyEventHandler(OnAnyWindowPreviewKeyDown));
             // Install before InitializeComponent/OnStartup can load resources or configuration.
             DispatcherUnhandledException += (_, args) =>
             {

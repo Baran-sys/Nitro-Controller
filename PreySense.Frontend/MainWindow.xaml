@@ -25,7 +25,21 @@
                 </Style>
               </Button.Style>
               <Path Data="M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z"
-                    Fill="{DynamicResource IconForegroundBrush}" Width="12" Height="12" Stretch="Uniform"/>
+                    Width="13" Height="13" Stretch="Uniform"
+                    StrokeThickness="1.6" StrokeLineJoin="Round">
+                <Path.Style>
+                  <Style TargetType="{x:Type Path}">
+                    <Setter Property="Fill" Value="Transparent"/>
+                    <Setter Property="Stroke" Value="{DynamicResource IconForegroundBrush}"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsWindowPinned}" Value="True">
+                        <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
+                        <Setter Property="Stroke" Value="{DynamicResource AccentBrush}"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </Path.Style>
+              </Path>
             </Button>
             <Button AutomationProperties.AutomationId="BtnSettings" Style="{StaticResource TitleBarButtonStyle}" Click="SettingsButton_Click"
                     ToolTip="Open application settings, language, theme, and power preferences.">

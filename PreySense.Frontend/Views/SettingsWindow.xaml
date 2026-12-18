@@ -24,7 +24,7 @@
             <!-- Custom Title Bar -->
             <controls:WindowTitleBar Grid.Row="0" Title="Settings"/>
 
-            <!-- Content Area with consistent margins and spacing -->
+            <!-- Content Area with clean grouped sections -->
             <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="{StaticResource WindowContentMargin}">
                     <ProgressBar Height="2" IsIndeterminate="True" Margin="0,0,0,4"
@@ -49,9 +49,13 @@
                         </Grid>
                     </Border>
 
-                    <!-- Section: General & Hardware -->
+                    <!-- Section 1: General & Appearance -->
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
                         <StackPanel>
+                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
+                                <TextBlock Text="General &amp; Appearance" Style="{StaticResource OriginalSectionTitleStyle}"/>
+                            </Grid>
+
                             <!-- One-click PawnIO Setup Row (visible only if PawnIO is not installed) -->
                             <controls:SettingActionRow Title="PawnIO Driver"
                                                        ActionText="Install PawnIO"
@@ -69,17 +73,16 @@
                                 </controls:SettingActionRow.Style>
                             </controls:SettingActionRow>
 
-                            <!-- Run on Startup Toggle -->
                             <controls:SettingSwitchRow Title="Run on Startup"
                                                       ToolTip="Start PreySense automatically in the system tray when you sign in to Windows."
                                                       IsEnabled="{Binding CanChangeRunOnStartup}"
-                                                      IsChecked="{Binding IsRunOnStartupEnabled, Mode=TwoWay}" 
+                                                      IsChecked="{Binding IsRunOnStartupEnabled, Mode=TwoWay}"
                                                       Command="{Binding ToggleRunOnStartupCommand}"/>
 
                             <controls:SettingDropdownRow x:Name="LanguageSelector"
                                                          Title="Language"
                                                          ToolTip="Select the display language used across all PreySense windows."
-                                                         DropdownWidth="220"
+                                                         DropdownWidth="200"
                                                          SelectionChanged="LanguageSelector_SelectionChanged">
                                 <ComboBoxItem Content="English" Tag="en-US"/>
                                 <ComboBoxItem Content="简体中文" Tag="zh-CN"/>
@@ -100,11 +103,18 @@
                                                       ToolTip="Enable Windows Acrylic translucent blur backdrop across PreySense windows."
                                                       IsChecked="{Binding IsGlassEffectEnabled, Mode=TwoWay}"/>
 
-                            <controls:SettingActionRow x:Name="RowLightingModeSettings"
-                                                       Title="Lighting Settings"
-                                                       ActionText="Open"
-                                                       ToolTip="Configure mode-based lighting colors for keyboard and connected devices."
-                                                       Click="BtnOpenLightingModeSettings_Click"/>
+                            <controls:SettingSwitchRow Title="CPU Temp in Tray"
+                                                      ToolTip="Display the live CPU temperature directly on the system tray icon."
+                                                      IsChecked="{Binding IsShowCpuTempInTrayEnabled, Mode=TwoWay}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Section 2: Battery & Power -->
+                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
+                        <StackPanel>
+                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
+                                <TextBlock Text="Battery &amp; Power" Style="{StaticResource OriginalSectionTitleStyle}"/>
+                            </Grid>
 
                             <controls:SettingSwitchRow Title="Battery Limit"
                                                       ToolTip="Cap battery charging at 80% to extend long-term battery lifespan."
@@ -113,6 +123,7 @@
                                                       OffText="100%"
                                                       SwitchWidth="92"
                                                       Command="{Binding ToggleBatteryLimitCommand}"/>
+
                             <controls:SettingActionRow Title="One-Time 100% Charge"
                                                        ActionText="{Binding OneTimeFullChargeActionText}"
                                                        ToolTip="Temporarily charge to 100% once for travel, then automatically restore the 80% limit when full or unplugged."
@@ -128,6 +139,7 @@
                                     </Style>
                                 </controls:SettingActionRow.Style>
                             </controls:SettingActionRow>
+
                             <Grid Margin="12,2,12,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -142,6 +154,7 @@
                                         Style="{StaticResource WindowFooterButtonStyle}"
                                         Height="22" Padding="8,0" Margin="8,0,0,0" FontSize="11"/>
                             </Grid>
+
                             <controls:SettingActionRow Title="Battery Calibration"
                                                        ActionText="{Binding BatteryCalibrationActionText}"
                                                        ToolTip="Run Acer firmware battery gauge calibration (keeps system awake until finished; requires AC adapter)."
@@ -157,6 +170,7 @@
                                     </Style>
                                 </controls:SettingActionRow.Style>
                             </controls:SettingActionRow>
+
                             <TextBlock Text="{Binding BatteryCalibrationStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
                                        FontSize="11.5" Foreground="{DynamicResource AccentBrush}">
                                 <TextBlock.Style>
@@ -170,107 +184,7 @@
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
-                            <controls:SettingSwitchRow Title="LCD Overdrive"
-                                                      ToolTip="Reduce internal LCD panel pixel response time for sharper motion on supported Acer displays."
-                                                      IsChecked="{Binding IsLcdOverdriveEnabled, Mode=TwoWay}">
-                                <controls:SettingSwitchRow.Style>
-                                    <Style TargetType="controls:SettingSwitchRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsLcdOverdriveSupported}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingSwitchRow.Style>
-                            </controls:SettingSwitchRow>
-                            <controls:SettingDropdownRow Title="DTS Audio Preset"
-                                                         ToolTip="Select the DTS:X Ultra / Acer TrueHarmony audio preset directly via DTS APO4."
-                                                         ItemsSource="{Binding DtsPresets}"
-                                                         SelectedItem="{Binding SelectedDtsPreset, Mode=TwoWay}"
-                                                         DropdownWidth="160">
-                                <controls:SettingDropdownRow.Style>
-                                    <Style TargetType="controls:SettingDropdownRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsDtsAvailable}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingDropdownRow.Style>
-                            </controls:SettingDropdownRow>
-                            <controls:SettingActionRow Title="DTS Audio Preset"
-                                                       ActionText="Enable"
-                                                       ToolTip="Start the stopped DtsApo4Service to enable DTS:X Ultra / Acer TrueHarmony presets."
-                                                       Command="{Binding EnableDtsServiceCommand}">
-                                <controls:SettingActionRow.Style>
-                                    <Style TargetType="controls:SettingActionRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsDtsServiceStopped}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingActionRow.Style>
-                            </controls:SettingActionRow>
-                            <TextBlock Text="{Binding DtsStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
-                                       FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding DtsStatusText}" Value="">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <controls:SettingSwitchRow Title="Keep Awake"
-                                                      ToolTip="Prevent Windows from putting the screen or system to sleep while enabled."
-                                                      IsChecked="{Binding IsKeepAwakeEnabled, Mode=TwoWay}"/>
-                            <controls:SettingSwitchRow Title="Mode Change Flash"
-                                                      ToolTip="Briefly flash the keyboard in the selected power mode's color when switching modes."
-                                                      IsChecked="{Binding IsModeFlashEnabled, Mode=TwoWay}"/>
-                            <controls:SettingDropdownRow Title="Mode Toast Position"
-                                                         ToolTip="Choose where the power mode notification toast appears on screen, or turn it off."
-                                                         ItemsSource="{Binding ModeToastPositionOptions}"
-                                                         SelectedItem="{Binding SelectedModeToastPosition, Mode=TwoWay}"
-                                                         DropdownWidth="150"/>
-                            <controls:SettingDropdownRow Title="Mode Toast Duration"
-                                                         ToolTip="Choose how long the power mode notification toast stays visible."
-                                                         ItemsSource="{Binding ModeToastDurationOptions}"
-                                                         SelectedItem="{Binding SelectedModeToastDuration, Mode=TwoWay}"
-                                                         DropdownWidth="110"/>
-                            <controls:SettingSwitchRow Title="CPU Temp in Tray"
-                                                      ToolTip="Display the live CPU temperature directly on the system tray icon."
-                                                      IsChecked="{Binding IsShowCpuTempInTrayEnabled, Mode=TwoWay}"/>
-                            <controls:SettingSwitchRow Title="Keyboard Backlight Off"
-                                                      ToolTip="Quickly turn keyboard backlight completely off without erasing your saved colors."
-                                                      IsChecked="{Binding IsKeyboardLightingOff, Mode=TwoWay}">
-                                <controls:SettingSwitchRow.Style>
-                                    <Style TargetType="controls:SettingSwitchRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingSwitchRow.Style>
-                            </controls:SettingSwitchRow>
-                            <controls:SettingSwitchRow Title="Win Key Lock"
-                                                      ToolTip="Disable the Windows key while gaming to prevent accidental Start menu popups."
-                                                      IsChecked="{Binding IsWinKeyLocked, Mode=TwoWay}"/>
-                            <controls:SettingSwitchRow Title="Global Hotkey (Ctrl+Alt+P)"
-                                                      ToolTip="Allow toggling PreySense from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."
-                                                      IsChecked="{Binding IsGlobalHotkeyEnabled, Mode=TwoWay}"/>
-                            <controls:SettingSwitchRow Title="Boot Sound"
-                                                      ToolTip="Toggle Acer BIOS startup animation and boot sound on supported models."
-                                                      IsChecked="{Binding IsBootSoundEnabled, Mode=OneWay}"
-                                                      Command="{Binding ToggleBootSoundCommand}"/>
+
                             <controls:SettingSliderRow x:Name="UsbChargingSlider" Title="USB Power-Off Charging"
                                                        ToolTip="Allow supported USB ports to charge devices while the laptop is off until battery reaches the chosen cutoff."
                                                        Minimum="0" Maximum="30" SmallChange="10" LargeChange="10"
@@ -293,8 +207,9 @@
                                     </Style>
                                 </controls:SettingSliderRow.Style>
                             </controls:SettingSliderRow>
-                            <TextBlock Text="{Binding UsbChargingStatus}" TextWrapping="Wrap" Margin="0,2,0,4"
-                                       Foreground="{DynamicResource TextSecondaryBrush}">
+
+                            <TextBlock Text="{Binding UsbChargingStatus}" TextWrapping="Wrap" Margin="12,2,12,4"
+                                       FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Style.Triggers>
@@ -308,15 +223,15 @@
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
-                        </StackPanel>
-                    </Border>
 
-                    <!-- Section: Power Profiles -->
-                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
-                        <StackPanel>
-                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
-                                <TextBlock Text="Power Profiles" Style="{StaticResource OriginalSectionTitleStyle}"/>
-                            </Grid>
+                            <Separator Margin="6,6,6,6"/>
+
+                            <controls:SettingDropdownRow Title="On AC"
+                                                         ToolTip="Performance mode automatically applied when the AC adapter is connected."
+                                                         ItemsSource="{Binding AvailableSourceProfileNames}"
+                                                         SelectedItem="{Binding SelectedAcPowerModeName, Mode=TwoWay}"
+                                                         DropdownWidth="160"/>
+
                             <controls:SettingDropdownRow Title="On Battery"
                                                          ToolTip="Performance mode automatically applied when unplugged and running on battery."
                                                          ItemsSource="{Binding AvailableSourceProfileNames}"
@@ -330,16 +245,144 @@
                             <controls:SettingSwitchRow Title="Power-Loss Safe Downgrade"
                                                       ToolTip="Opt-in: if AC power drops while in Performance or Turbo, immediately switch to Balanced with Auto fans and restore when AC returns."
                                                       IsChecked="{Binding IsAutoDowngradeOnPowerLossEnabled, Mode=TwoWay}"/>
-
-                            <controls:SettingDropdownRow Title="On AC"
-                                                         ToolTip="Performance mode automatically applied when the AC adapter is connected."
-                                                         ItemsSource="{Binding AvailableSourceProfileNames}"
-                                                         SelectedItem="{Binding SelectedAcPowerModeName, Mode=TwoWay}"
-                                                         DropdownWidth="160"/>
                         </StackPanel>
                     </Border>
 
-                    <!-- Section: About & Updates (Compact) -->
+                    <!-- Section 3: Hardware, Display & Audio -->
+                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
+                        <StackPanel>
+                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
+                                <TextBlock Text="Hardware &amp; Audio" Style="{StaticResource OriginalSectionTitleStyle}"/>
+                            </Grid>
+
+                            <controls:SettingSwitchRow Title="LCD Overdrive"
+                                                      ToolTip="Reduce internal LCD panel pixel response time for sharper motion on supported Acer displays."
+                                                      IsChecked="{Binding IsLcdOverdriveEnabled, Mode=TwoWay}">
+                                <controls:SettingSwitchRow.Style>
+                                    <Style TargetType="controls:SettingSwitchRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsLcdOverdriveSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingSwitchRow.Style>
+                            </controls:SettingSwitchRow>
+
+                            <controls:SettingDropdownRow Title="DTS Audio Preset"
+                                                         ToolTip="Select the DTS:X Ultra / Acer TrueHarmony audio preset directly via DTS APO4."
+                                                         ItemsSource="{Binding DtsPresets}"
+                                                         SelectedItem="{Binding SelectedDtsPreset, Mode=TwoWay}"
+                                                         DropdownWidth="160">
+                                <controls:SettingDropdownRow.Style>
+                                    <Style TargetType="controls:SettingDropdownRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDtsAvailable}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingDropdownRow.Style>
+                            </controls:SettingDropdownRow>
+
+                            <controls:SettingActionRow Title="DTS Audio Preset"
+                                                       ActionText="Enable"
+                                                       ToolTip="Start the stopped DtsApo4Service to enable DTS:X Ultra / Acer TrueHarmony presets."
+                                                       Command="{Binding EnableDtsServiceCommand}">
+                                <controls:SettingActionRow.Style>
+                                    <Style TargetType="controls:SettingActionRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsDtsServiceStopped}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingActionRow.Style>
+                            </controls:SettingActionRow>
+
+                            <TextBlock Text="{Binding DtsStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
+                                       FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DtsStatusText}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+
+                            <controls:SettingActionRow x:Name="RowLightingModeSettings"
+                                                       Title="Lighting Settings"
+                                                       ActionText="Open"
+                                                       ToolTip="Configure mode-based lighting colors for keyboard and connected devices."
+                                                       Click="BtnOpenLightingModeSettings_Click"/>
+
+                            <controls:SettingSwitchRow Title="Keyboard Backlight Off"
+                                                      ToolTip="Quickly turn keyboard backlight completely off without erasing your saved colors."
+                                                      IsChecked="{Binding IsKeyboardLightingOff, Mode=TwoWay}">
+                                <controls:SettingSwitchRow.Style>
+                                    <Style TargetType="controls:SettingSwitchRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingSwitchRow.Style>
+                            </controls:SettingSwitchRow>
+
+                            <controls:SettingSwitchRow Title="Boot Sound"
+                                                      ToolTip="Toggle Acer BIOS startup animation and boot sound on supported models."
+                                                      IsChecked="{Binding IsBootSoundEnabled, Mode=OneWay}"
+                                                      Command="{Binding ToggleBootSoundCommand}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Section 4: Controls & Notifications -->
+                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
+                        <StackPanel>
+                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
+                                <TextBlock Text="Controls &amp; Notifications" Style="{StaticResource OriginalSectionTitleStyle}"/>
+                            </Grid>
+
+                            <controls:SettingSwitchRow Title="Keep Awake"
+                                                      ToolTip="Prevent Windows from putting the screen or system to sleep while enabled."
+                                                      IsChecked="{Binding IsKeepAwakeEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Win Key Lock"
+                                                      ToolTip="Disable the Windows key while gaming to prevent accidental Start menu popups."
+                                                      IsChecked="{Binding IsWinKeyLocked, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Global Hotkey (Ctrl+Alt+P)"
+                                                      ToolTip="Allow toggling PreySense from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."
+                                                      IsChecked="{Binding IsGlobalHotkeyEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Mode Change Flash"
+                                                      ToolTip="Briefly flash the keyboard in the selected power mode's color when switching modes."
+                                                      IsChecked="{Binding IsModeFlashEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingDropdownRow Title="Mode Toast Position"
+                                                         ToolTip="Choose where the power mode notification toast appears on screen, or turn it off."
+                                                         ItemsSource="{Binding ModeToastPositionOptions}"
+                                                         SelectedItem="{Binding SelectedModeToastPosition, Mode=TwoWay}"
+                                                         DropdownWidth="150"/>
+
+                            <controls:SettingDropdownRow Title="Mode Toast Duration"
+                                                         ToolTip="Choose how long the power mode notification toast stays visible."
+                                                         ItemsSource="{Binding ModeToastDurationOptions}"
+                                                         SelectedItem="{Binding SelectedModeToastDuration, Mode=TwoWay}"
+                                                         DropdownWidth="110"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Section 5: About & Updates (Compact) -->
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
                         <Grid Margin="12,10,12,10">
                             <Grid.ColumnDefinitions>
@@ -360,7 +403,7 @@
                         </Grid>
                     </Border>
 
-                    <!-- Section: Advanced & Diagnostics (Collapsed by default at the bottom) -->
+                    <!-- Section 6: Advanced & Diagnostics (Collapsed by default at the bottom) -->
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
                         <Expander x:Name="AdvancedDiagnosticsExpander"
                                   IsExpanded="False"
@@ -462,13 +505,8 @@
                             </StackPanel>
                         </Expander>
                     </Border>
-                    
                 </StackPanel>
             </ScrollViewer>
         </Grid>
     </Border>
 </Window>
-
-
-
-

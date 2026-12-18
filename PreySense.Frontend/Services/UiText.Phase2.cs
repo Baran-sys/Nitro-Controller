@@ -146,6 +146,30 @@ internal static partial class UiText
             "Tek seferlik %100 şarj etkin — dolduğunda veya fiş çekildiğinde otomatik %80 sınırına döner.";
         Turkish["One-time 100% charge cancelled; 80% limit restored."] = "Tek seferlik %100 şarj iptal edildi; %80 sınırı geri yüklendi.";
         Turkish["One-time 100% charge complete — 80% battery limit restored."] = "Tek seferlik %100 şarj tamamlandı — %80 pil sınırı geri yüklendi.";
+        Turkish["General & Appearance"] = "Genel ve Görünüm";
+        Turkish["Battery & Power"] = "Pil ve Güç";
+        Turkish["Hardware & Audio"] = "Donanım ve Ses";
+        Turkish["Controls & Notifications"] = "Kontroller ve Bildirimler";
+
+        Chinese["General & Appearance"] = "常规与外观";
+        Chinese["Battery & Power"] = "电池与电源";
+        Chinese["Hardware & Audio"] = "硬件与音频";
+        Chinese["Controls & Notifications"] = "控制与通知";
+
+        Hindi["General & Appearance"] = "सामान्य और रूप";
+        Hindi["Battery & Power"] = "बैटरी और पावर";
+        Hindi["Hardware & Audio"] = "हार्डवेयर और ऑडियो";
+        Hindi["Controls & Notifications"] = "नियंत्रण और सूचनाएँ";
+
+        Spanish["General & Appearance"] = "General y apariencia";
+        Spanish["Battery & Power"] = "Batería y energía";
+        Spanish["Hardware & Audio"] = "Hardware y audio";
+        Spanish["Controls & Notifications"] = "Controles y notificaciones";
+
+        French["General & Appearance"] = "Général et apparence";
+        French["Battery & Power"] = "Batterie et alimentation";
+        French["Hardware & Audio"] = "Matériel et audio";
+        French["Controls & Notifications"] = "Contrôles et notifications";
 
         // Add Phase 3 XAML keys to Chinese, Hindi, Spanish, French too so every language has 100% XAML coverage.
         AddPhase3Shared(Chinese, "固定窗口，切换到其他应用时不自动隐藏。", "单次 100% 充电", "临时充满至 100% 方便外出，充满或拔掉电源后自动恢复 80% 上限。",
