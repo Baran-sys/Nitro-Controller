@@ -405,8 +405,6 @@ namespace PreySense.Frontend.ViewModels
         private int _lastHardwareKeyboardBrightness = -1;
         private long _suppressHardwareBrightnessPollUntilTicks;
         private int _ecBrightnessPollInFlight;
-        private volatile bool _sawEventDrivenBrightness;
-        private System.Windows.Threading.DispatcherTimer? _ecBrightnessWatcherTimer;
 
         internal void NoteAppliedKeyboardBrightness(int percent, int suppressMs = 350)
         {
@@ -420,42 +418,21 @@ namespace PreySense.Frontend.ViewModels
             if (_disposed || _hw is null || !_hw.IsRgbAvailable)
                 return;
 
-            // Seed initial EC brightness without showing a toast.
+            // Seed initial EC brightness without polling (Fn keys arrive via KeyboardHook / HID / WMI events).
             _ = Task.Run(() =>
             {
                 if (_hw.TryReadHardwareKeyboardBrightness(out int hwPct))
                     Volatile.Write(ref _lastHardwareKeyboardBrightness, hwPct);
             });
-
-            _ecBrightnessWatcherTimer = new System.Windows.Threading.DispatcherTimer(
-                System.Windows.Threading.DispatcherPriority.Background, _dispatcher)
-            {
-                Interval = TimeSpan.FromMilliseconds(300)
-            };
-            _ecBrightnessWatcherTimer.Tick += (_, _) =>
-            {
-                if (_disposed || _isRestoringSession || _sawEventDrivenBrightness)
-                    return;
-                _ = CheckHardwareKeyboardBrightnessChangeAsync();
-            };
-            _ecBrightnessWatcherTimer.Start();
         }
 
-        private void StopHardwareKeyboardBrightnessWatcher()
-        {
-            if (_ecBrightnessWatcherTimer is not null)
-            {
-                _ecBrightnessWatcherTimer.Stop();
-                _ecBrightnessWatcherTimer = null;
-            }
-        }
+        private void StopHardwareKeyboardBrightnessWatcher() { }
 
         private void OnWmiKeyboardBrightnessDelta(object? sender, int delta)
         {
             if (_disposed) return;
             if (delta != 0)
             {
-                _sawEventDrivenBrightness = true;
                 HandleFnBrightness(delta, "WMI");
                 return;
             }

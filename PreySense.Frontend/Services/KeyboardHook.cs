@@ -52,7 +52,7 @@ namespace PreySense.Frontend.Services
 
         private bool _isPredatorKeyPressed;
         private bool _modeKeyDown;
-        private bool _brightnessKeyDown;
+        private long _lastBrightnessKeyTicks;
         private bool _predatorUsedInCombo;
         private bool _predatorRComboDown;
         private bool _suppressPredatorReleaseAction;
@@ -136,8 +136,9 @@ namespace PreySense.Frontend.Services
                 return false;
 
             // Known brightness / backlight scancodes on Acer laptops
+            // 0x6F / 0x70: Acer Nitro 5 (e.g. AN515-58) Compal EC extended E0 6F (down) / E0 70 (up)
             if (scanCode is 0x11 or 0x12 or 0x02 or 0x1A or 0x1B or 0x44 or 0x45 or
-                0x57 or 0x58 or 0x78 or 0x07 or 0x79 or 0x7A or 0x7C or 0x7D or
+                0x57 or 0x58 or 0x6F or 0x70 or 0x78 or 0x07 or 0x79 or 0x7A or 0x7C or 0x7D or
                 0x84 or 0x8B or 0x8C or 0xC4 or 0xC5)
             {
                 return true;
@@ -169,12 +170,12 @@ namespace PreySense.Frontend.Services
             // keyboard-illum usages 0x7A/0x79.
             if (vkCode is not (0xFF or 0x00 or 0x08))
                 return false;
-            if (scanCode is 0x11 or 0x1A or 0x44 or 0x57 or 0x78 or 0x7A or 0x7D or 0x8B or 0xC5)
+            if (scanCode is 0x11 or 0x1A or 0x44 or 0x57 or 0x6F or 0x78 or 0x7A or 0x7D or 0x8B or 0xC5)
             {
                 delta = -1;
                 return true;
             }
-            if (scanCode is 0x12 or 0x1B or 0x45 or 0x58 or 0x07 or 0x79 or 0x7C or 0x8C or 0xC4)
+            if (scanCode is 0x12 or 0x1B or 0x45 or 0x58 or 0x70 or 0x07 or 0x79 or 0x7C or 0x8C or 0xC4)
             {
                 delta = 1;
                 return true;
@@ -236,15 +237,15 @@ namespace PreySense.Frontend.Services
                         if (TryGetBrightnessDelta(hookStruct.vkCode, hookStruct.scanCode, out int brightnessDelta) &&
                             _onBrightnessDelta != null)
                         {
-                            if (isKeyDown && !_brightnessKeyDown)
+                            if (isKeyDown)
                             {
-                                _brightnessKeyDown = true;
-                                PreySense.AppLogger.Log($"TurboKey: Fn brightness vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} delta={brightnessDelta}");
-                                _onBrightnessDelta(brightnessDelta);
-                            }
-                            else if (isKeyUp)
-                            {
-                                _brightnessKeyDown = false;
+                                long now = Environment.TickCount64;
+                                if (now - _lastBrightnessKeyTicks >= 65)
+                                {
+                                    _lastBrightnessKeyTicks = now;
+                                    PreySense.AppLogger.Log($"TurboKey: Fn brightness vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} delta={brightnessDelta}");
+                                    _onBrightnessDelta(brightnessDelta);
+                                }
                             }
                             return (IntPtr)1;
                         }

@@ -61,4 +61,26 @@ public class FnBrightnessStepTests
     [DataRow(60, int.MaxValue, 100)]
     public void FnStepsToNextFirmwareRung(int current, int steps, int expected) =>
         Assert.AreEqual(expected, MainViewModel.StepFnBrightness(current, steps));
+
+    [TestMethod]
+    public void NitroExtendedBrightnessScancodesAreRecognized()
+    {
+        Assert.IsTrue(KeyboardHook.TryGetBrightnessDelta(0xFF, 0x6F, out int down));
+        Assert.AreEqual(-1, down);
+        Assert.IsTrue(KeyboardHook.TryGetBrightnessDelta(0xFF, 0x70, out int up));
+        Assert.AreEqual(1, up);
+    }
+
+    [TestMethod]
+    [DataRow(0, 1, 10, 10)]
+    [DataRow(10, 1, 10, 20)]
+    [DataRow(25, 1, 10, 30)]
+    [DataRow(25, -1, 10, 20)]
+    [DataRow(0, 1, 20, 20)]
+    [DataRow(20, 1, 20, 40)]
+    [DataRow(50, -1, 20, 40)]
+    [DataRow(0, 1, 50, 50)]
+    [DataRow(50, 1, 50, 100)]
+    public void CustomFnBrightnessStepsHonorConfiguredIncrement(int current, int steps, int stepPercent, int expected) =>
+        Assert.AreEqual(expected, MainViewModel.StepFnBrightness(current, steps, stepPercent));
 }
