@@ -635,8 +635,6 @@ namespace PreySense.Core.Configuration
     public sealed class LightingConfig
     {
         public int ModeBrightness { get; set; } = 100;
-        /// <summary>Step size in percent (5, 10, 20, 25, or 50) when adjusting keyboard brightness with Fn keys.</summary>
-        public int BrightnessStepPercent { get; set; } = 25;
         /// <summary>Shared color overrides for Mode lighting on every device; hex operating-mode keys.</summary>
         public Dictionary<string, string> PowerModeColors { get; set; } = new();
         public KeyboardLightingConfig Keyboard { get; set; } = new();

@@ -94,7 +94,6 @@ public partial class MainViewModel
         byte brightness = keyboard.IsOff
             ? (byte)0
             : (byte)Math.Clamp(keyboardMode ? sharedLighting.ModeBrightness : keyboard.Brightness, 0, 100);
-        NoteAppliedKeyboardBrightness(brightness);
         bool fullKeyboard = request.Work.HasFlag(LightingWork.Keyboard);
         if (fullKeyboard)
         {

@@ -397,44 +397,6 @@ namespace PreySense.Helpers
             return Math.Clamp((int)_brightness, 0, 100);
         }
 
-        /// <summary>
-        /// Reads the live hardware keyboard backlight brightness (0-100%) from AcerGamingFunction.GetGamingKBBacklight.
-        /// Works on Acer Nitro/Predator 4-zone EC controllers (e.g. AN515-58 returns 15-byte gmOutput with brightness at byte[1]).
-        /// </summary>
-        public bool TryReadHardwareKeyboardBrightness(out int percent)
-        {
-            percent = 0;
-            lock (_lock)
-            {
-                try
-                {
-                    var obj = GetWmiObject();
-                    if (obj == null) return false;
-
-                    using var inParams = obj.GetMethodParameters("GetGamingKBBacklight");
-                    string inputName = AcerWmiTransport.FindInputParameterName(inParams, "gmInput");
-                    inParams[inputName] = AcerWmiTransport.ConvertInputForCimType(inParams.Properties[inputName], 0UL);
-                    using var outParams = obj.InvokeMethod("GetGamingKBBacklight", inParams, null);
-                    if (outParams is null) return false;
-                    if (outParams.Properties["gmReturn"]?.Value is object retVal && Convert.ToInt32(retVal) != 0)
-                        return false;
-                    if (outParams.Properties["gmOutput"]?.Value is byte[] bytes && bytes.Length >= 3)
-                    {
-                        int idx = bytes.Length == 15 ? 1 : 2;
-                        int raw = bytes[idx];
-                        if (raw > 100) return false;
-                        percent = raw;
-                        return true;
-                    }
-                    return false;
-                }
-                catch
-                {
-                    return false;
-                }
-            }
-        }
-
         public void NoteBrightness(byte brightness)
         {
             _brightness = (byte)Math.Clamp((int)brightness, 0, 100);
@@ -444,38 +406,6 @@ namespace PreySense.Helpers
         {
             _brightness = (byte)Math.Clamp((int)brightness, 0, 100);
             ApplyLightingMode(_lastMode);
-        }
-
-        /// <summary>
-        /// Updates keyboard backlight brightness via a single SetGamingKBBacklight call on WMI keyboards
-        /// without resetting zone colors or SetGamingLED/SetGamingLEDBehavior (eliminates Fn flicker).
-        /// </summary>
-        public void SetBrightnessLight(byte brightness)
-        {
-            byte pct = (byte)Math.Clamp((int)brightness, 0, 100);
-            _brightness = pct;
-            if (IsEnekRgbAvailable)
-            {
-                ApplyLightingMode(_lastMode);
-                return;
-            }
-
-            if (_lastMode == 0)
-            {
-                byte[] kbBytes = new byte[16] { 0, 0, pct, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 0, 0 };
-                ulong kbUlong = (ulong)((long)pct << 16);
-                SendCommandBytes("SetGamingKBBacklight", kbBytes, kbUlong);
-            }
-            else
-            {
-                byte patternId = (byte)Math.Clamp(_lastMode, 1, 7);
-                byte speed = (byte)Math.Clamp((int)_speed, 1, 9);
-                byte dir = (byte)((_lastMode == 3 || _lastMode == 4) ? _direction : 0);
-                byte waveFlag = (byte)(_lastMode == 3 ? 8 : 0);
-                byte[] dynBytes = new byte[16] { patternId, speed, pct, waveFlag, dir, _lastR, _lastG, _lastB, 3, 1, 0, 0, 0, 0, 0, 0 };
-                ulong dynUlong = (ulong)patternId | ((ulong)speed << 8) | ((ulong)pct << 16) | ((ulong)waveFlag << 24) | ((ulong)dir << 32) | ((ulong)_lastR << 40) | ((ulong)_lastG << 48) | ((ulong)_lastB << 56);
-                SendCommandBytes("SetGamingKBBacklight", dynBytes, dynUlong);
-            }
         }
 
         public void SetSpeed(byte speed)

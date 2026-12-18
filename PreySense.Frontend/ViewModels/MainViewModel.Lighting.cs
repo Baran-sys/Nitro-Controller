@@ -72,11 +72,7 @@ namespace PreySense.Frontend.ViewModels
             _ = QueueLighting(LightingWork.Keyboard | LightingWork.Save);
             DiagnosticMessage = value ? "Keyboard lighting turned off (saved settings preserved)." : "Keyboard lighting restored.";
             if (_hw is not PreySense.Core.Services.MockHardwareService)
-            {
-                int targetPct = value ? 0 : RgbBrightness;
-                NoteAppliedKeyboardBrightness(targetPct);
-                Views.ModeToastWindow.ShowKeyboardBrightness(targetPct);
-            }
+                Views.ModeToastWindow.ShowKeyboardBrightness(value ? 0 : RgbBrightness);
         }
 
         [RelayCommand]
@@ -369,249 +365,6 @@ namespace PreySense.Frontend.ViewModels
             ActiveEffectName = GetEffectDisplayName(_lightingEffectTag, "Custom");
         }
 
-        public IReadOnlyList<string> KeyboardBrightnessStepOptions { get; } =
-            new[] { "5%", "10%", "20%", "25%", "50%" };
-
-        private int _keyboardBrightnessStepPercent = 25;
-        public int KeyboardBrightnessStepPercent
-        {
-            get => _keyboardBrightnessStepPercent;
-            set
-            {
-                int normalized = NormalizeKeyboardBrightnessStep(value);
-                if (!SetProperty(ref _keyboardBrightnessStepPercent, normalized))
-                    return;
-                OnPropertyChanged(nameof(SelectedKeyboardBrightnessStep));
-                if (_disposed || _isRestoringSession) return;
-                try { ConfigurationService.Instance.Update(cfg => cfg.Lighting.BrightnessStepPercent = normalized); } catch { }
-            }
-        }
-
-        public string SelectedKeyboardBrightnessStep
-        {
-            get => $"{_keyboardBrightnessStepPercent}%";
-            set
-            {
-                if (string.IsNullOrWhiteSpace(value)) return;
-                string digits = value.Trim().TrimEnd('%');
-                if (int.TryParse(digits, out int parsed))
-                    KeyboardBrightnessStepPercent = parsed;
-            }
-        }
-
-        internal static int NormalizeKeyboardBrightnessStep(int step) =>
-            step is 5 or 10 or 20 or 25 or 50 ? step : 25;
-
-        private int _lastHardwareKeyboardBrightness = -1;
-        private long _suppressHardwareBrightnessPollUntilTicks;
-        private int _ecBrightnessPollInFlight;
-
-        internal void NoteAppliedKeyboardBrightness(int percent, int suppressMs = 350)
-        {
-            int clamped = Math.Clamp(percent, 0, 100);
-            Volatile.Write(ref _lastHardwareKeyboardBrightness, clamped);
-            Volatile.Write(ref _suppressHardwareBrightnessPollUntilTicks, Environment.TickCount64 + suppressMs);
-        }
-
-        private void StartHardwareKeyboardBrightnessWatcher()
-        {
-            if (_disposed || _hw is null || !_hw.IsRgbAvailable)
-                return;
-
-            // Seed initial EC brightness without polling (Fn keys arrive via KeyboardHook / HID / WMI events).
-            _ = Task.Run(() =>
-            {
-                if (_hw.TryReadHardwareKeyboardBrightness(out int hwPct))
-                    Volatile.Write(ref _lastHardwareKeyboardBrightness, hwPct);
-            });
-        }
-
-        private void StopHardwareKeyboardBrightnessWatcher()
-        {
-            var prev = Interlocked.Exchange(ref _fnBrightnessApplyCts, null);
-            if (prev is not null)
-            {
-                try { prev.Cancel(); } catch { }
-                try { prev.Dispose(); } catch { }
-            }
-        }
-
-        private void OnWmiKeyboardBrightnessDelta(object? sender, int delta)
-        {
-            if (_disposed) return;
-            if (delta != 0)
-            {
-                HandleFnBrightness(delta, "WMI");
-                return;
-            }
-            // Generic Acer WMI event (e.g. Nitro 5 Compal EC backlight hint): immediately verify EC brightness.
-            _ = CheckHardwareKeyboardBrightnessChangeAsync();
-        }
-
-        private async Task CheckHardwareKeyboardBrightnessChangeAsync()
-        {
-            if (_disposed || _isRestoringSession || _hw is null || !_hw.IsRgbAvailable)
-                return;
-            if (Environment.TickCount64 < Volatile.Read(ref _suppressHardwareBrightnessPollUntilTicks))
-                return;
-            if (Interlocked.Exchange(ref _ecBrightnessPollInFlight, 1) != 0)
-                return;
-
-            try
-            {
-                var (ok, hwPct) = await Task.Run(() =>
-                {
-                    bool readOk = _hw.TryReadHardwareKeyboardBrightness(out int pct);
-                    return (readOk, pct);
-                }).ConfigureAwait(false);
-
-                if (!ok || _disposed) return;
-                if (Environment.TickCount64 < Volatile.Read(ref _suppressHardwareBrightnessPollUntilTicks))
-                    return;
-
-                int previous = Volatile.Read(ref _lastHardwareKeyboardBrightness);
-                if (previous < 0)
-                {
-                    Volatile.Write(ref _lastHardwareKeyboardBrightness, hwPct);
-                    return;
-                }
-                if (hwPct == previous)
-                    return;
-
-                int delta = hwPct > previous ? 1 : -1;
-                int step = NormalizeKeyboardBrightnessStep(KeyboardBrightnessStepPercent);
-                int targetPct = step == 25
-                    ? hwPct
-                    : StepFnBrightness(previous, delta, step);
-
-                bool willWrite = step != 25 || IsKeyboardLightingOff;
-                NoteAppliedKeyboardBrightness(targetPct, suppressMs: willWrite ? 320 : 100);
-
-                await _dispatcher.InvokeAsync(() =>
-                {
-                    if (_disposed) return;
-                    ApplyDetectedKeyboardBrightness(targetPct, writeToHardware: willWrite);
-                    Views.ModeToastWindow.ShowKeyboardBrightness(targetPct);
-                });
-            }
-            catch
-            {
-            }
-            finally
-            {
-                Volatile.Write(ref _ecBrightnessPollInFlight, 0);
-            }
-        }
-
-        private void ApplyDetectedKeyboardBrightness(int targetPct, bool writeToHardware)
-        {
-            int clamped = Math.Clamp(targetPct, 0, 100);
-            if (clamped > 0 && IsKeyboardLightingOff)
-            {
-                _suppressKeyboardOffChanged = true;
-                IsKeyboardLightingOff = false;
-                _suppressKeyboardOffChanged = false;
-                try { ConfigurationService.Instance.Update(cfg => cfg.Lighting.Keyboard.IsOff = false); } catch { }
-            }
-
-            var lighting = ConfigurationService.Instance.GetCurrent().Lighting;
-            var keyboardDevice = LightingDevices?.FirstOrDefault(d => d.Kind.Equals("Keyboard", StringComparison.OrdinalIgnoreCase));
-            bool keyboardMode = keyboardDevice?.HasNamedKeys == true
-                ? !lighting.Devices.TryGetValue(keyboardDevice.Id, out var keyboardProfile) || ModeKeyLighting.IsFollowMode(keyboardProfile.Mode)
-                : string.Equals(_lightingEffectTag, "MODE", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(_lightingEffectTag, "HW:Mode", StringComparison.OrdinalIgnoreCase);
-
-            if (keyboardMode)
-            {
-                if (writeToHardware)
-                {
-                    ModeLightingBrightness = clamped;
-                }
-                else
-                {
-                    _isLoadingLighting = true;
-                    ModeLightingBrightness = clamped;
-                    _isLoadingLighting = false;
-                    try { ConfigurationService.Instance.Update(cfg => cfg.Lighting.ModeBrightness = clamped); } catch { }
-                }
-                return;
-            }
-
-            _isSyncingRgbBrightness = true;
-            RgbBrightness = clamped;
-            _isSyncingRgbBrightness = false;
-            if (SelectedLightingDevice?.Kind == "Keyboard")
-            {
-                _deviceLightingBrightness = clamped;
-                OnPropertyChanged(nameof(DeviceLightingBrightness));
-            }
-
-            if (writeToHardware)
-            {
-                _fnKeyboardBrightnessSave = QueueLighting(LightingWork.Brightness | LightingWork.Save);
-            }
-            else
-            {
-                _fnKeyboardBrightnessSave = QueueLighting(LightingWork.Save);
-            }
-        }
-
-        private CancellationTokenSource? _fnBrightnessApplyCts;
-
-        private void ScheduleFnBrightnessHardwareApply(int targetBrightness, int stepPercent, bool needsFullRestore)
-        {
-            var prev = Interlocked.Exchange(ref _fnBrightnessApplyCts, null);
-            if (prev is not null)
-            {
-                try { prev.Cancel(); } catch { }
-                try { prev.Dispose(); } catch { }
-            }
-
-            if (_disposed || _hw is PreySense.Core.Services.MockHardwareService)
-            {
-                _fnKeyboardBrightnessSave = QueueLighting(LightingWork.Brightness | LightingWork.Save);
-                return;
-            }
-
-            // Default 25% step: Acer EC firmware already stepped the backlight cleanly without flicker.
-            // Only sync cached state & save config (unless restoring from Keyboard Backlight Off).
-            if (stepPercent == 25 && !needsFullRestore)
-            {
-                _fnKeyboardBrightnessSave = QueueLighting(LightingWork.Brightness | LightingWork.Save);
-                return;
-            }
-
-            var cts = new CancellationTokenSource();
-            _fnBrightnessApplyCts = cts;
-            var token = cts.Token;
-            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _fnKeyboardBrightnessSave = tcs.Task;
-            byte targetByte = (byte)Math.Clamp(targetBrightness, 0, 100);
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    // Wait 55ms so Acer EC finishes its internal Fn step first, then apply the
-                    // custom brightness via single flicker-free SetGamingKBBacklight call.
-                    await Task.Delay(55, token).ConfigureAwait(false);
-                    if (token.IsCancellationRequested || _disposed) return;
-                    if (needsFullRestore)
-                    {
-                        await QueueLighting(LightingWork.Keyboard | LightingWork.Brightness | LightingWork.Save).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        _hw.SetRgbBrightnessLight(targetByte);
-                        await QueueLighting(LightingWork.Brightness | LightingWork.Save).ConfigureAwait(false);
-                    }
-                }
-                catch (OperationCanceledException) { }
-                catch { }
-                finally { tcs.TrySetResult(); }
-            });
-        }
-
         [RelayCommand]
         public void StepKeyboardBrightness(int delta)
         {
@@ -623,7 +376,6 @@ namespace PreySense.Frontend.ViewModels
                 if (_disposed)
                     return;
 
-                int step = NormalizeKeyboardBrightnessStep(KeyboardBrightnessStepPercent);
                 var lighting = ConfigurationService.Instance.GetCurrent().Lighting;
                 var keyboardDevice = LightingDevices?.FirstOrDefault(d => d.Kind.Equals("Keyboard", StringComparison.OrdinalIgnoreCase));
                 bool keyboardMode = keyboardDevice?.HasNamedKeys == true
@@ -633,18 +385,14 @@ namespace PreySense.Frontend.ViewModels
                 if (keyboardMode)
                 {
                     StepSharedModeBrightness(delta);
-                    NoteAppliedKeyboardBrightness(ModeLightingBrightness);
                     DiagnosticMessage = $"Mode Lighting Brightness: {ModeLightingBrightness}%";
                     if (_hw is not PreySense.Core.Services.MockHardwareService)
-                    {
                         Views.ModeToastWindow.ShowKeyboardBrightness(ModeLightingBrightness);
-                        ScheduleFnBrightnessHardwareApply(ModeLightingBrightness, step, needsFullRestore: false);
-                    }
                     return;
                 }
 
                 int current = KeyboardBrightnessForFn(lighting, keyboardDevice);
-                int next = StepFnBrightness(current, delta, step);
+                int next = StepFnBrightness(current, delta);
                 bool wasOff = IsKeyboardLightingOff;
                 if (next > 0 && wasOff)
                 {
@@ -653,7 +401,6 @@ namespace PreySense.Frontend.ViewModels
                     _suppressKeyboardOffChanged = false;
                     try { ConfigurationService.Instance.Update(cfg => cfg.Lighting.Keyboard.IsOff = false); } catch { }
                 }
-                NoteAppliedKeyboardBrightness(next);
                 _isSyncingRgbBrightness = true;
                 RgbBrightness = next;
                 _isSyncingRgbBrightness = false;
@@ -664,7 +411,9 @@ namespace PreySense.Frontend.ViewModels
                     _deviceLightingBrightness = next;
                     OnPropertyChanged(nameof(DeviceLightingBrightness));
                 }
-                ScheduleFnBrightnessHardwareApply(next, step, needsFullRestore: wasOff && next > 0);
+                _fnKeyboardBrightnessSave = QueueLighting(wasOff && next > 0
+                    ? LightingWork.Keyboard | LightingWork.Brightness | LightingWork.Save
+                    : LightingWork.Brightness | LightingWork.Save);
                 DiagnosticMessage = $"Keyboard Brightness: {next}%";
                 if (_hw is not PreySense.Core.Services.MockHardwareService)
                     Views.ModeToastWindow.ShowKeyboardBrightness(next);
@@ -691,14 +440,15 @@ namespace PreySense.Frontend.ViewModels
                 StepKeyboardBrightness(delta);
         }
 
-        internal static int StepFnBrightness(int brightness, int steps, int stepPercent = 25)
+        internal static int StepFnBrightness(int brightness, int steps)
         {
-            long step = NormalizeKeyboardBrightnessStep(stepPercent);
             int current = Math.Clamp(brightness, 0, 100);
             if (steps == 0) return current;
-            long rung = steps > 0 ? current / step + steps
-                : (current + step - 1L) / step + steps;
-            return (int)Math.Clamp(rung * step, 0L, 100L);
+            // Fn uses the firmware's 0/25/50/75/100 ladder. The first press
+            // reaches the next rung in that direction, even from a slider value.
+            long rung = steps > 0 ? current / 25L + steps
+                : (current + 24L) / 25L + steps;
+            return (int)Math.Clamp(rung * 25L, 0L, 100L);
         }
 
         [RelayCommand]
