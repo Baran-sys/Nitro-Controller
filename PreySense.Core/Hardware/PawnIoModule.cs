@@ -119,6 +119,37 @@ public sealed unsafe class PawnIoModule : IDisposable
         return hr >= 0;
     }
 
+    /// <summary>Executes an arbitrary PawnIO IOCTL with explicit input/output ulong buffers.</summary>
+    public bool TryExecute(string function, ReadOnlySpan<ulong> inputs, Span<ulong> outputs, out int writtenCount)
+    {
+        writtenCount = 0;
+        if (_handle == 0)
+            return false;
+
+        Span<byte> name = stackalloc byte[function.Length + 1];
+        Encoding.ASCII.GetBytes(function, name);
+        name[^1] = 0;
+
+        nuint written = 0;
+        int hr;
+        fixed (byte* fn = name)
+        fixed (ulong* inPtr = inputs)
+        fixed (ulong* outPtr = outputs)
+        {
+            hr = _library.Execute(
+                _handle,
+                fn,
+                inputs.Length > 0 ? inPtr : null,
+                (nuint)inputs.Length,
+                outputs.Length > 0 ? outPtr : null,
+                (nuint)outputs.Length,
+                &written);
+        }
+
+        writtenCount = (int)written;
+        return hr >= 0;
+    }
+
     public void Dispose()
     {
         if (_handle == 0)

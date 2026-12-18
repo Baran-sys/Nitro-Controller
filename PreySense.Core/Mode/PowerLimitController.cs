@@ -31,9 +31,10 @@ namespace PreySense.Mode
             {
             if (PreySense.Core.Hardware.CpuVendorHelper.IsAmd)
             {
-                LastCpuPowerLimitStatus = "AMD Ryzen processor detected: Hardware power limits managed via Windows Boost & Smart Boost.";
+                var (smuOk, smuStatus) = PreySense.Core.Hardware.AmdRyzenSmuController.TryApplyPowerLimits(pl1Watts, pl2Watts);
+                LastCpuPowerLimitStatus = smuStatus;
                 AppLogger.Log(LastCpuPowerLimitStatus);
-                return true;
+                return smuOk;
             }
             pl1Watts = Math.Clamp(pl1Watts, 5, PreySense.Core.Driver.CpuPowerLimitConfiguration.MaxPowerLimitWatts);
             pl2Watts = Math.Clamp(pl2Watts, 5, PreySense.Core.Driver.CpuPowerLimitConfiguration.MaxPowerLimitWatts);

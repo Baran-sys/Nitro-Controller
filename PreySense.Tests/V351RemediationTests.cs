@@ -209,6 +209,53 @@ public class V351RemediationTests
         Assert.AreEqual("APO4-Game3", copy.DtsPresetKey);
     }
 
+    [TestMethod]
+    public void StartupTaskService_IsPathTrustedForSystemTask_BlocksUserWritablePortablePaths()
+    {
+        string userDesktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "PreySense.exe");
+        string tempPath = Path.Combine(Path.GetTempPath(), "PreySense.exe");
+        Assert.IsFalse(StartupTaskService.IsPathTrustedForSystemTask(userDesktop));
+        Assert.IsFalse(StartupTaskService.IsPathTrustedForSystemTask(tempPath));
+        Assert.IsFalse(StartupTaskService.IsPathTrustedForSystemTask(null));
+    }
+
+    [TestMethod]
+    public void AmdRyzenSmuController_WattsToMilliwatts_ClampsSafely()
+    {
+        Assert.AreEqual(5000u, AmdRyzenSmuController.WattsToMilliwatts(1));
+        Assert.AreEqual(45000u, AmdRyzenSmuController.WattsToMilliwatts(45));
+        Assert.AreEqual(150000u, AmdRyzenSmuController.WattsToMilliwatts(999));
+    }
+
+    [TestMethod]
+    public void DeviceHelper_ClassifyDiscreteGpuVendor_DistinguishesDiscreteFromIntegrated()
+    {
+        Assert.AreEqual(PreySense.Helpers.DeviceHelper.DiscreteGpuVendor.Nvidia,
+            PreySense.Helpers.DeviceHelper.ClassifyDiscreteGpuVendor(@"PCI\VEN_10DE&DEV_25A0", "NVIDIA GeForce RTX 3050 Ti Laptop GPU"));
+        Assert.AreEqual(PreySense.Helpers.DeviceHelper.DiscreteGpuVendor.AmdRadeon,
+            PreySense.Helpers.DeviceHelper.ClassifyDiscreteGpuVendor(@"PCI\VEN_1002&DEV_7480", "AMD Radeon RX 7600S"));
+        Assert.AreEqual(PreySense.Helpers.DeviceHelper.DiscreteGpuVendor.None,
+            PreySense.Helpers.DeviceHelper.ClassifyDiscreteGpuVendor(@"PCI\VEN_1002&DEV_15BF", "AMD Radeon 780M Graphics"));
+        Assert.AreEqual(PreySense.Helpers.DeviceHelper.DiscreteGpuVendor.IntelArc,
+            PreySense.Helpers.DeviceHelper.ClassifyDiscreteGpuVendor(@"PCI\VEN_8086&DEV_5690", "Intel(R) Arc(TM) A730M Graphics"));
+        Assert.AreEqual(PreySense.Helpers.DeviceHelper.DiscreteGpuVendor.None,
+            PreySense.Helpers.DeviceHelper.ClassifyDiscreteGpuVendor(@"PCI\VEN_8086&DEV_46A6", "Intel(R) Iris(R) Xe Graphics"));
+    }
+
+    [TestMethod]
+    public void OpenRgbSdkClient_BuildPacketHeader_EncodesMagicAndLittleEndianFields()
+    {
+        byte[] hdr = PreySense.Core.Rgb.OpenRgbSdkClient.BuildPacketHeader(2, 50, 10);
+        Assert.HasCount(16, hdr);
+        Assert.AreEqual((byte)'O', hdr[0]);
+        Assert.AreEqual((byte)'R', hdr[1]);
+        Assert.AreEqual((byte)'G', hdr[2]);
+        Assert.AreEqual((byte)'B', hdr[3]);
+        Assert.AreEqual(2u, BitConverter.ToUInt32(hdr, 4));
+        Assert.AreEqual(50u, BitConverter.ToUInt32(hdr, 8));
+        Assert.AreEqual(10u, BitConverter.ToUInt32(hdr, 12));
+    }
+
     private sealed class FakeByteMemory : IPhysicalMemoryByteAccess
     {
         private readonly Dictionary<ulong, byte> _mem = new();

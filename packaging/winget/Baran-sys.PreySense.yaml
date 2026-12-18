@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+PackageIdentifier: Baran-sys.PreySense
+PackageVersion: 3.5.1
+PackageLocale: en-US
+Publisher: Baran-sys
+PublisherUrl: https://github.com/Baran-sys/PreySense-Nitro
+PublisherSupportUrl: https://github.com/Baran-sys/PreySense-Nitro/issues
+PackageName: PreySense
+PackageUrl: https://github.com/Baran-sys/PreySense-Nitro
+License: MIT
+LicenseUrl: https://github.com/Baran-sys/PreySense-Nitro/blob/main/LICENSE
+ShortDescription: Lightweight open-source hardware control, fan curve, RGB lighting, and HUD suite for Acer Nitro & Predator laptops.
+Tags:
+  - acer
+  - nitro
+  - predator
+  - fan-control
+  - rgb
+  - telemetry
+Installers:
+  - Architecture: x64
+    InstallerType: portable
+    InstallerUrl: https://github.com/Baran-sys/PreySense-Nitro/releases/download/v3.5.1/PreySense.exe
+    InstallerSha256: REPLACE_WITH_RELEASE_SHA256
+    Commands:
+      - preysense
+ManifestType: singleton
+ManifestVersion: 1.6.0

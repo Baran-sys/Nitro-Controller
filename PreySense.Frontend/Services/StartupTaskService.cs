@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Security;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Xml.Linq;
@@ -93,6 +94,61 @@ namespace PreySense.Frontend.Services
                 """;
         }
 
+        /// <summary>
+        /// Prevents Local Privilege Escalation (LPE) to NT AUTHORITY\SYSTEM:
+        /// returns true ONLY if <paramref name="exePath"/> lives inside Program Files and its
+        /// directory ACL does not grant write/modify rights to non-admin users (BUILTIN\Users or Everyone).
+        /// </summary>
+        public static bool IsPathTrustedForSystemTask(string? exePath)
+        {
+            if (string.IsNullOrWhiteSpace(exePath) || !Path.IsPathFullyQualified(exePath))
+                return false;
+
+            string fullPath;
+            try { fullPath = Path.GetFullPath(exePath); }
+            catch { return false; }
+
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            bool underProgramFiles = (!string.IsNullOrEmpty(pf) && fullPath.StartsWith(pf.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                || (!string.IsNullOrEmpty(pf86) && fullPath.StartsWith(pf86.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
+            if (!underProgramFiles)
+                return false;
+
+            string? dir = Path.GetDirectoryName(fullPath);
+            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
+                return false;
+
+            try
+            {
+                var acl = new DirectoryInfo(dir).GetAccessControl();
+                var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+                var everyoneSid = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
+                var authUsersSid = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+
+                const FileSystemRights unsafeRights =
+                    FileSystemRights.Write | FileSystemRights.WriteData | FileSystemRights.AppendData |
+                    FileSystemRights.Modify | FileSystemRights.FullControl | FileSystemRights.ChangePermissions |
+                    FileSystemRights.TakeOwnership;
+
+                foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+                {
+                    if (rule.AccessControlType != AccessControlType.Allow) continue;
+                    if (rule.IdentityReference is not SecurityIdentifier sid) continue;
+                    if (sid == usersSid || sid == everyoneSid || sid == authUsersSid)
+                    {
+                        if ((rule.FileSystemRights & unsafeRights) != 0)
+                            return false;
+                    }
+                }
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public static bool SetBootLightingEnabled(bool enable)
         {
             try
@@ -106,6 +162,14 @@ namespace PreySense.Frontend.Services
                 string? exe = GetAppExecutablePath();
                 if (string.IsNullOrWhiteSpace(exe) || !Path.IsPathFullyQualified(exe) || !File.Exists(exe))
                     return false;
+
+                if (!IsPathTrustedForSystemTask(exe))
+                {
+                    AppLogger.Log($"[Security] Skipped SYSTEM boot-lighting task registration because '{exe}' is outside an Admin-protected Program Files directory (LPE protection).");
+                    // Remove any previously registered unsafe SYSTEM task if one existed.
+                    _ = RunSchtasks($"/Delete /F /TN \"{BootLightingTaskName}\"");
+                    return false;
+                }
 
                 string path = Path.Combine(Path.GetTempPath(), $"PreySense-bootlighting-{Guid.NewGuid():N}.xml");
                 try

@@ -436,6 +436,63 @@ namespace PreySense.Helpers
             return false;
         }
 
+        public enum DiscreteGpuVendor
+        {
+            None = 0,
+            Nvidia = 1,
+            AmdRadeon = 2,
+            IntelArc = 3
+        }
+
+        /// <summary>
+        /// Classifies a display adapter's PnP hardware ID + friendly name into its discrete GPU vendor
+        /// (recognizing NVIDIA GeForce/RTX, discrete AMD Radeon RX, and discrete Intel Arc A/B series
+        /// while filtering out integrated Radeon Vega/680M/780M and Intel UHD/Iris Xe graphics).
+        /// </summary>
+        public static DiscreteGpuVendor ClassifyDiscreteGpuVendor(string? hardwareId, string? description)
+        {
+            string hw = hardwareId ?? string.Empty;
+            string desc = description ?? string.Empty;
+
+            if (hw.Contains("VEN_10DE", StringComparison.OrdinalIgnoreCase)
+                || desc.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase))
+                return DiscreteGpuVendor.Nvidia;
+
+            if (hw.Contains("VEN_1002", StringComparison.OrdinalIgnoreCase)
+                && desc.Contains("RX ", StringComparison.OrdinalIgnoreCase))
+                return DiscreteGpuVendor.AmdRadeon;
+
+            if (hw.Contains("VEN_8086", StringComparison.OrdinalIgnoreCase)
+                && desc.Contains("Arc", StringComparison.OrdinalIgnoreCase)
+                && (desc.Contains("A3", StringComparison.OrdinalIgnoreCase)
+                    || desc.Contains("A5", StringComparison.OrdinalIgnoreCase)
+                    || desc.Contains("A7", StringComparison.OrdinalIgnoreCase)
+                    || desc.Contains("B5", StringComparison.OrdinalIgnoreCase)))
+                return DiscreteGpuVendor.IntelArc;
+
+            return DiscreteGpuVendor.None;
+        }
+
+        /// <summary>
+        /// Detects the primary discrete GPU vendor installed in this laptop via pure User32 EnumDisplayDevices.
+        /// </summary>
+        public static DiscreteGpuVendor DetectDiscreteGpuVendor()
+        {
+            try
+            {
+                var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
+                for (uint i = 0; EnumDisplayDevices(null, i, ref dd, 0); i++)
+                {
+                    var vendor = ClassifyDiscreteGpuVendor(dd.DeviceID, dd.DeviceString);
+                    if (vendor != DiscreteGpuVendor.None)
+                        return vendor;
+                    dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
+                }
+            }
+            catch { }
+            return DiscreteGpuVendor.None;
+        }
+
         /// <summary>
         /// True when NVIDIA is the running display adapter and the Intel or AMD GPU is not.
         /// A BIOS dGPU-only boot leaves the iGPU in Device Manager with Availability Off Line.
