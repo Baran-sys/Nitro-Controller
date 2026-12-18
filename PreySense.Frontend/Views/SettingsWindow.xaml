@@ -329,7 +329,7 @@
                                                       IsChecked="{Binding IsBatteryEnergySaverEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
 
                             <controls:SettingSwitchRow Title="Power-Loss Safe Downgrade"
-                                                      ToolTip="Opt-in: if AC power drops while in Performance or Turbo, immediately switch to Balanced with Auto fans and restore when AC returns."
+                                                      ToolTip="Opt-in: if AC power drops while in Performance or Turbo, immediately switch to Balanced (keeping fan settings) and restore when AC returns."
                                                       IsChecked="{Binding IsAutoDowngradeOnPowerLossEnabled, Mode=TwoWay}"/>
                         </StackPanel>
                     </Expander>

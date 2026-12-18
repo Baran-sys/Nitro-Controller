@@ -150,7 +150,7 @@ namespace PreySense.Core.Configuration
         /// <summary>Automatically engage Windows Energy Saver when on battery.</summary>
         public bool BatteryEnergySaver { get; set; } = false;
 
-        /// <summary>Opt-in: on sudden AC power loss, downgrade Turbo/Performance to Balanced and release manual fans to Auto, restoring on AC return.</summary>
+        /// <summary>Opt-in: on sudden AC power loss, downgrade Turbo/Performance to Balanced (keeping fan settings intact) and restore on AC return.</summary>
         public bool AutoDowngradeOnPowerLoss { get; set; } = false;
     }
 

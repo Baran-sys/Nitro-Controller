@@ -244,19 +244,14 @@ namespace PreySense.Frontend.ViewModels
                     _ = _energySaverWorker.Submit(true);
                 }
 
-                // Opt-in safe power-loss downgrade: protect battery runtime when AC drops under heavy load.
+                // Opt-in safe power-loss downgrade: protect battery runtime when AC drops under heavy load
+                // while keeping the user's fan settings untouched.
                 if (transitionedAcToBattery && IsAutoDowngradeOnPowerLossEnabled && ActivePowerMode is 4 or 5)
                 {
                     _prePowerLossAcMode = (byte)ActivePowerMode;
-                    AppLogger.Log($"AC power lost while in mode 0x{ActivePowerMode:X2}; auto-downgrading to Balanced and releasing custom fans to Auto.");
-                    try
-                    {
-                        ReleaseCustomFans();
-                        _hw.RestoreDirectEcFansToAuto();
-                    }
-                    catch { }
+                    AppLogger.Log($"AC power lost while in mode 0x{ActivePowerMode:X2}; auto-downgrading to Balanced (preserving fan settings).");
                     _ = SetModeAsync((byte)1);
-                    DiagnosticMessage = "AC power lost: switched to Balanced (Auto fans) to protect battery.";
+                    DiagnosticMessage = "AC power lost: switched to Balanced to protect battery.";
                     return;
                 }
             }
