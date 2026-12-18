@@ -87,6 +87,7 @@ public partial class MainWindow
     internal void QueueAutoHide()
     {
         if (_isExplicitExit || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (DataContext is ViewModels.MainViewModel vm && vm.IsWindowPinned) return;
         long revision = _visibilitySession.Revision;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {

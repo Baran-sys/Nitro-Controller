@@ -9,9 +9,17 @@ public partial class MainViewModel
 {
     internal readonly record struct GameTuningPlan(DriverTuningRequest Apply, DriverTuningRequest Restore, int? CpuBoost);
     internal readonly record struct GameGpuProfile(byte Mode, byte Delta, byte Boost, byte Platform);
+    internal readonly record struct GameExtrasSnapshot(
+        string? PreviousFanMode,
+        bool? PreviousKeyboardOff,
+        bool? PreviousLcdOverdrive,
+        string? PreviousDtsPresetKey,
+        bool AppliedGpuThermalTarget);
+
     private GameTuningPlan? _activeGameTuning;
     private GameGpuProfile? _gameGpuBefore;
     private CpuBoostPolicySnapshot? _gameBoostBefore;
+    private GameExtrasSnapshot? _gameExtrasBefore;
     private byte? _gameRollbackMode;
     internal Func<CpuBoostPolicySnapshot?>? GameBoostPolicyReader { get; set; }
     internal Func<CpuBoostPolicySnapshot, bool>? GameBoostPolicyRestorer { get; set; }
@@ -132,11 +140,13 @@ public partial class MainViewModel
             _gameGpuBefore = gpuBefore;
             _gameBoostBefore = boostBefore;
             _gameRollbackMode = originalMode;
+            _gameExtrasBefore = CaptureGameExtrasSnapshot(game);
             changedMode = true;
             if (!await SwitchGameModeAsync(game.PowerMode))
                 throw new InvalidOperationException(string.IsNullOrEmpty(DiagnosticMessage) ? "Could not switch Acer mode." : DiagnosticMessage);
             var result = await Task.Run(() => ExecuteGameTuningPlan(plan));
             if (!result.Success) throw new InvalidOperationException(result.Status);
+            await ApplyGameExtrasAsync(game);
             _gameModeSession.Begin(originalMode, game.PowerMode);
             return true;
         }
@@ -182,9 +192,67 @@ public partial class MainViewModel
         return new(errors.Count == 0, string.Join(" ", errors));
     }
 
+    private GameExtrasSnapshot CaptureGameExtrasSnapshot(GameProfile game)
+    {
+        return new GameExtrasSnapshot(
+            PreviousFanMode: !string.IsNullOrWhiteSpace(game.FanControlModeOverride) ? GetActiveFanControlModeLabel() : null,
+            PreviousKeyboardOff: game.KeyboardLightingOff.HasValue ? IsKeyboardLightingOff : null,
+            PreviousLcdOverdrive: game.LcdOverdriveOverride.HasValue && IsLcdOverdriveSupported ? IsLcdOverdriveEnabled : null,
+            PreviousDtsPresetKey: !string.IsNullOrWhiteSpace(game.DtsPresetKey) && IsDtsAvailable ? SelectedDtsPreset?.Key : null,
+            AppliedGpuThermalTarget: game.GpuThermalTargetCelsius.HasValue);
+    }
+
+    private async Task ApplyGameExtrasAsync(GameProfile game)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(game.FanControlModeOverride)
+                && !string.Equals(game.FanControlModeOverride, "Default", StringComparison.OrdinalIgnoreCase))
+            {
+                await ApplyQuickFanModeAsync(game.FanControlModeOverride);
+            }
+            if (game.KeyboardLightingOff is bool kbdOff && _hw.IsRgbAvailable)
+                IsKeyboardLightingOff = kbdOff;
+            if (game.LcdOverdriveOverride is bool od && IsLcdOverdriveSupported)
+                IsLcdOverdriveEnabled = od;
+            if (game.GpuThermalTargetCelsius is int targetC)
+                _ = Task.Run(() => PreySense.Gpu.GpuThermalTargetController.Apply(targetC));
+            if (!string.IsNullOrWhiteSpace(game.DtsPresetKey) && IsDtsAvailable)
+            {
+                var preset = DtsPresets.FirstOrDefault(p => string.Equals(p.Key, game.DtsPresetKey, StringComparison.OrdinalIgnoreCase));
+                if (preset is not null) SelectedDtsPreset = preset;
+            }
+        }
+        catch (Exception ex) { AppLogger.Log($"[GameExtras] Apply failed: {ex.Message}"); }
+    }
+
+    private async Task RestoreGameExtrasAsync()
+    {
+        if (_gameExtrasBefore is not { } snap) return;
+        _gameExtrasBefore = null;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(snap.PreviousFanMode))
+                await ApplyQuickFanModeAsync(snap.PreviousFanMode);
+            if (snap.PreviousKeyboardOff is bool prevKbdOff && _hw.IsRgbAvailable)
+                IsKeyboardLightingOff = prevKbdOff;
+            if (snap.PreviousLcdOverdrive is bool prevOd && IsLcdOverdriveSupported)
+                IsLcdOverdriveEnabled = prevOd;
+            if (snap.AppliedGpuThermalTarget)
+                _ = Task.Run(() => PreySense.Gpu.GpuThermalTargetController.Apply(null));
+            if (!string.IsNullOrWhiteSpace(snap.PreviousDtsPresetKey) && IsDtsAvailable)
+            {
+                var preset = DtsPresets.FirstOrDefault(p => string.Equals(p.Key, snap.PreviousDtsPresetKey, StringComparison.OrdinalIgnoreCase));
+                if (preset is not null) SelectedDtsPreset = preset;
+            }
+        }
+        catch (Exception ex) { AppLogger.Log($"[GameExtras] Restore failed: {ex.Message}"); }
+    }
+
     private async Task<bool> RestoreActiveGameTuningAsync(byte finalMode)
     {
         if (_activeGameTuning is not { } plan) return true;
+        await RestoreGameExtrasAsync();
         var cleanup = await Task.Run(() => RestoreGameTuningPlan(plan, _gameGpuBefore, _gameBoostBefore));
         bool modeRestored;
         try { modeRestored = await SwitchGameModeAsync(finalMode); }

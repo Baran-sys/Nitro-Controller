@@ -29,6 +29,8 @@ namespace PreySense.Frontend.Services
         private const uint TPM_RETURNCMD = 0x0100;
         private const uint TPM_RIGHTBUTTON = 0x0002;
         private const uint MF_STRING = 0x00000000;
+        private const uint MF_CHECKED = 0x00000008;
+        private const uint MF_POPUP = 0x00000010;
         private const uint MF_SEPARATOR = 0x00000800;
         private const uint MIIM_BITMAP = 0x00000080;
         private const uint DIB_RGB_COLORS = 0;
@@ -36,6 +38,41 @@ namespace PreySense.Frontend.Services
 
         private const uint CMD_OPEN = 2001;
         private const uint CMD_QUIT = 2002;
+        private const uint CMD_MODE_BASE = 2100; // + mode byte (0,1,4,5,6)
+        private const uint CMD_FAN_AUTO = 2200;
+        private const uint CMD_FAN_MAX = 2201;
+        private const uint CMD_FAN_CUSTOM = 2202;
+        private const uint CMD_BATTERY_LIMIT = 2300;
+        private const uint CMD_ONETIME_FULL = 2301;
+        private const uint CMD_OVERLAY = 2302;
+        private const uint CMD_KEEP_AWAKE = 2303;
+        private const uint CMD_KBD_OFF = 2304;
+        private const uint CMD_WIN_LOCK = 2305;
+
+        public sealed record TrayMenuSnapshot(
+            IReadOnlyList<(byte Mode, string Label)> SupportedModes,
+            byte ActiveMode,
+            string ActiveFanMode,
+            bool IsBatteryLimitEnabled,
+            bool IsOneTimeFullChargeActive,
+            bool IsOverlayActive,
+            bool IsKeepAwakeEnabled,
+            bool IsRgbAvailable,
+            bool IsKeyboardOff,
+            bool IsWinKeyLocked);
+
+        public sealed class TrayMenuCallbacks
+        {
+            public Func<TrayMenuSnapshot>? GetState { get; init; }
+            public Action<byte>? OnSelectMode { get; init; }
+            public Action<string>? OnSelectFanMode { get; init; }
+            public Action? OnToggleBatteryLimit { get; init; }
+            public Action? OnToggleOneTimeFullCharge { get; init; }
+            public Action? OnToggleOverlay { get; init; }
+            public Action? OnToggleKeepAwake { get; init; }
+            public Action? OnToggleKeyboardOff { get; init; }
+            public Action? OnToggleWinKeyLock { get; init; }
+        }
 
         private const int IMAGE_ICON = 1;
         private const uint LR_LOADFROMFILE = 0x00000010;
@@ -138,7 +175,7 @@ namespace PreySense.Frontend.Services
         private static extern IntPtr CreatePopupMenu();
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern bool AppendMenu(IntPtr hMenu, uint uFlags, uint uIDNewItem, string lpNewItem);
+        private static extern bool AppendMenu(IntPtr hMenu, uint uFlags, UIntPtr uIDNewItem, string lpNewItem);
 
         [DllImport("user32.dll")]
         private static extern bool SetMenuItemInfo(IntPtr hMenu, uint item, bool fByPosition, ref MENUITEMINFO lpmii);
@@ -197,6 +234,8 @@ namespace PreySense.Frontend.Services
         private readonly IntPtr _hWnd;
         private readonly Action _onOpen;
         private readonly Action _onQuit;
+        private TrayMenuCallbacks? _menuCallbacks;
+        private string _liveTooltip = "PreySense";
         private readonly uint _taskbarCreatedMsg;
         private NOTIFYICONDATA _nid;
         private IntPtr _hIcon = IntPtr.Zero;
@@ -242,6 +281,36 @@ namespace PreySense.Frontend.Services
                 {
                     _nid.uTimeoutOrVersion = NOTIFYICON_VERSION_4;
                     Shell_NotifyIcon(NIM_SETVERSION, ref _nid);
+                }
+            }
+        }
+
+        public void SetMenuCallbacks(TrayMenuCallbacks? callbacks)
+        {
+            lock (_sync) _menuCallbacks = callbacks;
+        }
+
+        public void UpdateLiveTooltip(string? modeName, int? cpuTempC, int? gpuTempC, int? cpuRpm)
+        {
+            var parts = new System.Collections.Generic.List<string>(5) { "PreySense" };
+            if (!string.IsNullOrWhiteSpace(modeName)) parts.Add(modeName);
+            if (cpuTempC is >= 0 and <= 125) parts.Add($"CPU {cpuTempC}°C");
+            if (gpuTempC is > 0 and <= 125) parts.Add($"GPU {gpuTempC}°C");
+            if (cpuRpm is >= 0 and <= 9500) parts.Add($"{cpuRpm} RPM");
+            string tip = string.Join(" • ", parts);
+            if (tip.Length > 127) tip = tip[..127];
+
+            lock (_sync)
+            {
+                if (_disposed || string.Equals(_liveTooltip, tip, StringComparison.Ordinal))
+                    return;
+                _liveTooltip = tip;
+                if (_isCreated)
+                {
+                    _nid.szTip = tip;
+                    _nid.uFlags = NIF_TIP;
+                    Shell_NotifyIcon(NIM_MODIFY, ref _nid);
+                    _nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
                 }
             }
         }
@@ -297,7 +366,9 @@ namespace PreySense.Frontend.Services
             _lastRenderedCpuTemp = temp;
 
             _nid.hIcon = newIcon;
-            _nid.szTip = $"PreySense • CPU {temp}°C";
+            _nid.szTip = string.IsNullOrWhiteSpace(_liveTooltip) || _liveTooltip == "PreySense"
+                ? $"PreySense • CPU {temp}°C"
+                : _liveTooltip;
             _nid.uFlags = NIF_ICON | NIF_TIP;
             Shell_NotifyIcon(NIM_MODIFY, ref _nid);
             _nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
@@ -510,9 +581,58 @@ namespace PreySense.Frontend.Services
             IntPtr hMenu = CreatePopupMenu();
             if (hMenu == IntPtr.Zero) return;
 
-            AppendMenu(hMenu, MF_STRING, CMD_OPEN, "PreySense");
-            AppendMenu(hMenu, MF_SEPARATOR, 0, string.Empty);
-            AppendMenu(hMenu, MF_STRING, CMD_QUIT, LocalizationService.Translate("Quit"));
+            TrayMenuCallbacks? callbacks;
+            lock (_sync) callbacks = _menuCallbacks;
+            TrayMenuSnapshot? state = null;
+            try { state = callbacks?.GetState?.Invoke(); } catch { }
+
+            AppendMenu(hMenu, MF_STRING, (UIntPtr)CMD_OPEN, "PreySense");
+            AppendMenu(hMenu, MF_SEPARATOR, UIntPtr.Zero, string.Empty);
+
+            IntPtr hFanSubMenu = IntPtr.Zero;
+            if (state is not null)
+            {
+                foreach (var (mode, label) in state.SupportedModes)
+                {
+                    uint flags = MF_STRING | (state.ActiveMode == mode ? MF_CHECKED : 0);
+                    AppendMenu(hMenu, flags, (UIntPtr)(CMD_MODE_BASE + mode), label);
+                }
+                AppendMenu(hMenu, MF_SEPARATOR, UIntPtr.Zero, string.Empty);
+
+                hFanSubMenu = CreatePopupMenu();
+                if (hFanSubMenu != IntPtr.Zero)
+                {
+                    AppendMenu(hFanSubMenu, MF_STRING | (state.ActiveFanMode == "Auto" ? MF_CHECKED : 0),
+                        (UIntPtr)CMD_FAN_AUTO, LocalizationService.Translate("Auto"));
+                    AppendMenu(hFanSubMenu, MF_STRING | (state.ActiveFanMode == "Max" ? MF_CHECKED : 0),
+                        (UIntPtr)CMD_FAN_MAX, LocalizationService.Translate("Max"));
+                    AppendMenu(hFanSubMenu, MF_STRING | (state.ActiveFanMode == "Custom" ? MF_CHECKED : 0),
+                        (UIntPtr)CMD_FAN_CUSTOM, LocalizationService.Translate("Custom"));
+                    AppendMenu(hMenu, MF_POPUP, (UIntPtr)(ulong)hFanSubMenu.ToInt64(), LocalizationService.Translate("Fans"));
+                }
+
+                AppendMenu(hMenu, MF_STRING | (state.IsBatteryLimitEnabled ? MF_CHECKED : 0),
+                    (UIntPtr)CMD_BATTERY_LIMIT, $"{LocalizationService.Translate("Battery Limit")} (80%)");
+                if (state.IsBatteryLimitEnabled || state.IsOneTimeFullChargeActive)
+                {
+                    AppendMenu(hMenu, MF_STRING | (state.IsOneTimeFullChargeActive ? MF_CHECKED : 0),
+                        (UIntPtr)CMD_ONETIME_FULL, LocalizationService.Translate("One-Time 100% Charge"));
+                }
+                AppendMenu(hMenu, MF_STRING | (state.IsOverlayActive ? MF_CHECKED : 0),
+                    (UIntPtr)CMD_OVERLAY, LocalizationService.Translate("Overlay"));
+                AppendMenu(hMenu, MF_STRING | (state.IsKeepAwakeEnabled ? MF_CHECKED : 0),
+                    (UIntPtr)CMD_KEEP_AWAKE, LocalizationService.Translate("Keep Awake"));
+                if (state.IsRgbAvailable)
+                {
+                    AppendMenu(hMenu, MF_STRING | (state.IsKeyboardOff ? MF_CHECKED : 0),
+                        (UIntPtr)CMD_KBD_OFF, LocalizationService.Translate("Keyboard Backlight Off"));
+                }
+                AppendMenu(hMenu, MF_STRING | (state.IsWinKeyLocked ? MF_CHECKED : 0),
+                    (UIntPtr)CMD_WIN_LOCK, LocalizationService.Translate("Win Key Lock"));
+                AppendMenu(hMenu, MF_SEPARATOR, UIntPtr.Zero, string.Empty);
+            }
+
+            AppendMenu(hMenu, MF_STRING, (UIntPtr)CMD_QUIT, LocalizationService.Translate("Quit"));
 
             IntPtr menuBitmap = _hIcon != IntPtr.Zero ? CreateAlphaMenuBitmap(_hIcon) : IntPtr.Zero;
             if (menuBitmap != IntPtr.Zero)
@@ -527,18 +647,22 @@ namespace PreySense.Frontend.Services
             }
 
             uint cmd = TrackPopupMenuEx(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, hwnd, IntPtr.Zero);
-            DestroyMenu(hMenu);
+            DestroyMenu(hMenu); // Automatically destroys attached submenus.
             if (menuBitmap != IntPtr.Zero) DeleteObject(menuBitmap);
             PostMessage(hwnd, 0 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero);
 
-            if (cmd == CMD_OPEN)
-            {
-                _onOpen?.Invoke();
-            }
-            else if (cmd == CMD_QUIT)
-            {
-                _onQuit?.Invoke();
-            }
+            if (cmd == CMD_OPEN) _onOpen?.Invoke();
+            else if (cmd == CMD_QUIT) _onQuit?.Invoke();
+            else if (cmd >= CMD_MODE_BASE && cmd <= CMD_MODE_BASE + 10) callbacks?.OnSelectMode?.Invoke((byte)(cmd - CMD_MODE_BASE));
+            else if (cmd == CMD_FAN_AUTO) callbacks?.OnSelectFanMode?.Invoke("Auto");
+            else if (cmd == CMD_FAN_MAX) callbacks?.OnSelectFanMode?.Invoke("Max");
+            else if (cmd == CMD_FAN_CUSTOM) callbacks?.OnSelectFanMode?.Invoke("Custom");
+            else if (cmd == CMD_BATTERY_LIMIT) callbacks?.OnToggleBatteryLimit?.Invoke();
+            else if (cmd == CMD_ONETIME_FULL) callbacks?.OnToggleOneTimeFullCharge?.Invoke();
+            else if (cmd == CMD_OVERLAY) callbacks?.OnToggleOverlay?.Invoke();
+            else if (cmd == CMD_KEEP_AWAKE) callbacks?.OnToggleKeepAwake?.Invoke();
+            else if (cmd == CMD_KBD_OFF) callbacks?.OnToggleKeyboardOff?.Invoke();
+            else if (cmd == CMD_WIN_LOCK) callbacks?.OnToggleWinKeyLock?.Invoke();
         }
 
         public void Dispose()

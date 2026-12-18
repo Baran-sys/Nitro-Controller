@@ -119,6 +119,51 @@ internal static partial class UiText
         Turkish["Export Settings"] = "Ayarları Dışa Aktar";
         Turkish["Check for Updates"] = "Güncellemeleri Denetle";
         Turkish["Dismiss this notice."] = "Bu bildirimi kapat.";
+        Turkish["Pin window open so it does not auto-hide when focus moves to another app."] =
+            "Odak başka bir uygulamaya geçtiğinde otomatik gizlenmemesi için pencereyi sabitler.";
+        Turkish["Temporarily charge to 100% once for travel, then automatically restore the 80% limit when full or unplugged."] =
+            "Seyahat için tek seferlik %100'e kadar şarj eder; dolduğunda veya fiş çekildiğinde otomatik olarak %80 sınırına döner.";
+        Turkish["Quickly turn keyboard backlight completely off without erasing your saved colors."] =
+            "Kayıtlı renklerinizi silmeden klavye arka ışığını hızlıca kapatır.";
+        Turkish["Disable the Windows key while gaming to prevent accidental Start menu popups."] =
+            "Oyun sırasında yanlışlıkla Başlat menüsünün açılmasını önlemek için Windows tuşunu devre dışı bırakır.";
+        Turkish["Global Hotkey (Ctrl+Alt+P)"] = "Genel Kısayol (Ctrl+Alt+P)";
+        Turkish["Allow toggling PreySense from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."] =
+            "Nitro/Predator tuşuna ek olarak herhangi bir klavyeden Ctrl+Alt+P ile PreySense'i açıp kapatmaya izin verir.";
+        Turkish["Toggle Acer BIOS startup animation and boot sound on supported models."] =
+            "Destekleyen modellerde Acer BIOS açılış animasyonunu ve açılış sesini açıp kapatır.";
+        Turkish["Fan Mode Override"] = "Fan Modu Geçersiz Kılma";
+        Turkish["Optional fan behavior override while this game is active (Default uses the mode's saved fan profile)."] =
+            "Bu oyun etkinken isteğe bağlı fan davranışı geçersiz kılması (Varsayılan, modun kayıtlı fan profilini kullanır).";
+        Turkish["Turn off keyboard lighting while this game is running and restore it on exit."] =
+            "Bu oyun çalışırken klavye aydınlatmasını kapatır ve çıkışta geri yükler.";
+        Turkish["Default"] = "Varsayılan";
+        Turkish["Window pinned open."] = "Pencere sabitlendi.";
+        Turkish["Window auto-hide restored."] = "Pencere otomatik gizleme geri yüklendi.";
+        Turkish["Windows key locked."] = "Windows tuşu kilitlendi.";
+        Turkish["Windows key unlocked."] = "Windows tuşu kilidi açıldı.";
+        Turkish["One-time 100% charge active — will return to 80% automatically when full or unplugged."] =
+            "Tek seferlik %100 şarj etkin — dolduğunda veya fiş çekildiğinde otomatik %80 sınırına döner.";
+        Turkish["One-time 100% charge cancelled; 80% limit restored."] = "Tek seferlik %100 şarj iptal edildi; %80 sınırı geri yüklendi.";
+        Turkish["One-time 100% charge complete — 80% battery limit restored."] = "Tek seferlik %100 şarj tamamlandı — %80 pil sınırı geri yüklendi.";
+
+        // Add Phase 3 XAML keys to Chinese, Hindi, Spanish, French too so every language has 100% XAML coverage.
+        AddPhase3Shared(Chinese, "固定窗口，切换到其他应用时不自动隐藏。", "单次 100% 充电", "临时充满至 100% 方便外出，充满或拔掉电源后自动恢复 80% 上限。",
+            "关闭键盘背光", "快速关闭键盘背光，不清除已保存的颜色。", "锁定 Win 键", "游戏时禁用 Windows 键，防止误触弹出开始菜单。",
+            "全局快捷键 (Ctrl+Alt+P)", "除 Nitro/Predator 键外，允许在任意键盘上使用 Ctrl+Alt+P 呼出 PreySense。", "开机音效", "在支持的机型上切换 Acer BIOS 开机动画和音效。",
+            "活跃的独显进程", "风扇模式覆盖", "此游戏运行时可选的风扇行为覆盖（默认使用该模式已保存的风扇配置）。", "游戏运行时关闭键盘灯光，退出后恢复。", "默认");
+        AddPhase3Shared(Hindi, "विंडो को पिन करें ताकि अन्य ऐप पर जाने पर यह स्वतः न छिपे।", "एक बार 100% चार्ज", "यात्रा के लिए अस्थायी रूप से 100% चार्ज करें, फिर फुल होने या अनप्लग करने पर स्वतः 80% सीमा पर लौटें।",
+            "कीबोर्ड बैकलाइट बंद", "सहेजे गए रंग मिटाए बिना कीबोर्ड बैकलाइट तुरंत बंद करें।", "Win कुंजी लॉक", "गेमिंग के दौरान गलती से स्टार्ट मेन्यू खुलने से रोकने के लिए Windows कुंजी अक्षम करें।",
+            "ग्लोबल शॉर्टकट (Ctrl+Alt+P)", "Nitro/Predator कुंजी के अलावा किसी भी कीबोर्ड से Ctrl+Alt+P द्वारा PreySense टॉगल करें।", "बूट साउंड", "समर्थित मॉडल पर Acer BIOS स्टार्टअप एनीमेशन और बूट साउंड टॉगल करें।",
+            "सक्रिय dGPU प्रक्रियाएँ", "फैन मोड ओवरराइड", "यह गेम सक्रिय होने पर वैकल्पिक फैन व्यवहार ओवरराइड।", "यह गेम चलते समय कीबोर्ड लाइटिंग बंद करें और बंद होने पर पुनर्स्थापित करें।", "डिफ़ॉल्ट");
+        AddPhase3Shared(Spanish, "Fija la ventana para que no se oculte automáticamente al cambiar de aplicación.", "Carga única al 100%", "Carga temporalmente al 100% para viajar y restaura automáticamente el límite del 80% al completarse o desconectarse.",
+            "Apagar luz del teclado", "Apaga rápidamente la retroiluminación del teclado sin borrar tus colores guardados.", "Bloquear tecla Win", "Desactiva la tecla Windows mientras juegas para evitar abrir el menú Inicio por accidente.",
+            "Atajo global (Ctrl+Alt+P)", "Permite abrir o cerrar PreySense desde cualquier teclado con Ctrl+Alt+P además de la tecla Nitro/Predator.", "Sonido de arranque", "Activa o desactiva la animación y el sonido de arranque de la BIOS Acer en modelos compatibles.",
+            "Procesos activos en dGPU", "Anulación de modo de ventilador", "Anulación opcional del comportamiento del ventilador mientras este juego está activo.", "Apaga la iluminación del teclado mientras se ejecuta este juego y la restaura al salir.", "Predeterminado");
+        AddPhase3Shared(French, "Épingle la fenêtre pour qu'elle ne se masque pas automatiquement lors d'un changement d'application.", "Charge unique à 100%", "Charge temporairement à 100% pour voyager, puis rétablit automatiquement la limite de 80% une fois plein ou débranché.",
+            "Éteindre le rétroéclairage", "Éteint rapidement le rétroéclairage du clavier sans effacer vos couleurs enregistrées.", "Verrouiller la touche Win", "Désactive la touche Windows en jeu pour éviter d'ouvrir le menu Démarrer par erreur.",
+            "Raccourci global (Ctrl+Alt+P)", "Permet d'afficher/masquer PreySense depuis n'importe quel clavier avec Ctrl+Alt+P en plus de la touche Nitro/Predator.", "Son de démarrage", "Active ou désactive l'animation et le son de démarrage du BIOS Acer sur les modèles pris en charge.",
+            "Processus dGPU actifs", "Mode ventilateur forcé", "Remplacement optionnel du comportement des ventilateurs pendant l'exécution de ce jeu.", "Éteint l'éclairage du clavier pendant l'exécution de ce jeu et le restaure à la fermeture.", "Par défaut");
 
         // Core new keys for Chinese, Hindi, Spanish, French
         AddSharedPhase2(Chinese, "+ 添加栏", "更新可用", "立即更新", "稍后", "下载", "正在下载更新", "正在验证 SHA-256...",
@@ -182,5 +227,30 @@ internal static partial class UiText
         t["Español"] = langEs;
         t["Français"] = langFr;
         t["Türkçe"] = langTr;
+    }
+
+    private static void AddPhase3Shared(
+        Dictionary<string, string> t,
+        string pinTip, string oneTimeTitle, string oneTimeTip,
+        string kbdOffTitle, string kbdOffTip, string winLockTitle, string winLockTip,
+        string hotkeyTitle, string hotkeyTip, string bootSoundTitle, string bootSoundTip,
+        string activeGpuTitle, string fanOverrideTitle, string fanOverrideTip, string gameKbdOffTip, string defaultLabel)
+    {
+        t["Pin window open so it does not auto-hide when focus moves to another app."] = pinTip;
+        t["One-Time 100% Charge"] = oneTimeTitle;
+        t["Temporarily charge to 100% once for travel, then automatically restore the 80% limit when full or unplugged."] = oneTimeTip;
+        t["Keyboard Backlight Off"] = kbdOffTitle;
+        t["Quickly turn keyboard backlight completely off without erasing your saved colors."] = kbdOffTip;
+        t["Win Key Lock"] = winLockTitle;
+        t["Disable the Windows key while gaming to prevent accidental Start menu popups."] = winLockTip;
+        t["Global Hotkey (Ctrl+Alt+P)"] = hotkeyTitle;
+        t["Allow toggling PreySense from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."] = hotkeyTip;
+        t["Boot Sound"] = bootSoundTitle;
+        t["Toggle Acer BIOS startup animation and boot sound on supported models."] = bootSoundTip;
+        t["Active dGPU Processes"] = activeGpuTitle;
+        t["Fan Mode Override"] = fanOverrideTitle;
+        t["Optional fan behavior override while this game is active (Default uses the mode's saved fan profile)."] = fanOverrideTip;
+        t["Turn off keyboard lighting while this game is running and restore it on exit."] = gameKbdOffTip;
+        t["Default"] = defaultLabel;
     }
 }

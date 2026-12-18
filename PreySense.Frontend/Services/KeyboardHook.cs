@@ -14,6 +14,18 @@ namespace PreySense.Frontend.Services
         private const int WM_SYSKEYUP = 0x0105;
         private const uint SC_PREDATOR = 0x75;
         private const uint SC_MODE_KEY = 0x85;
+        private const uint VK_LWIN = 0x5B;
+        private const uint VK_RWIN = 0x5C;
+        private const uint VK_CONTROL = 0x11;
+        private const uint VK_MENU = 0x12; // Alt
+        private const uint VK_P = 0x50;
+
+        public static volatile bool WinKeyLocked;
+        public static volatile bool GlobalToggleShortcutEnabled = true;
+        private bool _globalToggleDown;
+
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
 
         private readonly Action _onPredatorSensePressed;
         private readonly Action<int>? _onPredatorNumberPressed;
@@ -174,6 +186,30 @@ namespace PreySense.Frontend.Services
                     var hookStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
                     if (isKeyDown)
                         PreySense.Helpers.KeyboardActivity.NoteKeyDown((int)hookStruct.vkCode);
+
+                    if (WinKeyLocked && (hookStruct.vkCode == VK_LWIN || hookStruct.vkCode == VK_RWIN))
+                        return (IntPtr)1;
+
+                    // Configurable fallback global shortcut: Ctrl+Alt+P toggles PreySense on any keyboard.
+                    if (GlobalToggleShortcutEnabled && hookStruct.vkCode == VK_P)
+                    {
+                        bool ctrl = (GetAsyncKeyState((int)VK_CONTROL) & 0x8000) != 0;
+                        bool alt = (GetAsyncKeyState((int)VK_MENU) & 0x8000) != 0;
+                        if (isKeyDown && ctrl && alt)
+                        {
+                            if (!_globalToggleDown)
+                            {
+                                _globalToggleDown = true;
+                                SafeInvoke(_onPredatorSensePressed);
+                            }
+                            return (IntPtr)1;
+                        }
+                        if (isKeyUp && _globalToggleDown)
+                        {
+                            _globalToggleDown = false;
+                            return (IntPtr)1;
+                        }
+                    }
 
                     if (IsBrightnessKey(hookStruct.vkCode, hookStruct.scanCode))
                     {

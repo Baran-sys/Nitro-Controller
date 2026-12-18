@@ -97,6 +97,9 @@ namespace PreySense.Overlay
         private int _tickRunning;
         private EtwFpsMonitor? _fps;
         private volatile int _currentFps = -1;
+        private volatile int _currentOnePercentLowFps = -1;
+        private volatile int _currentPointOnePercentLowFps = -1;
+        private float _currentFrameTimeMs = float.NaN;
         private long _fpsZeroSinceTick;
         private long _fpsPositiveSinceTick;
         private bool _fpsWasVisible;
@@ -308,7 +311,11 @@ namespace PreySense.Overlay
                     return new(_currentFps >= 0 ? _currentFps : null,
                         _currentFps > 0 ? 1000d / _currentFps : null, _shownPid > 0 ? _shownPid : null);
                 fps.FlushPendingFrames();
-                double sample = fps.SampleFps();
+                var stats = fps.SampleFrameStats();
+                _currentOnePercentLowFps = double.IsFinite(stats.OnePercentLowFps) && stats.OnePercentLowFps > 0 ? (int)Math.Round(stats.OnePercentLowFps) : -1;
+                _currentPointOnePercentLowFps = double.IsFinite(stats.PointOnePercentLowFps) && stats.PointOnePercentLowFps > 0 ? (int)Math.Round(stats.PointOnePercentLowFps) : -1;
+                _currentFrameTimeMs = double.IsFinite(stats.AvgFrameTimeMs) ? (float)stats.AvgFrameTimeMs : float.NaN;
+                double sample = double.IsFinite(stats.Fps) ? stats.Fps : fps.SampleFps();
                 double? value = double.IsFinite(sample) && sample >= 0 ? sample : null;
                 return new(value, value > 0 ? 1000d / value : null, fps.TargetPid > 0 ? fps.TargetPid : null);
             }
@@ -498,13 +505,23 @@ namespace PreySense.Overlay
             int textY = topY + (int)Math.Round(sc);
             int graphH = Math.Max(1, textY + lineH + lineGap + (int)Math.Round(8f * sc) - topY);
 
-            // FPS
+            // FPS + 1% Low readout
             if (showFps)
             {
                 string fpsStr = _currentFps >= 0 ? _currentFps.ToString() : "—";
                 float fpsX = padX + innerPadX - S(sc, 4);
                 float fpsW = g.MeasureString(fpsStr, fpsBold).Width;
-                g.DrawString(fpsStr, fpsBold, _gpuBrush, new PointF(fpsX + (fpsColW - fpsW) / 2f, topY));
+                if (_currentOnePercentLowFps > 0)
+                {
+                    g.DrawString(fpsStr, fpsBold, _gpuBrush, new PointF(fpsX + (fpsColW - fpsW) / 2f, topY - S(sc, 2)));
+                    string lowStr = $"1% {_currentOnePercentLowFps}";
+                    float lowW = g.MeasureString(lowStr, rpmFont, 1000, sf).Width;
+                    g.DrawString(lowStr, rpmFont, _cpuBrush, new PointF(fpsX + (fpsColW - lowW) / 2f, topY + innerH - S(sc, 8)), sf);
+                }
+                else
+                {
+                    g.DrawString(fpsStr, fpsBold, _gpuBrush, new PointF(fpsX + (fpsColW - fpsW) / 2f, topY));
+                }
             }
 
             // Headers are always visible.
@@ -576,6 +593,9 @@ namespace PreySense.Overlay
         private void ResetFpsDisplayState()
         {
             _currentFps = -1;
+            _currentOnePercentLowFps = -1;
+            _currentPointOnePercentLowFps = -1;
+            _currentFrameTimeMs = float.NaN;
             _fpsZeroSinceTick = 0;
             _fpsPositiveSinceTick = 0;
             _fpsWasVisible = false;

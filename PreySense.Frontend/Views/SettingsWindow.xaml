@@ -113,6 +113,21 @@
                                                       OffText="100%"
                                                       SwitchWidth="92"
                                                       Command="{Binding ToggleBatteryLimitCommand}"/>
+                            <controls:SettingActionRow Title="One-Time 100% Charge"
+                                                       ActionText="{Binding OneTimeFullChargeActionText}"
+                                                       ToolTip="Temporarily charge to 100% once for travel, then automatically restore the 80% limit when full or unplugged."
+                                                       Command="{Binding ToggleOneTimeFullChargeCommand}">
+                                <controls:SettingActionRow.Style>
+                                    <Style TargetType="controls:SettingActionRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBatteryLimitEnabled}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingActionRow.Style>
+                            </controls:SettingActionRow>
                             <Grid Margin="12,2,12,6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -232,6 +247,30 @@
                             <controls:SettingSwitchRow Title="CPU Temp in Tray"
                                                       ToolTip="Display the live CPU temperature directly on the system tray icon."
                                                       IsChecked="{Binding IsShowCpuTempInTrayEnabled, Mode=TwoWay}"/>
+                            <controls:SettingSwitchRow Title="Keyboard Backlight Off"
+                                                      ToolTip="Quickly turn keyboard backlight completely off without erasing your saved colors."
+                                                      IsChecked="{Binding IsKeyboardLightingOff, Mode=TwoWay}">
+                                <controls:SettingSwitchRow.Style>
+                                    <Style TargetType="controls:SettingSwitchRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingSwitchRow.Style>
+                            </controls:SettingSwitchRow>
+                            <controls:SettingSwitchRow Title="Win Key Lock"
+                                                      ToolTip="Disable the Windows key while gaming to prevent accidental Start menu popups."
+                                                      IsChecked="{Binding IsWinKeyLocked, Mode=TwoWay}"/>
+                            <controls:SettingSwitchRow Title="Global Hotkey (Ctrl+Alt+P)"
+                                                      ToolTip="Allow toggling PreySense from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."
+                                                      IsChecked="{Binding IsGlobalHotkeyEnabled, Mode=TwoWay}"/>
+                            <controls:SettingSwitchRow Title="Boot Sound"
+                                                      ToolTip="Toggle Acer BIOS startup animation and boot sound on supported models."
+                                                      IsChecked="{Binding IsBootSoundEnabled, Mode=OneWay}"
+                                                      Command="{Binding ToggleBootSoundCommand}"/>
                             <controls:SettingSliderRow x:Name="UsbChargingSlider" Title="USB Power-Off Charging"
                                                        ToolTip="Allow supported USB ports to charge devices while the laptop is off until battery reaches the chosen cutoff."
                                                        Minimum="0" Maximum="30" SmallChange="10" LargeChange="10"
@@ -341,6 +380,39 @@
                                                            ActionText="Open"
                                                            ToolTip="View and export a sanitized report of EC modes, MUX capabilities, CPU registers, and battery telemetry."
                                                            Click="BtnOpenHardwareDiagnostics_Click"/>
+
+                                <!-- dGPU Battery Sentinel: active processes holding dGPU awake -->
+                                <Border Margin="4,6,4,6" Padding="8,6" CornerRadius="4" Background="{DynamicResource ControlTrackBrush}">
+                                    <StackPanel>
+                                        <Grid Margin="0,0,0,4">
+                                            <TextBlock Text="Active dGPU Processes" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <Button Content="Refresh" HorizontalAlignment="Right"
+                                                    Command="{Binding RefreshGpuProcessesCommand}"
+                                                    Style="{StaticResource WindowFooterButtonStyle}"
+                                                    Height="22" Padding="8,0" FontSize="11"/>
+                                        </Grid>
+                                        <ItemsControl ItemsSource="{Binding ActiveGpuProcesses}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Grid Margin="0,2">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="{Binding ProcessName}" VerticalAlignment="Center" FontSize="11"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                        <Button Grid.Column="1" Content="✕"
+                                                                Command="{Binding DataContext.KillGpuProcessCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                CommandParameter="{Binding ProcessId}"
+                                                                Style="{StaticResource WindowFooterButtonStyle}"
+                                                                Width="20" Height="20" Padding="0" FontSize="10"/>
+                                                    </Grid>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
 
                                 <controls:SettingSwitchRow Title="Fan Diagnostic Log"
                                                           ToolTip="Record detailed fan RPM, duty cycle, and temperature samples to fanlog.csv for troubleshooting."

@@ -9,10 +9,29 @@
       </Grid.RowDefinitions>
       <controls:WindowTitleBar xmlns:services="clr-namespace:PreySense.Frontend.Services" Grid.Row="0" Subtitle="{x:Static services:UpdateCheckService.DisplayVersion}">
         <controls:WindowTitleBar.Actions>
-          <Button AutomationProperties.AutomationId="BtnSettings" Style="{StaticResource TitleBarButtonStyle}" Click="SettingsButton_Click"
-                  ToolTip="Open application settings, language, theme, and power preferences.">
-            <controls:ThemedIcon Source="pack://application:,,,/PreySense;component/Resources/icons8-settings-32.png" Width="14" Height="14" />
-          </Button>
+          <StackPanel Orientation="Horizontal">
+            <Button AutomationProperties.AutomationId="BtnPinWindow"
+                    Command="{Binding ToggleWindowPinnedCommand}"
+                    ToolTip="Pin window open so it does not auto-hide when focus moves to another app.">
+              <Button.Style>
+                <Style TargetType="{x:Type Button}" BasedOn="{StaticResource TitleBarButtonStyle}">
+                  <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsWindowPinned}" Value="True">
+                      <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}"/>
+                      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                      <Setter Property="BorderThickness" Value="1"/>
+                    </DataTrigger>
+                  </Style.Triggers>
+                </Style>
+              </Button.Style>
+              <Path Data="M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z"
+                    Fill="{DynamicResource IconForegroundBrush}" Width="12" Height="12" Stretch="Uniform"/>
+            </Button>
+            <Button AutomationProperties.AutomationId="BtnSettings" Style="{StaticResource TitleBarButtonStyle}" Click="SettingsButton_Click"
+                    ToolTip="Open application settings, language, theme, and power preferences.">
+              <controls:ThemedIcon Source="pack://application:,,,/PreySense;component/Resources/icons8-settings-32.png" Width="14" Height="14" />
+            </Button>
+          </StackPanel>
         </controls:WindowTitleBar.Actions>
       </controls:WindowTitleBar>
       <StackPanel Grid.Row="1" Margin="{StaticResource WindowContentMargin}">

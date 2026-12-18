@@ -97,6 +97,24 @@
                                 <controls:SettingSwitchRow Title="Enabled" IsChecked="{Binding SelectedGameEnabled, Mode=TwoWay}"/>
                                 <controls:SettingDropdownRow Title="Performance Mode" DropdownWidth="160"
                                     ItemsSource="{Binding GameModeNames}" SelectedItem="{Binding SelectedGameModeName, Mode=TwoWay}"/>
+                                <controls:SettingDropdownRow Title="Fan Mode Override" DropdownWidth="160"
+                                    ToolTip="Optional fan behavior override while this game is active (Default uses the mode's saved fan profile)."
+                                    ItemsSource="{Binding GameFanOverrideNames}"
+                                    SelectedItem="{Binding SelectedGameFanOverride, Mode=TwoWay}"/>
+                                <controls:SettingSwitchRow Title="Keyboard Backlight Off"
+                                    ToolTip="Turn off keyboard lighting while this game is running and restore it on exit."
+                                    IsChecked="{Binding SelectedGameProfile.KeyboardLightingOff, Mode=TwoWay, TargetNullValue=False}">
+                                    <controls:SettingSwitchRow.Style>
+                                        <Style TargetType="controls:SettingSwitchRow">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </controls:SettingSwitchRow.Style>
+                                </controls:SettingSwitchRow>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}" Visibility="{Binding EnableCpuBoostTuningControl, Converter={StaticResource BoolToVis}}">

@@ -478,6 +478,85 @@ namespace PreySense.Overlay
             if (FpsDiagLogging) LogFpsDiagnostics(record.EventHeader.TimeStamp);
         }
 
+        public readonly record struct FrameStats(
+            double Fps,
+            double AvgFrameTimeMs,
+            double OnePercentLowFps,
+            double PointOnePercentLowFps);
+
+        /// <summary>
+        /// Pure statistical helper that computes average FPS, 1% Low FPS (99th percentile frametime),
+        /// and 0.1% Low FPS (99.9th percentile frametime) from a sequence of frame times in milliseconds.
+        /// </summary>
+        public static FrameStats ComputeFrameStats(ReadOnlySpan<double> frameTimesMs)
+        {
+            if (frameTimesMs.Length == 0)
+                return new FrameStats(double.NaN, double.NaN, double.NaN, double.NaN);
+
+            double sum = 0;
+            double[] sorted = new double[frameTimesMs.Length];
+            int valid = 0;
+            for (int i = 0; i < frameTimesMs.Length; i++)
+            {
+                double dt = frameTimesMs[i];
+                if (double.IsFinite(dt) && dt > 0.05 && dt < 2000.0)
+                {
+                    sorted[valid++] = dt;
+                    sum += dt;
+                }
+            }
+
+            if (valid == 0 || sum <= 0)
+                return new FrameStats(double.NaN, double.NaN, double.NaN, double.NaN);
+
+            Array.Sort(sorted, 0, valid);
+            double avgMs = sum / valid;
+            double fps = 1000.0 / avgMs;
+
+            int idx1 = Math.Clamp((int)Math.Ceiling(valid * 0.99) - 1, 0, valid - 1);
+            int idx01 = Math.Clamp((int)Math.Ceiling(valid * 0.999) - 1, 0, valid - 1);
+            double onePctMs = sorted[idx1];
+            double pointOnePctMs = sorted[idx01];
+
+            return new FrameStats(
+                Fps: fps,
+                AvgFrameTimeMs: avgMs,
+                OnePercentLowFps: onePctMs > 0 ? 1000.0 / onePctMs : double.NaN,
+                PointOnePercentLowFps: pointOnePctMs > 0 ? 1000.0 / pointOnePctMs : double.NaN);
+        }
+
+        public FrameStats SampleFrameStats()
+        {
+            lock (_frameLock)
+            {
+                int filled = _framesFilled;
+                if (filled < 2) return new FrameStats(double.NaN, double.NaN, double.NaN, double.NaN);
+
+                long freq = Stopwatch.Frequency;
+                int head = _frameHead;
+                long newest = _frameTimes[(head - 1 + RollingWindowSize) % RollingWindowSize];
+                if (Stopwatch.GetTimestamp() - newest > MaxSampleAgeSeconds * freq)
+                    return new FrameStats(double.NaN, double.NaN, double.NaN, double.NaN);
+
+                long cutoff = newest - freq;
+                int maxDeltas = filled - 1;
+                double[] deltasMs = new double[maxDeltas];
+                int deltaCount = 0;
+                long prev = newest;
+                for (int i = 2; i <= filled; i++)
+                {
+                    long t = _frameTimes[(head - i + RollingWindowSize) % RollingWindowSize];
+                    if (t < cutoff && deltaCount >= 10) break;
+                    double dtMs = (double)(prev - t) * 1000.0 / freq;
+                    if (dtMs > 0.05 && dtMs < 2000.0)
+                        deltasMs[deltaCount++] = dtMs;
+                    prev = t;
+                }
+
+                return ComputeFrameStats(deltasMs.AsSpan(0, deltaCount));
+            }
+        }
+
         public double SampleFps()
         {
             lock (_frameLock)

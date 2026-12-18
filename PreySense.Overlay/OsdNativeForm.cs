@@ -13,6 +13,8 @@ namespace PreySense.Overlay
         protected Size _size = new Size(350, 50);
         protected Point _location = new Point(50, 50);
         private readonly object _paintLock = new();
+        private Bitmap? _cachedBitmap;
+        private Size _cachedBitmapSize;
 
         protected virtual void PerformPaint(PaintEventArgs e)
         {
@@ -23,6 +25,16 @@ namespace PreySense.Overlay
             UpdateLayeredWindow();
         }
 
+        private Bitmap EnsureBackBuffer(Size size)
+        {
+            if (_cachedBitmap is not null && _cachedBitmapSize == size)
+                return _cachedBitmap;
+            _cachedBitmap?.Dispose();
+            _cachedBitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppArgb);
+            _cachedBitmapSize = size;
+            return _cachedBitmap;
+        }
+
         private void UpdateLayeredWindow()
         {
             if (Handle == IntPtr.Zero) return;
@@ -30,53 +42,47 @@ namespace PreySense.Overlay
             {
                 if (Handle == IntPtr.Zero || Size.Width <= 0 || Size.Height <= 0) return;
                 Size paintSize = Size;
-                Bitmap bitmap1 = new Bitmap(paintSize.Width, paintSize.Height, PixelFormat.Format32bppArgb);
-                try
+                Bitmap bitmap1 = EnsureBackBuffer(paintSize);
+                using (Graphics graphics1 = Graphics.FromImage(bitmap1))
                 {
-                    using (Graphics graphics1 = Graphics.FromImage(bitmap1))
-                    {
-                        PerformPaint(new PaintEventArgs(graphics1, new Rectangle(0, 0, paintSize.Width, paintSize.Height)));
-                    }
-
-                    // If PerformPaint dynamically resized the overlay (e.g. FPS column appeared), re-render at the new size
-                    // immediately so the frame is never clipped for a full tick.
-                    if (Size != paintSize && Size.Width > 0 && Size.Height > 0)
-                    {
-                        paintSize = Size;
-                        bitmap1.Dispose();
-                        bitmap1 = new Bitmap(paintSize.Width, paintSize.Height, PixelFormat.Format32bppArgb);
-                        using Graphics graphics2 = Graphics.FromImage(bitmap1);
-                        PerformPaint(new PaintEventArgs(graphics2, new Rectangle(0, 0, paintSize.Width, paintSize.Height)));
-                    }
-
-                    IntPtr ptr1 = NativeMethods.GetDC(IntPtr.Zero);
-                    IntPtr ptr2 = NativeMethods.CreateCompatibleDC(ptr1);
-                    IntPtr ptr3 = bitmap1.GetHbitmap(Color.FromArgb(0));
-                    IntPtr ptr4 = NativeMethods.SelectObject(ptr2, ptr3);
-
-                    var size1 = new NativeMethods.SIZE { cx = paintSize.Width, cy = paintSize.Height };
-                    var point1 = new NativeMethods.POINT { x = Location.X, y = Location.Y };
-                    var point2 = new NativeMethods.POINT { x = 0, y = 0 };
-
-                    var blendfunction1 = new NativeMethods.BLENDFUNCTION
-                    {
-                        BlendOp = 0,
-                        BlendFlags = 0,
-                        SourceConstantAlpha = _alpha,
-                        AlphaFormat = 1
-                    };
-
-                    NativeMethods.UpdateLayeredWindow(Handle, ptr1, ref point1, ref size1, ptr2, ref point2, 0, ref blendfunction1, 2); // 2 = ULW_ALPHA
-
-                    NativeMethods.SelectObject(ptr2, ptr4);
-                    NativeMethods.ReleaseDC(IntPtr.Zero, ptr1);
-                    NativeMethods.DeleteObject(ptr3);
-                    NativeMethods.DeleteDC(ptr2);
+                    graphics1.Clear(Color.Transparent);
+                    PerformPaint(new PaintEventArgs(graphics1, new Rectangle(0, 0, paintSize.Width, paintSize.Height)));
                 }
-                finally
+
+                // If PerformPaint dynamically resized the overlay (e.g. FPS column appeared), re-render at the new size
+                // immediately so the frame is never clipped for a full tick.
+                if (Size != paintSize && Size.Width > 0 && Size.Height > 0)
                 {
-                    bitmap1.Dispose();
+                    paintSize = Size;
+                    bitmap1 = EnsureBackBuffer(paintSize);
+                    using Graphics graphics2 = Graphics.FromImage(bitmap1);
+                    graphics2.Clear(Color.Transparent);
+                    PerformPaint(new PaintEventArgs(graphics2, new Rectangle(0, 0, paintSize.Width, paintSize.Height)));
                 }
+
+                IntPtr ptr1 = NativeMethods.GetDC(IntPtr.Zero);
+                IntPtr ptr2 = NativeMethods.CreateCompatibleDC(ptr1);
+                IntPtr ptr3 = bitmap1.GetHbitmap(Color.FromArgb(0));
+                IntPtr ptr4 = NativeMethods.SelectObject(ptr2, ptr3);
+
+                var size1 = new NativeMethods.SIZE { cx = paintSize.Width, cy = paintSize.Height };
+                var point1 = new NativeMethods.POINT { x = Location.X, y = Location.Y };
+                var point2 = new NativeMethods.POINT { x = 0, y = 0 };
+
+                var blendfunction1 = new NativeMethods.BLENDFUNCTION
+                {
+                    BlendOp = 0,
+                    BlendFlags = 0,
+                    SourceConstantAlpha = _alpha,
+                    AlphaFormat = 1
+                };
+
+                NativeMethods.UpdateLayeredWindow(Handle, ptr1, ref point1, ref size1, ptr2, ref point2, 0, ref blendfunction1, 2); // 2 = ULW_ALPHA
+
+                NativeMethods.SelectObject(ptr2, ptr4);
+                NativeMethods.ReleaseDC(IntPtr.Zero, ptr1);
+                NativeMethods.DeleteObject(ptr3);
+                NativeMethods.DeleteDC(ptr2);
             }
         }
 
@@ -272,6 +278,12 @@ namespace PreySense.Overlay
         {
             if (!_disposed)
             {
+                lock (_paintLock)
+                {
+                    _cachedBitmap?.Dispose();
+                    _cachedBitmap = null;
+                    _cachedBitmapSize = Size.Empty;
+                }
                 DestroyHandle();
                 _disposed = true;
             }

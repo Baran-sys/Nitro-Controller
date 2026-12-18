@@ -107,6 +107,12 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Display duration of the mode-change toast in milliseconds (800-5000).</summary>
         public int ModeToastDurationMs { get; set; } = 1800;
+
+        /// <summary>Keep MainWindow and tool windows pinned open on focus loss.</summary>
+        public bool WindowPinned { get; set; } = false;
+
+        /// <summary>Enable Ctrl+Alt+P global toggle shortcut in addition to Nitro/Predator key.</summary>
+        public bool GlobalToggleShortcutEnabled { get; set; } = true;
     }
 
     public sealed class DisplayConfig

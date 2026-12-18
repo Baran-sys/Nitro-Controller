@@ -21,6 +21,12 @@ public sealed class GameProfile
     [JsonIgnore] public bool HasGpuOffsets => GpuDeltaWatts.HasValue && GpuDynamicBoostWatts.HasValue && PlatformPowerOffsetWatts.HasValue;
     public bool ApplyCpuBoost { get; set; }
     public int? CpuBoostMode { get; set; }
+    public string? FanControlModeOverride { get; set; } // null = Default, or "Auto" / "Max" / "Custom"
+    public int? GpuThermalTargetCelsius { get; set; }
+    public int? RefreshRateHz { get; set; }
+    public bool? LcdOverdriveOverride { get; set; }
+    public string? DtsPresetKey { get; set; }
+    public bool? KeyboardLightingOff { get; set; }
     public GameProfile Copy() => (GameProfile)MemberwiseClone();
     [JsonIgnore] public string ExeName => Path.GetFileName(ExecutablePath);
     [JsonIgnore] public string ModeTitle => ProfileManager.ModeToProfileName(PowerMode);

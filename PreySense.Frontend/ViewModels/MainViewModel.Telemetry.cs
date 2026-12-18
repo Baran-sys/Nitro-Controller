@@ -117,6 +117,7 @@ public partial class MainViewModel
                 }
             }
             UpdateBatteryCalibrationProgress(bpReading);
+            CheckOneTimeFullChargeAutoReset(bpReading);
         }
         if (snapshot.IsValid && snapshot.GpuTemp is > 0 && PreySense.Gpu.GpuThermalTargetController.HasPendingTarget)
         {

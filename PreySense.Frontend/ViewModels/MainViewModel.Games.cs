@@ -12,10 +12,12 @@ public partial class MainViewModel
     public ObservableCollection<GameProfile> GameProfiles { get; } = new();
     public double GameListHeight => 5 * 32 + 2;
     public IReadOnlyList<string> GameModeNames => AvailableSourceProfileNames;
+    public IReadOnlyList<string> GameFanOverrideNames { get; } = ["Default", "Auto", "Max", "Custom"];
     public IReadOnlyList<string> GameCpuBoostNames => CpuBoostModeNames.Select(LocalizationService.Translate).ToArray();
     [ObservableProperty] private bool _isGameModeEnabled;
     [ObservableProperty] private GameProfile? _selectedGameProfile;
     [ObservableProperty] private string _selectedGameModeName = "";
+    [ObservableProperty] private string _selectedGameFanOverride = "Default";
     [ObservableProperty] private bool _selectedGameEnabled = true;
     [ObservableProperty] private string _gameModeStatus = "";
     public bool HasSelectedGameProfile => SelectedGameProfile != null;
@@ -130,8 +132,19 @@ public partial class MainViewModel
             return;
         }
         _loadingGameProfile = true;
-        try { SelectedGameModeName = value.ModeTitle; SelectedGameEnabled = value.Enabled; }
+        try
+        {
+            SelectedGameModeName = value.ModeTitle;
+            SelectedGameEnabled = value.Enabled;
+            SelectedGameFanOverride = string.IsNullOrWhiteSpace(value.FanControlModeOverride) ? "Default" : value.FanControlModeOverride;
+        }
         finally { _loadingGameProfile = false; }
+    }
+
+    partial void OnSelectedGameFanOverrideChanged(string value)
+    {
+        if (_loadingGameProfile || SelectedGameProfile == null) return;
+        SelectedGameProfile.FanControlModeOverride = string.Equals(value, "Default", StringComparison.OrdinalIgnoreCase) ? null : value;
     }
 
     partial void OnSelectedGameModeNameChanged(string value)

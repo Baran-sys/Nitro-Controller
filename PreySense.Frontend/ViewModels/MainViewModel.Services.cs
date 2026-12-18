@@ -263,6 +263,114 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private bool _isKeepAwakeEnabled = false;
         [ObservableProperty] private bool _isShowCpuTempInTrayEnabled = false;
         [ObservableProperty] private bool _isModeFlashEnabled = true;
+        [ObservableProperty] private bool _isWindowPinned = false;
+        [ObservableProperty] private bool _isWinKeyLocked = false;
+        [ObservableProperty] private bool _isGlobalHotkeyEnabled = true;
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(OneTimeFullChargeActionText))]
+        private bool _isOneTimeFullChargeActive = false;
+
+        public string OneTimeFullChargeActionText => LocalizationService.Translate(IsOneTimeFullChargeActive ? "Cancel" : "Start");
+        public bool IsRgbControlSupported => _hw?.IsRgbAvailable ?? false;
+
+        [RelayCommand]
+        public void ToggleWindowPinned()
+        {
+            IsWindowPinned = !IsWindowPinned;
+        }
+
+        partial void OnIsWindowPinnedChanged(bool value)
+        {
+            if (_disposed || _isRestoringSession) return;
+            try { PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.WindowPinned = value); } catch { }
+            DiagnosticMessage = LocalizationService.Translate(value ? "Window pinned open." : "Window auto-hide restored.");
+        }
+
+        partial void OnIsWinKeyLockedChanged(bool value)
+        {
+            Services.KeyboardHook.WinKeyLocked = value;
+            if (_disposed || _isRestoringSession) return;
+            DiagnosticMessage = LocalizationService.Translate(value ? "Windows key locked." : "Windows key unlocked.");
+        }
+
+        partial void OnIsGlobalHotkeyEnabledChanged(bool value)
+        {
+            Services.KeyboardHook.GlobalToggleShortcutEnabled = value;
+            if (_disposed || _isRestoringSession) return;
+            try { PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.GlobalToggleShortcutEnabled = value); } catch { }
+        }
+
+        [RelayCommand]
+        public async Task ToggleOneTimeFullChargeAsync()
+        {
+            if (_disposed) return;
+            bool enable = !IsOneTimeFullChargeActive;
+            IsBusy = true;
+            try
+            {
+                bool ok = await Task.Run(() => _hw.SetBatteryChargeLimit(enable ? 0 : (IsBatteryLimitEnabled ? 1 : 0)));
+                if (_disposed) return;
+                if (!ok)
+                {
+                    DiagnosticMessage = LocalizationService.Translate("Could not update battery charge limit.");
+                    return;
+                }
+
+                IsOneTimeFullChargeActive = enable;
+                BatteryLimitPercent = enable || !IsBatteryLimitEnabled ? 100 : 80;
+                DiagnosticMessage = LocalizationService.Translate(enable
+                    ? "One-time 100% charge active — will return to 80% automatically when full or unplugged."
+                    : "One-time 100% charge cancelled; 80% limit restored.");
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        internal void CheckOneTimeFullChargeAutoReset(PreySense.Battery.BatteryPowerReading reading)
+        {
+            if (!IsOneTimeFullChargeActive || _disposed) return;
+            bool fullReached = reading.BatteryPercent is float pct && !float.IsNaN(pct) && pct >= 99.0f;
+            bool unplugged = !reading.IsAcConnected;
+            if (!fullReached && !unplugged) return;
+
+            IsOneTimeFullChargeActive = false;
+            if (IsBatteryLimitEnabled)
+            {
+                BatteryLimitPercent = 80;
+                _ = Task.Run(() => _hw.SetBatteryChargeLimit(1));
+                DiagnosticMessage = LocalizationService.Translate("One-time 100% charge complete — 80% battery limit restored.");
+            }
+        }
+
+        internal string GetActiveFanControlModeLabel()
+        {
+            var profile = PreySense.Mode.FanCurveStorage.Load((byte)ActivePowerMode);
+            return profile.ControlMode switch
+            {
+                PreySense.Mode.FanControlMode.Max => "Max",
+                PreySense.Mode.FanControlMode.Custom => "Custom",
+                _ => "Auto"
+            };
+        }
+
+        public async Task ApplyQuickFanModeAsync(string modeName)
+        {
+            if (_disposed) return;
+            var mode = modeName switch
+            {
+                "Max" => PreySense.Mode.FanControlMode.Max,
+                "Custom" => PreySense.Mode.FanControlMode.Custom,
+                _ => PreySense.Mode.FanControlMode.Auto
+            };
+            byte active = (byte)ActivePowerMode;
+            var profile = PreySense.Mode.FanCurveStorage.Load(active);
+            profile.ControlMode = mode;
+            PreySense.Mode.FanCurveStorage.Save(active, profile);
+            try { await ApplyFanProfileAsync(); }
+            catch (Exception ex) { AppLogger.Log($"ApplyQuickFanModeAsync({modeName}): {ex.Message}"); }
+        }
 
         public IReadOnlyList<string> ModeToastPositionOptions { get; } =
             new[] { "Bottom Center", "Top Center", "Top Right", "Bottom Right", "Off" };

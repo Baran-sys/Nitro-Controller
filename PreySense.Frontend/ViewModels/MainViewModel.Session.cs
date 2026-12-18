@@ -125,6 +125,9 @@ namespace PreySense.Frontend.ViewModels
                 IsKeepAwakeEnabled = cfg.General.KeepAwakeEnabled;
                 IsShowCpuTempInTrayEnabled = cfg.General.ShowCpuTempInTray;
                 IsModeFlashEnabled = cfg.General.ModeFlashEnabled;
+                IsWindowPinned = cfg.General.WindowPinned;
+                IsGlobalHotkeyEnabled = cfg.General.GlobalToggleShortcutEnabled;
+                Services.KeyboardHook.GlobalToggleShortcutEnabled = cfg.General.GlobalToggleShortcutEnabled;
                 SelectedModeToastPosition = ModeToastPositionToLabel(cfg.General.ModeToastPosition);
                 SelectedModeToastDuration = ModeToastDurationToLabel(cfg.General.ModeToastDurationMs);
                 IsAutoDowngradeOnPowerLossEnabled = cfg.Battery.AutoDowngradeOnPowerLoss;

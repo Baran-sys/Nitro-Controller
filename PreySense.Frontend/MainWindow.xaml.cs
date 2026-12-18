@@ -105,6 +105,37 @@ namespace PreySense.Frontend
                     _trayIconManager?.SetShowCpuTemperature(show, snap.IsValid ? snap.CpuTemp : null);
                 };
                 _trayIconManager?.SetShowCpuTemperature(vm.IsShowCpuTempInTrayEnabled);
+                _trayIconManager?.SetMenuCallbacks(new Services.TrayIconManager.TrayMenuCallbacks
+                {
+                    GetState = () =>
+                    {
+                        var modes = new List<(byte, string)>();
+                        foreach (byte m in PreySense.Mode.ProfileManager.AllModes)
+                        {
+                            if (vm.IsPowerModeSupported(m))
+                                modes.Add((m, LocalizationService.Translate(PreySense.Mode.ProfileManager.ModeToProfileName(m))));
+                        }
+                        return new Services.TrayIconManager.TrayMenuSnapshot(
+                            SupportedModes: modes,
+                            ActiveMode: (byte)vm.ActivePowerMode,
+                            ActiveFanMode: vm.GetActiveFanControlModeLabel(),
+                            IsBatteryLimitEnabled: vm.IsBatteryLimitEnabled,
+                            IsOneTimeFullChargeActive: vm.IsOneTimeFullChargeActive,
+                            IsOverlayActive: OverlayBridge.ShouldRun,
+                            IsKeepAwakeEnabled: vm.IsKeepAwakeEnabled,
+                            IsRgbAvailable: vm.HardwareService.IsRgbAvailable,
+                            IsKeyboardOff: vm.IsKeyboardLightingOff,
+                            IsWinKeyLocked: vm.IsWinKeyLocked);
+                    },
+                    OnSelectMode = mode => RunOnUi(() => { _ = vm.SetModeAsync(mode); }),
+                    OnSelectFanMode = modeName => RunOnUi(() => { _ = vm.ApplyQuickFanModeAsync(modeName); }),
+                    OnToggleBatteryLimit = () => RunOnUi(() => { _ = vm.ToggleBatteryLimitAsync(); }),
+                    OnToggleOneTimeFullCharge = () => RunOnUi(() => { _ = vm.ToggleOneTimeFullChargeAsync(); }),
+                    OnToggleOverlay = () => RunOnUi(OverlayBridge.Toggle),
+                    OnToggleKeepAwake = () => RunOnUi(vm.ToggleKeepAwake),
+                    OnToggleKeyboardOff = () => RunOnUi(vm.ToggleKeyboardLightingOff),
+                    OnToggleWinKeyLock = () => RunOnUi(() => vm.IsWinKeyLocked = !vm.IsWinKeyLocked)
+                });
                 PreySense.Core.Services.TelemetryCoordinator.SnapshotAvailable += OnTrayTelemetrySnapshot;
             }
             DataContext = vm;
@@ -193,8 +224,12 @@ namespace PreySense.Frontend
             RunOnUi(() =>
             {
                 if (_trayIconManager is null) return;
-                if (DataContext is ViewModels.MainViewModel vm && vm.IsShowCpuTempInTrayEnabled)
-                    _trayIconManager.UpdateCpuTemperature(snapshot.CpuTemp);
+                if (DataContext is ViewModels.MainViewModel vm)
+                {
+                    _trayIconManager.UpdateLiveTooltip(vm.PowerModeName, snapshot.CpuTemp, snapshot.GpuTemp, snapshot.CpuRpm);
+                    if (vm.IsShowCpuTempInTrayEnabled)
+                        _trayIconManager.UpdateCpuTemperature(snapshot.CpuTemp);
+                }
             });
         }
 
