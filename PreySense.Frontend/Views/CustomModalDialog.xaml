@@ -46,6 +46,21 @@
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextPrimaryBrush}"
                            Margin="0,2,0,0"/>
+                <StackPanel x:Name="ProgressPanel" Visibility="Collapsed" Margin="0,12,0,0">
+                    <ProgressBar x:Name="ModalProgressBar"
+                                 Height="8"
+                                 Minimum="0"
+                                 Maximum="100"
+                                 Value="0"
+                                 Foreground="{DynamicResource AccentBrush}"
+                                 Background="{DynamicResource BorderSecondBrush}"
+                                 BorderThickness="0"/>
+                    <TextBlock x:Name="ProgressDetailText"
+                               Margin="0,6,0,0"
+                               FontSize="{DynamicResource FontSizeCaption}"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               HorizontalAlignment="Right"/>
+                </StackPanel>
             </StackPanel>
 
             <Border Grid.Row="2" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderSecondBrush}" BorderThickness="0,1,0,0">

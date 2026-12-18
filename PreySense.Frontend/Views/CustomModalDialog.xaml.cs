@@ -6,6 +6,46 @@ namespace PreySense.Frontend.Views
     {
         private bool? _result;
         public bool AllowClose { get; set; } = true;
+        public Action? OnCancelRequested { get; set; }
+
+        public bool ShowProgress
+        {
+            get => ProgressPanel.Visibility == Visibility.Visible;
+            set => ProgressPanel.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        public bool ShowConfirmButton
+        {
+            get => ConfirmButton.Visibility == Visibility.Visible;
+            set
+            {
+                ConfirmButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+                UpdateButtonsColumns();
+            }
+        }
+
+        public void UpdateProgress(double percent, string? detail = null, bool indeterminate = false)
+        {
+            if (!Dispatcher.CheckAccess())
+            {
+                _ = Dispatcher.BeginInvoke(() => UpdateProgress(percent, detail, indeterminate));
+                return;
+            }
+
+            ProgressPanel.Visibility = Visibility.Visible;
+            ModalProgressBar.IsIndeterminate = indeterminate;
+            if (!indeterminate)
+                ModalProgressBar.Value = Math.Clamp(percent, 0, 100);
+            if (detail is not null)
+                ProgressDetailText.Text = detail;
+        }
+
+        private void UpdateButtonsColumns()
+        {
+            int count = (CancelButton.Visibility == Visibility.Visible ? 1 : 0)
+                      + (ConfirmButton.Visibility == Visibility.Visible ? 1 : 0);
+            ButtonsPanel.Columns = Math.Max(1, count);
+        }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
@@ -76,7 +116,7 @@ namespace PreySense.Frontend.Views
             set
             {
                 CancelButton.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
-                ButtonsPanel.Columns = value ? 2 : 1;
+                UpdateButtonsColumns();
             }
         }
 
@@ -89,6 +129,12 @@ namespace PreySense.Frontend.Views
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
             _result = false;
+            if (OnCancelRequested is not null)
+            {
+                CancelButton.IsEnabled = false;
+                OnCancelRequested.Invoke();
+                return;
+            }
             Close();
         }
 

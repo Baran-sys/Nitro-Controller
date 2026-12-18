@@ -21,11 +21,22 @@ namespace PreySense.Gpu
 
         public NvidiaGpuControl()
         {
-            _internalGpu = GetInternalDiscreteGpu();
+            // Never wake a sleeping D3cold dGPU at construction time; resolve lazily once PnP reports D0.
+            if (PreySense.Helpers.DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") == 1)
+                _internalGpu = GetInternalDiscreteGpu();
         }
 
-        public void RefreshDevice() => _internalGpu = GetInternalDiscreteGpu();
-        public bool IsValid => _internalGpu != null;
+        private static bool IsNvidiaPnpAwake() =>
+            PreySense.Helpers.DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") == 1;
+
+        private static PhysicalGPU? EnsureInternalGpuAwake()
+        {
+            if (!IsNvidiaPnpAwake()) return null;
+            return _internalGpu ??= GetInternalDiscreteGpu();
+        }
+
+        public void RefreshDevice() => _internalGpu = IsNvidiaPnpAwake() ? GetInternalDiscreteGpu() : null;
+        public bool IsValid => _internalGpu != null || IsNvidiaPnpAwake();
         public bool IsNvidia => IsValid;
         public string FullName => _internalGpu != null ? _internalGpu.FullName : "NVIDIA GPU";
 
@@ -39,10 +50,12 @@ namespace PreySense.Gpu
         private GpuState GetGpuState(out PerformanceStateId perfState)
         {
             perfState = PerformanceStateId.Undefined;
-            if (!IsValid) return GpuState.Off;
+            if (!IsNvidiaPnpAwake()) return GpuState.Asleep;
+            var gpu = EnsureInternalGpuAwake();
+            if (gpu is null) return GpuState.Off;
             try
             {
-                perfState = GPUApi.GetCurrentPerformanceState(_internalGpu!.Handle);
+                perfState = GPUApi.GetCurrentPerformanceState(gpu.Handle);
                 if (verboseLog) AppLogger.Log($"GPU: {perfState}");
                 return GpuState.Active;
             }
@@ -152,8 +165,8 @@ namespace PreySense.Gpu
 
         public void KillGPUApps()
         {
-            if (!IsValid) return;
-            PhysicalGPU internalGpu = _internalGpu!;
+            var internalGpu = EnsureInternalGpuAwake();
+            if (internalGpu is null) return;
 
             int currentPid = Process.GetCurrentProcess().Id;
 
@@ -161,6 +174,7 @@ namespace PreySense.Gpu
             {
                 Process[] processes = internalGpu.GetActiveApplications();
                 foreach (Process process in processes)
+                {
                     try
                     {
                         if (process.Id == currentPid) continue;
@@ -174,6 +188,11 @@ namespace PreySense.Gpu
                     {
                         AppLogger.Log(ex.Message);
                     }
+                    finally
+                    {
+                        process.Dispose();
+                    }
+                }
             }
             catch (Exception ex)
             {
@@ -181,42 +200,46 @@ namespace PreySense.Gpu
             }
         }
 
-        private static bool RunPowershellCommand(string script, int timeoutMs = 0)
+        private static void ControlService(string serviceName, bool startAfterStop, int timeoutMs = 15000)
         {
             try
             {
-                var startInfo = new ProcessStartInfo
+                using var sc = new System.ServiceProcess.ServiceController(serviceName);
+                var timeout = TimeSpan.FromMilliseconds(timeoutMs);
+                if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Stopped
+                    && sc.Status != System.ServiceProcess.ServiceControllerStatus.StopPending)
                 {
-                    FileName = "powershell",
-                    Arguments = $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                using var process = Process.Start(startInfo);
-                if (process != null)
-                {
-                    if (timeoutMs > 0) process.WaitForExit(timeoutMs);
-                    else process.WaitForExit();
+                    sc.Stop();
                 }
-                return true;
+                if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Stopped)
+                {
+                    try { sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, timeout); }
+                    catch (System.ServiceProcess.TimeoutException) { }
+                }
+
+                if (startAfterStop)
+                {
+                    sc.Start();
+                    try { sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Running, timeout); }
+                    catch (System.ServiceProcess.TimeoutException) { }
+                }
             }
             catch (Exception ex)
             {
-                AppLogger.Log(ex.ToString());
-                return false;
+                AppLogger.Log($"ControlService({serviceName}, restart={startAfterStop}): {ex.Message}");
             }
         }
 
         public static void RestartNVService()
         {
-            RunPowershellCommand(@"Restart-Service -Name 'NVDisplay.ContainerLocalSystem' -Force", 30000);
-            RunPowershellCommand(@"Restart-Service -Name 'NvContainerLocalSystem' -Force", 30000);
+            ControlService("NVDisplay.ContainerLocalSystem", startAfterStop: true);
+            ControlService("NvContainerLocalSystem", startAfterStop: true);
         }
 
         public static void StopNVService()
         {
-            RunPowershellCommand(@"Stop-Service -Name 'NvContainerLocalSystem' -Force", 30000);
-            RunPowershellCommand(@"Stop-Service -Name 'NVDisplay.ContainerLocalSystem' -Force", 30000);
+            ControlService("NvContainerLocalSystem", startAfterStop: false);
+            ControlService("NVDisplay.ContainerLocalSystem", startAfterStop: false);
         }
 
         private static PhysicalGPU? GetInternalDiscreteGpu()

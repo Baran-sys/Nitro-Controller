@@ -18,7 +18,41 @@ public readonly record struct GpuThermalTargetResult(bool Success, string Messag
 /// </summary>
 public static class GpuThermalTargetController
 {
+    private static readonly object PendingGate = new();
+    private static bool _hasPendingTarget;
+    private static int? _pendingTargetCelsius;
+
+    public static bool HasPendingTarget
+    {
+        get { lock (PendingGate) return _hasPendingTarget; }
+    }
+
     public static bool IsGpuAwake() => DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") == 1;
+
+    /// <summary>
+    /// Flushes a thermal target (or driver-default reset) that was deferred while the dGPU was in D3cold.
+    /// </summary>
+    public static GpuThermalTargetResult? TryFlushPendingTarget()
+    {
+        int? target;
+        lock (PendingGate)
+        {
+            if (!_hasPendingTarget) return null;
+            target = _pendingTargetCelsius;
+        }
+        if (!IsGpuAwake()) return null;
+
+        var result = Apply(target);
+        if (result.Success)
+        {
+            lock (PendingGate)
+            {
+                if (_hasPendingTarget && _pendingTargetCelsius == target)
+                    _hasPendingTarget = false;
+            }
+        }
+        return result;
+    }
 
     public static GpuThermalTargetLimits? TryReadLimits()
     {
@@ -55,7 +89,20 @@ public static class GpuThermalTargetController
     public static GpuThermalTargetResult Apply(int? targetCelsius)
     {
         if (!IsGpuAwake())
-            return new(false, "GPU is asleep (D3); thermal target deferred.");
+        {
+            lock (PendingGate)
+            {
+                _hasPendingTarget = true;
+                _pendingTargetCelsius = targetCelsius;
+            }
+            return new(false, "GPU is asleep (D3); thermal target queued until dGPU wakes.");
+        }
+
+        lock (PendingGate)
+        {
+            _hasPendingTarget = false;
+            _pendingTargetCelsius = null;
+        }
 
         if (TryReadLimits() is not { } limits)
             return new(false, "GPU does not expose an NVAPI thermal policy.");

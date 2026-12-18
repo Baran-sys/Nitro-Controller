@@ -12,31 +12,90 @@ namespace PreySense.Frontend
     public partial class App : Application
     {
         public static bool SuppressAutoHide { get; set; }
+        private const string SingleInstanceMutexName = "PreySenseApp_Unique_System_Mutex_999";
         private static Mutex? _singleInstanceMutex;
         private static EventWaitHandle? _showAppEvent;
         private static Thread? _showAppThread;
         private static volatile bool _exiting;
         private static bool _ownsSingleInstanceMutex;
         private static volatile bool _startupCompleted;
+        private static int _hardwareShutdownDone;
         private nint _direct3D11Module;
         private PreySense.Core.Services.FanGuardHost? _fanGuardHost;
+        private ViewModels.MainViewModel? _mainViewModel;
+
+        internal void NotifySleepState(bool enteringSleep)
+        {
+            try
+            {
+                if (enteringSleep) _fanGuardHost?.NotifySleep();
+                else _fanGuardHost?.NotifyResume();
+            }
+            catch { }
+        }
+
+        internal void PrepareForUpdateRestart()
+        {
+            _exiting = true;
+            try { _showAppEvent?.Set(); } catch (ObjectDisposedException) { }
+            ExecuteHardwareShutdownOnce(persistSession: true, fromUiThread: Dispatcher.CheckAccess());
+            ReleaseSingleInstanceMutex();
+        }
+
+        private static void ReleaseSingleInstanceMutex()
+        {
+            if (!_ownsSingleInstanceMutex) return;
+            _ownsSingleInstanceMutex = false;
+            try { _singleInstanceMutex?.ReleaseMutex(); } catch { }
+            try { _singleInstanceMutex?.Dispose(); } catch { }
+            _singleInstanceMutex = null;
+        }
+
+        /// <summary>
+        /// Single idempotent shutdown coordinator used by OnExit, ProcessExit, UnhandledException,
+        /// and update restarts. Never touches WPF UI objects off the UI thread and always restores
+        /// Direct-EC / WMI fans BEFORE tearing down CpuDriverRuntime or NVML.
+        /// </summary>
+        private void ExecuteHardwareShutdownOnce(bool persistSession, bool fromUiThread)
+        {
+            if (!_ownsSingleInstanceMutex && Interlocked.CompareExchange(ref _hardwareShutdownDone, 0, 0) == 0)
+            {
+                // Still allow running if PrepareForUpdateRestart already owned it, otherwise secondary instance exits untouched.
+            }
+            if (Interlocked.Exchange(ref _hardwareShutdownDone, 1) != 0)
+                return;
+
+            var vm = _mainViewModel;
+            if (vm is not null)
+            {
+                if (persistSession)
+                {
+                    try { vm.PersistSessionSettings(); } catch { }
+                }
+                // Release custom fans FIRST while CpuDriverRuntime / Direct-EC MMIO & WMI are still alive.
+                try { vm.ReleaseCustomFans(); } catch { }
+                try { vm.SmartBoost?.Reset(); } catch { }
+            }
+
+            if (fromUiThread)
+            {
+                try { Views.ModeToastWindow.Shutdown(); } catch { }
+            }
+
+            try { PreySense.Battery.KeepAwakeController.ReleaseAll(); } catch { }
+            try { _fanGuardHost?.Dispose(); } catch { }
+            _fanGuardHost = null;
+            try { PreySense.Gpu.NvidiaGpuControl.Shared.ResetClocks(); } catch { }
+            try { PreySense.Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling(); } catch { }
+            try { PreySense.Gpu.NvmlHelper.Shutdown(); } catch { }
+            // Dispose CpuDriverRuntime LAST so Direct-EC restoration above never loses MMIO access.
+            try { PreySense.Core.Hardware.CpuDriverRuntime.Dispose(); } catch { }
+        }
 
         private void EmergencyRestoreHardwareState()
         {
             if (!_ownsSingleInstanceMutex) return;
-            try
-            {
-                if (MainWindow?.DataContext is ViewModels.MainViewModel vm)
-                {
-                    try { vm.ReleaseCustomFans(); } catch { }
-                    try { vm.SmartBoost?.Reset(); } catch { }
-                }
-            }
-            catch { }
-            try { PreySense.Gpu.NvidiaGpuControl.Shared.ResetClocks(); } catch { }
-            try { PreySense.Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling(); } catch { }
-            try { PreySense.Gpu.NvmlHelper.Shutdown(); } catch { }
-            try { PreySense.Core.Hardware.CpuDriverRuntime.Dispose(); } catch { }
+            ExecuteHardwareShutdownOnce(persistSession: false, fromUiThread: false);
         }
 
         public App()
@@ -205,7 +264,8 @@ namespace PreySense.Frontend
                 return;
             }
 
-            if (e.Args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase)))
+            bool isUpdatedRestart = e.Args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
+            if (isUpdatedRestart)
             {
                 Services.UpdateCheckService.CleanupPreviousBackupExecutable();
             }
@@ -216,10 +276,10 @@ namespace PreySense.Frontend
                 if (MainWindow is MainWindow mainWindow) mainWindow.QueueAutoHide();
             };
 
-            // Single instance Mutex check
-            _singleInstanceMutex = new Mutex(true, "PreySenseApp_Unique_System_Mutex_999", out bool createdNew);
-            _ownsSingleInstanceMutex = createdNew;
-            if (!createdNew)
+            // Single instance Mutex check (with bounded handoff wait on --updated restarts)
+            bool acquiredMutex = TryAcquireSingleInstanceMutex(isUpdatedRestart ? 5000 : 0);
+            _ownsSingleInstanceMutex = acquiredMutex;
+            if (!acquiredMutex)
             {
                 try
                 {
@@ -290,8 +350,9 @@ namespace PreySense.Frontend
 
             var mainWindow = new MainWindow();
             MainWindow = mainWindow;
+            _mainViewModel = mainWindow.DataContext as ViewModels.MainViewModel;
             // Hidden launches must initialize without waiting for WPF Loaded.
-            ((ViewModels.MainViewModel)mainWindow.DataContext).NotifyApplicationReady();
+            _mainViewModel?.NotifyApplicationReady();
             Services.OverlayBridge.StartIfNeeded();
 
             // Background update check scheduled after startup
@@ -336,10 +397,48 @@ namespace PreySense.Frontend
             _startupCompleted = true;
         }
 
+        private static bool TryAcquireSingleInstanceMutex(int maxWaitMs)
+        {
+            var mutex = new Mutex(false, SingleInstanceMutexName);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                while (true)
+                {
+                    try
+                    {
+                        int remaining = maxWaitMs <= 0 ? 0 : Math.Max(0, maxWaitMs - (int)sw.ElapsedMilliseconds);
+                        if (mutex.WaitOne(remaining))
+                        {
+                            _singleInstanceMutex = mutex;
+                            return true;
+                        }
+                    }
+                    catch (AbandonedMutexException)
+                    {
+                        _singleInstanceMutex = mutex;
+                        return true;
+                    }
+
+                    if (sw.ElapsedMilliseconds >= maxWaitMs)
+                    {
+                        mutex.Dispose();
+                        return false;
+                    }
+                    Thread.Sleep(50);
+                }
+            }
+            catch
+            {
+                mutex.Dispose();
+                return false;
+            }
+        }
+
         protected override void OnExit(ExitEventArgs e)
         {
             _exiting = true;
-            if (!_ownsSingleInstanceMutex)
+            if (!_ownsSingleInstanceMutex && Interlocked.CompareExchange(ref _hardwareShutdownDone, 0, 0) == 0)
             {
                 // Secondary instance exiting after signaling primary: do NOT touch hardware state.
                 _singleInstanceMutex?.Dispose();
@@ -350,27 +449,14 @@ namespace PreySense.Frontend
             try { _showAppEvent?.Set(); } catch (ObjectDisposedException) { }
             try
             {
-                if (MainWindow?.DataContext is ViewModels.MainViewModel vm)
-                {
-                    vm.PersistSessionSettings();
-                    vm.ReleaseCustomFans();
-                    vm.SmartBoost?.Reset();
-                }
-                Views.ModeToastWindow.Shutdown();
-                PreySense.Battery.KeepAwakeController.ReleaseAll();
-                try { _fanGuardHost?.Dispose(); } catch { }
-                _fanGuardHost = null;
-                PreySense.Gpu.NvidiaGpuControl.Shared.ResetClocks();
-                PreySense.Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling();
-                PreySense.Gpu.NvmlHelper.Shutdown();
-                PreySense.Core.Hardware.CpuDriverRuntime.Dispose();
+                ExecuteHardwareShutdownOnce(persistSession: true, fromUiThread: true);
             }
             catch (Exception ex) { AppLogger.Error($"Application exit cleanup failed: {ex}"); }
             finally
             {
-                _showAppEvent?.Dispose();
-                if (_ownsSingleInstanceMutex) _singleInstanceMutex?.ReleaseMutex();
-                _singleInstanceMutex?.Dispose();
+                try { _showAppEvent?.Dispose(); } catch { }
+                _showAppEvent = null;
+                ReleaseSingleInstanceMutex();
             }
 
             try { base.OnExit(e); }

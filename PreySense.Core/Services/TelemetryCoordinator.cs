@@ -539,10 +539,13 @@ public static class TelemetryCoordinator
         }
     }
 
+    private static int _resetGeneration;
+
     public static void Reset()
     {
         lock (SyncLock)
         {
+            Interlocked.Increment(ref _resetGeneration);
             MasterTimer.Stop();
 
             SnapshotAvailable = null;
@@ -575,17 +578,24 @@ public static class TelemetryCoordinator
         }
     }
 
-    /// <summary>Reads the shared thermal snapshot without issuing hardware queries.</summary>
-    public static HardwareTelemetry GetFanTemperaturesSnapshot() =>
-        IsThermalExpired(EffectiveStaleSeconds(MaxThermalStalenessSeconds))
-            ? new HardwareTelemetry(-1, -1, -1, -1, -1, -1, float.NaN, false, 0, PowerSource: PowerSourceKind.Unknown)
-            : CurrentSnapshot.ToHardwareTelemetry();
+    /// <summary>Reads the shared thermal snapshot atomically under lock without issuing hardware queries.</summary>
+    public static HardwareTelemetry GetFanTemperaturesSnapshot()
+    {
+        lock (SyncLock)
+        {
+            return IsThermalExpired(EffectiveStaleSeconds(MaxThermalStalenessSeconds))
+                ? new HardwareTelemetry(-1, -1, -1, -1, -1, -1, float.NaN, false, 0, PowerSource: PowerSourceKind.Unknown)
+                : _currentSnapshot.ToHardwareTelemetry();
+        }
+    }
 
     /// <summary>Samples once at most per second, including explicit requests and timer ticks.</summary>
     public static void Poll()
     {
         if (!HasActiveDemand || RequestedMetrics == TelemetryMetrics.None) return;
         if (Interlocked.Exchange(ref _pollInProgress, 1) != 0) return;
+
+        int startResetGen = Volatile.Read(ref _resetGeneration);
 
         Func<TelemetrySnapshot>? fullSampler;
         Func<TelemetrySnapshot>? fanOnlySampler;
@@ -690,15 +700,24 @@ public static class TelemetryCoordinator
             {
                 lock (SyncLock)
                 {
-                    _currentSnapshot = snapshot;
-                    // A busy hardware gate only invalidates stale data; it does not consume a sampling interval.
-                    if (sampled)
+                    // Discard result if Reset() ran while this poll was executing.
+                    if (Volatile.Read(ref _resetGeneration) != startResetGen)
                     {
-                        _lastPollTicks = _customTimestampProvider != null ? _customTimestampProvider() : Stopwatch.GetTimestamp();
-                        UpdateAdaptiveIdleStabilityLocked(snapshot);
+                        producedSnapshot = false;
+                    }
+                    else
+                    {
+                        _currentSnapshot = snapshot;
+                        // A busy hardware gate only invalidates stale data; it does not consume a sampling interval.
+                        if (sampled)
+                        {
+                            _lastPollTicks = _customTimestampProvider != null ? _customTimestampProvider() : Stopwatch.GetTimestamp();
+                            UpdateAdaptiveIdleStabilityLocked(snapshot);
+                        }
                     }
                 }
-                Interlocked.Increment(ref TelemetryInstrumentation.TotalSnapshotsProduced);
+                if (producedSnapshot)
+                    Interlocked.Increment(ref TelemetryInstrumentation.TotalSnapshotsProduced);
             }
         }
         finally { Volatile.Write(ref _pollInProgress, 0); }
@@ -713,7 +732,7 @@ public static class TelemetryCoordinator
                 subscriber(snapshot);
                 Interlocked.Increment(ref TelemetryInstrumentation.TotalSnapshotsDelivered);
             }
-            catch (Exception ex) { Debug.WriteLine($"[TelemetryCoordinator] Subscriber failed: {ex.Message}"); }
+            catch (Exception ex) { AppLogger.Error($"[TelemetryCoordinator] Subscriber failed: {ex}"); }
         }
     }
 }

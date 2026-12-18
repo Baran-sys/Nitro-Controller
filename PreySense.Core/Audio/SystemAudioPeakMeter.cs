@@ -1,5 +1,5 @@
 using System;
-using System.Runtime.InteropServices;
+using PreySense.Core.Audio;
 
 namespace PreySense.Audio;
 
@@ -10,42 +10,10 @@ namespace PreySense.Audio;
 /// </summary>
 public sealed class SystemAudioPeakMeter : IDisposable
 {
-    private const uint CLSCTX_ALL = 23;
-    private const int ERender = 0;
-    private const int EConsole = 0;
-
-    private static readonly Guid ClsidMMDeviceEnumerator = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
-    private static readonly Guid IidIAudioMeterInformation = new("C02216F6-8C67-4B5B-9D00-D008E73E0064");
-
-    [ComImport]
-    [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDeviceEnumerator
-    {
-        [PreserveSig] int EnumAudioEndpoints(int dataFlow, uint dwStateMask, out IntPtr ppDevices);
-        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppEndpoint);
-    }
-
-    [ComImport]
-    [Guid("D666063F-1587-4E43-81F1-B948E807363F")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDevice
-    {
-        [PreserveSig] int Activate(ref Guid iid, uint dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
-    }
-
-    [ComImport]
-    [Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IAudioMeterInformation
-    {
-        [PreserveSig] int GetPeakValue(out float pfPeak);
-    }
-
     private readonly object _lock = new();
-    private IMMDeviceEnumerator? _enumerator;
-    private IMMDevice? _device;
-    private IAudioMeterInformation? _meter;
+    private CoreAudioInterop.IMMDeviceEnumerator? _enumerator;
+    private CoreAudioInterop.IMMDevice? _device;
+    private CoreAudioInterop.IAudioMeterInformation? _meter;
     private DateTime _lastInitAttemptUtc = DateTime.MinValue;
     private bool _disposed;
 
@@ -100,31 +68,44 @@ public sealed class SystemAudioPeakMeter : IDisposable
         _lastInitAttemptUtc = DateTime.UtcNow;
 
         ReleaseComObjectsLocked();
+        object? rawEnumerator = null;
+        object? meterObj = null;
         try
         {
-            var enumType = Type.GetTypeFromCLSID(ClsidMMDeviceEnumerator);
+            var enumType = Type.GetTypeFromCLSID(CoreAudioInterop.ClsidMMDeviceEnumerator);
             if (enumType == null) return false;
-            _enumerator = Activator.CreateInstance(enumType) as IMMDeviceEnumerator;
-            if (_enumerator == null) return false;
+            rawEnumerator = Activator.CreateInstance(enumType);
+            if (rawEnumerator is not CoreAudioInterop.IMMDeviceEnumerator enumerator)
+            {
+                CoreAudioInterop.SafeReleaseComObject(rawEnumerator);
+                return false;
+            }
+            _enumerator = enumerator;
+            rawEnumerator = null;
 
-            if (_enumerator.GetDefaultAudioEndpoint(ERender, EConsole, out _device) != 0 || _device == null)
+            if (_enumerator.GetDefaultAudioEndpoint(CoreAudioInterop.ERender, CoreAudioInterop.EConsole, out _device) != 0 || _device == null)
             {
                 ReleaseComObjectsLocked();
                 return false;
             }
 
-            Guid iid = IidIAudioMeterInformation;
-            if (_device.Activate(ref iid, CLSCTX_ALL, IntPtr.Zero, out object meterObj) != 0 || meterObj is not IAudioMeterInformation meter)
+            Guid iid = CoreAudioInterop.IidIAudioMeterInformation;
+            int hr = _device.Activate(ref iid, CoreAudioInterop.CLSCTX_ALL, IntPtr.Zero, out meterObj);
+            if (hr != 0 || meterObj is not CoreAudioInterop.IAudioMeterInformation meter)
             {
+                CoreAudioInterop.SafeReleaseComObject(meterObj);
                 ReleaseComObjectsLocked();
                 return false;
             }
 
             _meter = meter;
+            meterObj = null;
             return true;
         }
         catch
         {
+            CoreAudioInterop.SafeReleaseComObject(meterObj);
+            CoreAudioInterop.SafeReleaseComObject(rawEnumerator);
             ReleaseComObjectsLocked();
             return false;
         }
@@ -132,9 +113,12 @@ public sealed class SystemAudioPeakMeter : IDisposable
 
     private void ReleaseComObjectsLocked()
     {
-        if (_meter != null) { try { Marshal.FinalReleaseComObject(_meter); } catch { } _meter = null; }
-        if (_device != null) { try { Marshal.FinalReleaseComObject(_device); } catch { } _device = null; }
-        if (_enumerator != null) { try { Marshal.FinalReleaseComObject(_enumerator); } catch { } _enumerator = null; }
+        CoreAudioInterop.SafeReleaseComObject(_meter);
+        _meter = null;
+        CoreAudioInterop.SafeReleaseComObject(_device);
+        _device = null;
+        CoreAudioInterop.SafeReleaseComObject(_enumerator);
+        _enumerator = null;
     }
 
     public void Dispose()

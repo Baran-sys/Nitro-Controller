@@ -16,6 +16,9 @@ namespace PreySense.Frontend.ViewModels
     {
         private bool _sessionHooksAttached;
         private bool _isRestoringSession;
+        private ModernStandbyWatcher? _modernStandbyWatcher;
+        private long _lastSuspendHandledTicks;
+        private long _lastResumeHandledTicks;
         private readonly TaskCompletionSource _applicationReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal void NotifyApplicationReady() => _applicationReady.TrySetResult();
 
@@ -26,6 +29,9 @@ namespace PreySense.Frontend.ViewModels
 
             SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
             SystemEvents.SessionEnding += OnSessionEnding;
+            _modernStandbyWatcher = new ModernStandbyWatcher(
+                onSuspend: HandleSystemSuspendOnce,
+                onResume: HandleSystemResumeOnce);
             _sessionHooksAttached = true;
         }
 
@@ -36,7 +42,60 @@ namespace PreySense.Frontend.ViewModels
 
             SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged;
             SystemEvents.SessionEnding -= OnSessionEnding;
+            try { _modernStandbyWatcher?.Dispose(); } catch { }
+            _modernStandbyWatcher = null;
             _sessionHooksAttached = false;
+        }
+
+        private void HandleSystemSuspendOnce()
+        {
+            long now = Environment.TickCount64;
+            long prev = System.Threading.Interlocked.Exchange(ref _lastSuspendHandledTicks, now);
+            if (prev > 0 && now - prev < 1500)
+                return;
+
+            try
+            {
+                if (System.Windows.Application.Current is App app)
+                    app.NotifySleepState(enteringSleep: true);
+            }
+            catch { }
+            try
+            {
+                ReleaseCustomFans();
+                _hw.RestoreDirectEcFansToAuto();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"HandleSystemSuspendOnce fan restore: {ex.Message}");
+            }
+        }
+
+        private void HandleSystemResumeOnce()
+        {
+            long now = Environment.TickCount64;
+            long prev = System.Threading.Interlocked.Exchange(ref _lastResumeHandledTicks, now);
+            if (prev > 0 && now - prev < 1500)
+                return;
+
+            try
+            {
+                if (System.Windows.Application.Current is App app)
+                    app.NotifySleepState(enteringSleep: false);
+            }
+            catch { }
+
+            PreySense.Core.Services.CpuUsageMonitor.InvalidateBaseline();
+            PreySense.Core.Services.TelemetryCoordinator.InvalidateCurrentSnapshot();
+            TriggerDisplayStateRefresh();
+
+            _ = System.Windows.Application.Current?.Dispatcher.InvokeAsync(async () =>
+            {
+                if (_disposed)
+                    return;
+                await RestoreSessionSettingsAsync("resume");
+                ScheduleStaggeredResumeReapply();
+            });
         }
 
         private void LoadSessionPreferences()
@@ -333,32 +392,14 @@ namespace PreySense.Frontend.ViewModels
 
             if (e.Mode == PowerModes.Suspend)
             {
-                try
-                {
-                    ReleaseCustomFans();
-                    _hw.RestoreDirectEcFansToAuto();
-                }
-                catch (Exception ex)
-                {
-                    AppLogger.Log($"OnSystemPowerModeChanged Suspend fan restore: {ex.Message}");
-                }
+                HandleSystemSuspendOnce();
                 return;
             }
 
             if (e.Mode != PowerModes.Resume)
                 return;
 
-            PreySense.Core.Services.CpuUsageMonitor.InvalidateBaseline();
-            PreySense.Core.Services.TelemetryCoordinator.InvalidateCurrentSnapshot();
-            TriggerDisplayStateRefresh();
-
-            _ = App.Current?.Dispatcher.InvokeAsync(async () =>
-            {
-                if (_disposed)
-                    return;
-                await RestoreSessionSettingsAsync("resume");
-                ScheduleStaggeredResumeReapply();
-            });
+            HandleSystemResumeOnce();
         }
 
         internal int[]? ResumeReapplyDelaysMs { get; set; }
@@ -405,13 +446,25 @@ namespace PreySense.Frontend.ViewModels
                         if (token.IsCancellationRequested || _disposed)
                             return;
 
-                        byte targetMode = ActivePowerMode;
-                        if (PreySense.Mode.ProfileManager.IsSupportedMode(targetMode))
-                            _hw.SetPowerMode(targetMode);
-                        if (IsBatteryLimitEnabled)
-                            _hw.SetBatteryChargeLimit(1);
-                        _hw.InvalidateFanTargets();
-                        RestoreFanMode();
+                        if (!await TryEnterModeSwitchGateAsync().ConfigureAwait(false))
+                            return;
+                        try
+                        {
+                            if (token.IsCancellationRequested || _disposed)
+                                return;
+
+                            byte targetMode = ActivePowerMode;
+                            if (PreySense.Mode.ProfileManager.IsSupportedMode(targetMode))
+                                RestoreSavedPowerMode(targetMode);
+                            if (IsBatteryLimitEnabled && !IsBatteryCalibrationRunning)
+                                _hw.SetBatteryChargeLimit(1);
+                            _hw.InvalidateFanTargets();
+                            RestoreFanMode();
+                        }
+                        finally
+                        {
+                            ExitModeSwitchGate();
+                        }
                     }
                 }
                 catch (OperationCanceledException) { }

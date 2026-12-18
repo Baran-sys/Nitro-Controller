@@ -12,6 +12,7 @@ namespace PreySense.Frontend
     {
         private Services.KeyboardHook? _keyboardHook;
         private Services.TrayIconManager? _trayIconManager;
+        private System.Windows.Interop.HwndSource? _hwndSource;
         private Services.HidDeviceArrivalWatcher? _hidArrivalWatcher;
         private bool _isExplicitExit = false;
         private readonly WindowVisibilitySession<Window> _visibilitySession = new();
@@ -67,8 +68,8 @@ namespace PreySense.Frontend
                 catch { }
 
                 _trayIconManager = new Services.TrayIconManager(hWnd, onOpen: ShowAndRestore, onQuit: QuitApplication, initiallyVisible: initialTrayVisible);
-                var source = System.Windows.Interop.HwndSource.FromHwnd(hWnd);
-                source?.AddHook(_trayIconManager.WndProc);
+                _hwndSource = System.Windows.Interop.HwndSource.FromHwnd(hWnd);
+                _hwndSource?.AddHook(_trayIconManager.WndProc);
                 try { _hidArrivalWatcher = new Services.HidDeviceArrivalWatcher(hWnd); } catch { }
             }
 
@@ -176,6 +177,9 @@ namespace PreySense.Frontend
                 _keyboardHook?.Dispose();
                 _keyboardHook = null;
                 PreySense.Core.Services.TelemetryCoordinator.SnapshotAvailable -= OnTrayTelemetrySnapshot;
+                if (_hwndSource is not null && _trayIconManager is not null)
+                    _hwndSource.RemoveHook(_trayIconManager.WndProc);
+                _hwndSource = null;
                 _trayIconManager?.Dispose();
                 _trayIconManager = null;
                 OverlayBridge.Dispose();
@@ -186,8 +190,12 @@ namespace PreySense.Frontend
         private void OnTrayTelemetrySnapshot(PreySense.Core.Services.TelemetrySnapshot snapshot)
         {
             if (_trayIconManager is null || !snapshot.IsValid) return;
-            if (DataContext is ViewModels.MainViewModel vm && vm.IsShowCpuTempInTrayEnabled)
-                _trayIconManager.UpdateCpuTemperature(snapshot.CpuTemp);
+            RunOnUi(() =>
+            {
+                if (_trayIconManager is null) return;
+                if (DataContext is ViewModels.MainViewModel vm && vm.IsShowCpuTempInTrayEnabled)
+                    _trayIconManager.UpdateCpuTemperature(snapshot.CpuTemp);
+            });
         }
 
         private void RunOnUi(Action action)

@@ -3,7 +3,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using PreySense.Helpers;
@@ -16,17 +18,79 @@ namespace PreySense.Frontend.Services
         public static string DisplayVersion => "v" + CurrentVersion;
         private const string LatestReleaseApi = "https://api.github.com/repos/Baran-sys/PreySense-Nitro/releases/latest";
         private const string ReleasesUrl = "https://github.com/Baran-sys/PreySense-Nitro/releases";
-        private const long MinPlausibleExeBytes = 1024 * 1024;       // 1 MB
+        private const string AllowedRepoPrefix = "https://github.com/Baran-sys/PreySense-Nitro/";
+        private const long MinPlausibleExeBytes = 1024 * 1024;        // 1 MB
         private const long MaxPlausibleExeBytes = 400L * 1024 * 1024; // 400 MB
+        private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(5);
 
-        private static readonly HttpClient SharedHttpClient = CreateHttpClient();
+        private static readonly HttpClient MetadataHttpClient = CreateHttpClient(TimeSpan.FromSeconds(15));
+        private static readonly HttpClient DownloadHttpClient = CreateHttpClient(Timeout.InfiniteTimeSpan);
+        private static int _checkInFlight;
+        private static readonly object _pendingLock = new();
+        private static PendingUpdateInfo? _pendingUpdate;
+        private static bool _pendingPromptShown;
 
-        private static HttpClient CreateHttpClient()
+        private sealed record PendingUpdateInfo(
+            string LatestTag,
+            string ReleaseUrl,
+            string? ExeDownloadUrl,
+            string? ExpectedSha256,
+            bool CanAutoInstall);
+
+        private static HttpClient CreateHttpClient(TimeSpan timeout)
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+            var client = new HttpClient { Timeout = timeout };
             client.DefaultRequestHeaders.UserAgent.ParseAdd("PreySense");
             client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             return client;
+        }
+
+        /// <summary>
+        /// Sanitizes a release tag for safe inclusion in a local file name (no path traversal or invalid chars).
+        /// </summary>
+        public static string SanitizeFileToken(string? tag)
+        {
+            if (string.IsNullOrWhiteSpace(tag))
+                return "update";
+
+            var sb = new StringBuilder(Math.Min(tag.Length, 32));
+            foreach (char c in tag)
+            {
+                bool safe = (c is >= '0' and <= '9')
+                         || (c is >= 'a' and <= 'z')
+                         || (c is >= 'A' and <= 'Z')
+                         || c == '.' || c == '-' || c == '_';
+                sb.Append(safe ? c : '_');
+                if (sb.Length >= 32) break;
+            }
+
+            string result = sb.ToString().Trim('.', '_', '-');
+            return string.IsNullOrWhiteSpace(result) ? "update" : result;
+        }
+
+        /// <summary>
+        /// Validates that a GitHub release page URL points strictly to the official PreySense-Nitro repository over HTTPS.
+        /// </summary>
+        public static bool IsAllowedReleasePageUrl(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return false;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)) return false;
+            if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+            return uri.AbsoluteUri.StartsWith(AllowedRepoPrefix, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Validates that an asset download URL comes from official GitHub release hosts over HTTPS.
+        /// </summary>
+        public static bool IsAllowedDownloadUrl(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return false;
+            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)) return false;
+            if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+            if (uri.AbsoluteUri.StartsWith("https://github.com/Baran-sys/PreySense-Nitro/releases/download/", StringComparison.OrdinalIgnoreCase))
+                return true;
+            return string.Equals(uri.Host, "objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(uri.Host, "release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -158,11 +222,50 @@ namespace PreySense.Frontend.Services
             catch { }
         }
 
-        public static async Task CheckForUpdatesAsync(bool isManualCheck = false)
+        /// <summary>
+        /// If a background startup check discovered an update while the app was hidden (--minimized),
+        /// presents the prompt once the user opens the main window.
+        /// </summary>
+        public static async Task TryPromptPendingUpdateAsync()
         {
+            PendingUpdateInfo? pending;
+            lock (_pendingLock)
+            {
+                if (_pendingUpdate is null || _pendingPromptShown)
+                    return;
+                _pendingPromptShown = true;
+                pending = _pendingUpdate;
+                _pendingUpdate = null;
+            }
+
+            if (Interlocked.CompareExchange(ref _checkInFlight, 1, 0) != 0)
+                return;
+
             try
             {
-                string json = await SharedHttpClient.GetStringAsync(LatestReleaseApi);
+                await PromptAndInstallUpdateAsync(pending, isManualCheck: false);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"[Updater] Pending update prompt failed: {ex.Message}");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _checkInFlight, 0);
+            }
+        }
+
+        public static async Task CheckForUpdatesAsync(bool isManualCheck = false)
+        {
+            if (Interlocked.CompareExchange(ref _checkInFlight, 1, 0) != 0)
+            {
+                AppLogger.Log("[Updater] Update check already in progress; skipping duplicate request.");
+                return;
+            }
+
+            try
+            {
+                string json = await MetadataHttpClient.GetStringAsync(LatestReleaseApi);
                 using var doc = JsonDocument.Parse(json);
                 if (!doc.RootElement.TryGetProperty("tag_name", out var tagProperty))
                 {
@@ -188,7 +291,8 @@ namespace PreySense.Frontend.Services
 
                 string releaseUrl = ReleasesUrl;
                 if (doc.RootElement.TryGetProperty("html_url", out var htmlUrl) &&
-                    htmlUrl.GetString() is { Length: > 0 } pageUrl)
+                    htmlUrl.GetString() is { Length: > 0 } pageUrl &&
+                    IsAllowedReleasePageUrl(pageUrl))
                 {
                     releaseUrl = pageUrl;
                 }
@@ -205,14 +309,15 @@ namespace PreySense.Frontend.Services
                         string? url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
                         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url)) continue;
 
-                        if (name.Equals("PreySense.exe", StringComparison.OrdinalIgnoreCase))
+                        if (name.Equals("PreySense.exe", StringComparison.OrdinalIgnoreCase) && IsAllowedDownloadUrl(url))
                         {
                             exeDownloadUrl = url;
                             if (asset.TryGetProperty("digest", out var digestProp))
                                 expectedSha256 = ParseExpectedSha256(digestProp.GetString(), name);
                         }
-                        else if (name.Equals("PreySense.exe.sha256", StringComparison.OrdinalIgnoreCase)
+                        else if ((name.Equals("PreySense.exe.sha256", StringComparison.OrdinalIgnoreCase)
                             || name.Equals("SHA256SUMS", StringComparison.OrdinalIgnoreCase))
+                            && IsAllowedDownloadUrl(url))
                         {
                             checksumAssetUrl ??= url;
                         }
@@ -223,7 +328,7 @@ namespace PreySense.Frontend.Services
                 {
                     try
                     {
-                        string sums = await SharedHttpClient.GetStringAsync(checksumAssetUrl);
+                        string sums = await MetadataHttpClient.GetStringAsync(checksumAssetUrl);
                         expectedSha256 = ParseExpectedSha256(sums, "PreySense.exe");
                     }
                     catch { }
@@ -233,82 +338,26 @@ namespace PreySense.Frontend.Services
                     && !string.IsNullOrWhiteSpace(Environment.ProcessPath)
                     && Path.GetFileName(Environment.ProcessPath).Equals("PreySense.exe", StringComparison.OrdinalIgnoreCase);
 
-                bool confirmUpdate = await Application.Current.Dispatcher.InvokeAsync(() =>
+                var info = new PendingUpdateInfo(latestTag, releaseUrl, exeDownloadUrl, expectedSha256, canAutoInstall);
+
+                bool isWindowVisible = await Application.Current.Dispatcher.InvokeAsync(() =>
                 {
-                    var mw = Application.Current.MainWindow;
-                    if (!isManualCheck && (mw == null || !mw.IsVisible))
-                        return false;
-
-                    string msg = canAutoInstall
-                        ? LocalizationService.Format("Version {0} of PreySense is available (SHA-256 verified update ready).", latestTag)
-                        : LocalizationService.Format("Version {0} of PreySense is available. Open GitHub Releases to download manually.", latestTag);
-
-                    var dialog = new Views.CustomModalDialog
-                    {
-                        Owner = mw,
-                        Title = $"PreySense — {LocalizationService.Translate("Update Available")}",
-                        HeaderSubtitle = $" — {LocalizationService.Translate("Update Available")}",
-                        Message = msg,
-                        ConfirmText = LocalizationService.Translate(canAutoInstall ? "Update Now" : "Download"),
-                        CancelText = LocalizationService.Translate("Later"),
-                        ShowCancelButton = true
-                    };
-
-                    return dialog.ShowDialog() == true;
+                    var mw = Application.Current?.MainWindow;
+                    return mw is not null && mw.IsVisible;
                 });
 
-                if (!confirmUpdate)
+                if (!isManualCheck && !isWindowVisible)
+                {
+                    lock (_pendingLock)
+                    {
+                        _pendingUpdate = info;
+                        _pendingPromptShown = false;
+                    }
+                    AppLogger.Log($"[Updater] Update {latestTag} queued until main window is opened.");
                     return;
-
-                if (!canAutoInstall)
-                {
-                    using var _ = Process.Start(new ProcessStartInfo { FileName = releaseUrl, UseShellExecute = true });
-                    return;
                 }
 
-                string currentExe = Environment.ProcessPath!;
-                string stagedExe = Path.Combine(Path.GetDirectoryName(currentExe)!, $"PreySense.{latestTag}.staged.exe");
-                try
-                {
-                    using var resp = await SharedHttpClient.GetAsync(exeDownloadUrl!, HttpCompletionOption.ResponseHeadersRead);
-                    resp.EnsureSuccessStatusCode();
-                    await using (var fs = File.Create(stagedExe))
-                    {
-                        await resp.Content.CopyToAsync(fs);
-                    }
-
-                    var (valid, reason) = ValidateDownloadedExecutable(stagedExe, expectedSha256!);
-                    if (!valid)
-                    {
-                        try { File.Delete(stagedExe); } catch { }
-                        AppLogger.Error($"[Updater] Refused update {latestTag}: {reason}");
-                        using var _ = Process.Start(new ProcessStartInfo { FileName = releaseUrl, UseShellExecute = true });
-                        return;
-                    }
-
-                    if (!ApplyVerifiedReplacement(currentExe, stagedExe, out string replaceError))
-                    {
-                        try { if (File.Exists(stagedExe)) File.Delete(stagedExe); } catch { }
-                        AppLogger.Error($"[Updater] {replaceError}");
-                        using var _ = Process.Start(new ProcessStartInfo { FileName = releaseUrl, UseShellExecute = true });
-                        return;
-                    }
-
-                    AppLogger.Log($"[Updater] SHA-256 verified update {latestTag} installed; restarting PreySense.");
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = currentExe,
-                        Arguments = "--updated",
-                        UseShellExecute = true
-                    });
-                    Application.Current.Dispatcher.Invoke(() => Application.Current.Shutdown(0));
-                }
-                catch (Exception dlEx)
-                {
-                    try { if (File.Exists(stagedExe)) File.Delete(stagedExe); } catch { }
-                    AppLogger.Error($"[Updater] Automatic update failed: {dlEx.Message}");
-                    using var _ = Process.Start(new ProcessStartInfo { FileName = releaseUrl, UseShellExecute = true });
-                }
+                await PromptAndInstallUpdateAsync(info, isManualCheck);
             }
             catch (Exception ex)
             {
@@ -334,6 +383,194 @@ namespace PreySense.Frontend.Services
                     });
                 }
             }
+            finally
+            {
+                Interlocked.Exchange(ref _checkInFlight, 0);
+            }
+        }
+
+        private static async Task PromptAndInstallUpdateAsync(PendingUpdateInfo info, bool isManualCheck)
+        {
+            bool confirmUpdate = await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                var mw = Application.Current?.MainWindow;
+                if (!isManualCheck && (mw == null || !mw.IsVisible))
+                    return false;
+
+                string msg = info.CanAutoInstall
+                    ? LocalizationService.Format("Version {0} of PreySense is available (SHA-256 verified update ready).", info.LatestTag)
+                    : LocalizationService.Format("Version {0} of PreySense is available. Open GitHub Releases to download manually.", info.LatestTag);
+
+                var dialog = new Views.CustomModalDialog
+                {
+                    Owner = mw,
+                    Title = $"PreySense — {LocalizationService.Translate("Update Available")}",
+                    HeaderSubtitle = $" — {LocalizationService.Translate("Update Available")}",
+                    Message = msg,
+                    ConfirmText = LocalizationService.Translate(info.CanAutoInstall ? "Update Now" : "Download"),
+                    CancelText = LocalizationService.Translate("Later"),
+                    ShowCancelButton = true
+                };
+
+                return dialog.ShowDialog() == true;
+            });
+
+            if (!confirmUpdate)
+                return;
+
+            if (!info.CanAutoInstall)
+            {
+                OpenSafeReleaseUrl(info.ReleaseUrl);
+                return;
+            }
+
+            string currentExe = Environment.ProcessPath!;
+            string safeTag = SanitizeFileToken(info.LatestTag);
+            string stagedExe = Path.Combine(Path.GetDirectoryName(currentExe)!, $"PreySense.{safeTag}.staged.exe");
+
+            using var cts = new CancellationTokenSource(DownloadTimeout);
+            Views.CustomModalDialog? progressDialog = null;
+            try
+            {
+                progressDialog = await Application.Current.Dispatcher.InvokeAsync(() =>
+                {
+                    var dlg = new Views.CustomModalDialog
+                    {
+                        Owner = Application.Current?.MainWindow,
+                        Title = $"PreySense — {LocalizationService.Translate("Downloading Update")}",
+                        HeaderSubtitle = $" — {LocalizationService.Translate("Downloading Update")}",
+                        Message = LocalizationService.Format("Downloading PreySense {0}...", info.LatestTag),
+                        CancelText = LocalizationService.Translate("Cancel"),
+                        ShowConfirmButton = false,
+                        ShowCancelButton = true,
+                        AllowClose = false,
+                        ShowProgress = true,
+                        OnCancelRequested = () =>
+                        {
+                            try { cts.Cancel(); } catch { }
+                        }
+                    };
+                    dlg.UpdateProgress(0, "0%", indeterminate: true);
+                    dlg.Show();
+                    return dlg;
+                });
+
+                using var resp = await DownloadHttpClient.GetAsync(info.ExeDownloadUrl!, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                resp.EnsureSuccessStatusCode();
+                long? totalBytes = resp.Content.Headers.ContentLength;
+
+                await using (var source = await resp.Content.ReadAsStreamAsync(cts.Token))
+                await using (var fs = new FileStream(stagedExe, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                {
+                    byte[] buffer = new byte[81920];
+                    long downloaded = 0;
+                    long lastUiTicks = 0;
+                    int read;
+                    while ((read = await source.ReadAsync(buffer, cts.Token)) > 0)
+                    {
+                        await fs.WriteAsync(buffer.AsMemory(0, read), cts.Token);
+                        downloaded += read;
+
+                        long now = Environment.TickCount64;
+                        if (now - lastUiTicks >= 100 || (totalBytes.HasValue && downloaded >= totalBytes.Value))
+                        {
+                            lastUiTicks = now;
+                            if (totalBytes.HasValue && totalBytes.Value > 0)
+                            {
+                                double pct = Math.Clamp(downloaded * 100.0 / totalBytes.Value, 0, 100);
+                                string detail = $"{pct:0}% ({downloaded / (1024.0 * 1024.0):0.0} / {totalBytes.Value / (1024.0 * 1024.0):0.0} MB)";
+                                progressDialog?.UpdateProgress(pct, detail, indeterminate: false);
+                            }
+                            else
+                            {
+                                string detail = $"{downloaded / (1024.0 * 1024.0):0.0} MB";
+                                progressDialog?.UpdateProgress(0, detail, indeterminate: true);
+                            }
+                        }
+                    }
+                }
+
+                progressDialog?.UpdateProgress(100, LocalizationService.Translate("Verifying SHA-256..."), indeterminate: true);
+
+                var (valid, reason) = ValidateDownloadedExecutable(stagedExe, info.ExpectedSha256!);
+                if (!valid)
+                {
+                    try { File.Delete(stagedExe); } catch { }
+                    AppLogger.Error($"[Updater] Refused update {info.LatestTag}: {reason}");
+                    await CloseDialogAsync(progressDialog);
+                    progressDialog = null;
+                    OpenSafeReleaseUrl(info.ReleaseUrl);
+                    return;
+                }
+
+                if (!ApplyVerifiedReplacement(currentExe, stagedExe, out string replaceError))
+                {
+                    try { if (File.Exists(stagedExe)) File.Delete(stagedExe); } catch { }
+                    AppLogger.Error($"[Updater] {replaceError}");
+                    await CloseDialogAsync(progressDialog);
+                    progressDialog = null;
+                    OpenSafeReleaseUrl(info.ReleaseUrl);
+                    return;
+                }
+
+                await CloseDialogAsync(progressDialog);
+                progressDialog = null;
+
+                AppLogger.Log($"[Updater] SHA-256 verified update {info.LatestTag} installed; restarting PreySense.");
+                await Application.Current.Dispatcher.InvokeAsync(() =>
+                {
+                    if (Application.Current is App app)
+                        app.PrepareForUpdateRestart();
+                });
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = currentExe,
+                    Arguments = "--updated",
+                    UseShellExecute = true
+                });
+                Application.Current.Dispatcher.Invoke(() => Application.Current.Shutdown(0));
+            }
+            catch (OperationCanceledException)
+            {
+                try { if (File.Exists(stagedExe)) File.Delete(stagedExe); } catch { }
+                AppLogger.Log($"[Updater] Update download for {info.LatestTag} was cancelled or timed out.");
+            }
+            catch (Exception dlEx)
+            {
+                try { if (File.Exists(stagedExe)) File.Delete(stagedExe); } catch { }
+                AppLogger.Error($"[Updater] Automatic update failed: {dlEx.Message}");
+                OpenSafeReleaseUrl(info.ReleaseUrl);
+            }
+            finally
+            {
+                await CloseDialogAsync(progressDialog);
+            }
+        }
+
+        private static async Task CloseDialogAsync(Views.CustomModalDialog? dialog)
+        {
+            if (dialog is null) return;
+            try
+            {
+                await Application.Current.Dispatcher.InvokeAsync(() =>
+                {
+                    dialog.AllowClose = true;
+                    if (dialog.IsLoaded)
+                        dialog.Close();
+                });
+            }
+            catch { }
+        }
+
+        private static void OpenSafeReleaseUrl(string url)
+        {
+            string target = IsAllowedReleasePageUrl(url) ? url : ReleasesUrl;
+            try
+            {
+                using var _ = Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
+            }
+            catch { }
         }
 
         private static async Task ShowUpToDateNoticeAsync()

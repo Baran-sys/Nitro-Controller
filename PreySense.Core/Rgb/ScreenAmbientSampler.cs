@@ -373,6 +373,12 @@ public sealed class ScreenAmbientSampler : IDisposable
         _dibBitmap = CreateDIBSection(_memDc, ref bmi, DIB_RGB_COLORS, out _dibBits, IntPtr.Zero, 0);
         if (_dibBitmap == IntPtr.Zero || _dibBits == IntPtr.Zero)
         {
+            if (_dibBitmap != IntPtr.Zero)
+            {
+                DeleteObject(_dibBitmap);
+                _dibBitmap = IntPtr.Zero;
+            }
+            _dibBits = IntPtr.Zero;
             DeleteDC(_memDc);
             _memDc = IntPtr.Zero;
             return false;
@@ -382,7 +388,15 @@ public sealed class ScreenAmbientSampler : IDisposable
         return true;
     }
 
+    ~ScreenAmbientSampler() => Dispose(disposing: false);
+
     public void Dispose()
+    {
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    private void Dispose(bool disposing)
     {
         if (_disposed) return;
         _disposed = true;
@@ -394,6 +408,12 @@ public sealed class ScreenAmbientSampler : IDisposable
             _memDc = IntPtr.Zero;
             _dibBitmap = IntPtr.Zero;
             _oldBitmap = IntPtr.Zero;
+            _dibBits = IntPtr.Zero;
+        }
+        else if (_dibBitmap != IntPtr.Zero)
+        {
+            DeleteObject(_dibBitmap);
+            _dibBitmap = IntPtr.Zero;
             _dibBits = IntPtr.Zero;
         }
     }

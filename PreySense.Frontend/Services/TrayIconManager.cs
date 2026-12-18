@@ -193,6 +193,7 @@ namespace PreySense.Frontend.Services
             catch (EntryPointNotFoundException) { }
         }
 
+        private readonly object _sync = new();
         private readonly IntPtr _hWnd;
         private readonly Action _onOpen;
         private readonly Action _onQuit;
@@ -247,18 +248,29 @@ namespace PreySense.Frontend.Services
 
         public void SetShowCpuTemperature(bool enabled, int? currentTempC = null)
         {
-            if (_disposed) return;
-            _showCpuTempIcon = enabled;
-            if (!enabled)
+            lock (_sync)
             {
-                _lastRenderedCpuTemp = null;
-                RestoreLogoIcon();
-                return;
+                if (_disposed) return;
+                _showCpuTempIcon = enabled;
+                if (!enabled)
+                {
+                    _lastRenderedCpuTemp = null;
+                    RestoreLogoIconLocked();
+                    return;
+                }
+                UpdateCpuTemperatureLocked(currentTempC);
             }
-            UpdateCpuTemperature(currentTempC);
         }
 
         public void UpdateCpuTemperature(int? cpuTempC)
+        {
+            lock (_sync)
+            {
+                UpdateCpuTemperatureLocked(cpuTempC);
+            }
+        }
+
+        private void UpdateCpuTemperatureLocked(int? cpuTempC)
         {
             if (_disposed || !_isCreated || !_showCpuTempIcon)
                 return;
@@ -268,7 +280,7 @@ namespace PreySense.Frontend.Services
                 if (_lastRenderedCpuTemp.HasValue)
                 {
                     _lastRenderedCpuTemp = null;
-                    RestoreLogoIcon();
+                    RestoreLogoIconLocked();
                 }
                 return;
             }
@@ -294,7 +306,7 @@ namespace PreySense.Frontend.Services
                 DestroyIcon(oldDynamic);
         }
 
-        private void RestoreLogoIcon()
+        private void RestoreLogoIconLocked()
         {
             IntPtr oldDynamic = _dynamicTempIcon;
             _dynamicTempIcon = IntPtr.Zero;
@@ -361,26 +373,29 @@ namespace PreySense.Frontend.Services
 
         public void SetVisible(bool visible)
         {
-            if (_disposed || _isVisible == visible)
-                return;
-
-            _isVisible = visible;
-            if (visible)
+            lock (_sync)
             {
-                if (!_isCreated)
+                if (_disposed || _isVisible == visible)
+                    return;
+
+                _isVisible = visible;
+                if (visible)
                 {
-                    _isCreated = Shell_NotifyIcon(NIM_ADD, ref _nid);
-                    if (_isCreated)
+                    if (!_isCreated)
                     {
-                        _nid.uTimeoutOrVersion = NOTIFYICON_VERSION_4;
-                        Shell_NotifyIcon(NIM_SETVERSION, ref _nid);
+                        _isCreated = Shell_NotifyIcon(NIM_ADD, ref _nid);
+                        if (_isCreated)
+                        {
+                            _nid.uTimeoutOrVersion = NOTIFYICON_VERSION_4;
+                            Shell_NotifyIcon(NIM_SETVERSION, ref _nid);
+                        }
                     }
                 }
-            }
-            else if (_isCreated)
-            {
-                Shell_NotifyIcon(NIM_DELETE, ref _nid);
-                _isCreated = false;
+                else if (_isCreated)
+                {
+                    Shell_NotifyIcon(NIM_DELETE, ref _nid);
+                    _isCreated = false;
+                }
             }
         }
 
@@ -402,7 +417,8 @@ namespace PreySense.Frontend.Services
                 string? exePath = Environment.ProcessPath ?? Process.GetCurrentProcess().MainModule?.FileName;
                 if (!string.IsNullOrEmpty(exePath))
                 {
-                    ExtractIconEx(exePath, 0, out _, out IntPtr hSmall, 1);
+                    ExtractIconEx(exePath, 0, out IntPtr hLarge, out IntPtr hSmall, 1);
+                    if (hLarge != IntPtr.Zero) DestroyIcon(hLarge);
                     if (hSmall != IntPtr.Zero) return hSmall;
                 }
             }
@@ -527,25 +543,28 @@ namespace PreySense.Frontend.Services
 
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
-
-            if (_isCreated)
+            lock (_sync)
             {
-                Shell_NotifyIcon(NIM_DELETE, ref _nid);
-                _isCreated = false;
-            }
+                if (_disposed) return;
+                _disposed = true;
 
-            if (_dynamicTempIcon != IntPtr.Zero)
-            {
-                DestroyIcon(_dynamicTempIcon);
-                _dynamicTempIcon = IntPtr.Zero;
-            }
+                if (_isCreated)
+                {
+                    Shell_NotifyIcon(NIM_DELETE, ref _nid);
+                    _isCreated = false;
+                }
 
-            if (_hIcon != IntPtr.Zero)
-            {
-                DestroyIcon(_hIcon);
-                _hIcon = IntPtr.Zero;
+                if (_dynamicTempIcon != IntPtr.Zero)
+                {
+                    DestroyIcon(_dynamicTempIcon);
+                    _dynamicTempIcon = IntPtr.Zero;
+                }
+
+                if (_hIcon != IntPtr.Zero)
+                {
+                    DestroyIcon(_hIcon);
+                    _hIcon = IntPtr.Zero;
+                }
             }
         }
     }

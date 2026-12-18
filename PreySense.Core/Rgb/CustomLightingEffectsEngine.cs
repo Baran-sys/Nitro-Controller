@@ -55,7 +55,8 @@ namespace PreySense.Rgb
         private readonly Color[] _zoneColors = new Color[4];
         private readonly Random _rng = new();
         private readonly object _lock = new();
-        private bool _isDisposed;
+        private volatile bool _isDisposed;
+        private int _lightingGeneration;
         private int _idleTimeoutSeconds;
         private bool _idleDimmed;
         private readonly PreySense.Core.Services.AsyncChangeSignal _idleWake = new();
@@ -111,8 +112,14 @@ namespace PreySense.Rgb
             changed?.Invoke(frame, idleOff);
         }
 
-        public CustomEffectMode CurrentMode => _currentMode;
-        public bool IsRunning => _currentMode != CustomEffectMode.None && _cts != null && !_cts.IsCancellationRequested;
+        public CustomEffectMode CurrentMode
+        {
+            get { lock (_lock) return _currentMode; }
+        }
+        public bool IsRunning
+        {
+            get { lock (_lock) return _currentMode != CustomEffectMode.None && _cts != null && !_cts.IsCancellationRequested; }
+        }
         /// <summary>True while the software idle timeout has forced the keyboard backlight off.</summary>
         public bool IsIdleDimmed
         {
@@ -121,9 +128,14 @@ namespace PreySense.Rgb
 
         public Color ActiveBrushColor
         {
-            get => _activeBrushColor;
-            set => _activeBrushColor = value;
+            get { lock (_lock) return _activeBrushColor; }
+            set { lock (_lock) _activeBrushColor = value; }
         }
+
+        /// <summary>
+        /// Signals that a direct user lighting write occurred, cancelling any pending static mode-flash restore.
+        /// </summary>
+        public void InvalidateStaticFlash() => Interlocked.Increment(ref _lightingGeneration);
 
         public CustomLightingEffectsEngine(WmiController wmi)
         {
@@ -174,7 +186,9 @@ namespace PreySense.Rgb
                 return;
             }
 
-            // Static / hardware mode: perform a brief non-blocking flash then invoke restore callback.
+            // Static / hardware mode: perform a brief non-blocking flash then invoke restore callback
+            // only if no newer lighting edit/effect happened during the flash window.
+            int gen = Interlocked.Increment(ref _lightingGeneration);
             _ = Task.Run(async () =>
             {
                 try
@@ -182,7 +196,7 @@ namespace PreySense.Rgb
                     var flashFrame = new[] { flashColor, flashColor, flashColor, flashColor };
                     _wmi.SetZoneColors(flashFrame, Math.Clamp(brightness, (byte)20, (byte)100));
                     await Task.Delay(clampedMs).ConfigureAwait(false);
-                    if (!_isDisposed && !IsRunning)
+                    if (!_isDisposed && !IsRunning && Volatile.Read(ref _lightingGeneration) == gen)
                         restoreAfterStatic?.Invoke();
                 }
                 catch { }
@@ -230,7 +244,11 @@ namespace PreySense.Rgb
                 }
             }
 
-            _animationTask = Task.Run(() => AnimationLoopAsync(token));
+            Interlocked.Increment(ref _lightingGeneration);
+            lock (_lock)
+            {
+                _animationTask = Task.Run(() => AnimationLoopAsync(token));
+            }
             AppLogger.Log($"CustomLightingEffectsEngine: Started effect {mode} (speed={speed}, brightness={brightness}).");
         }
 
@@ -293,6 +311,9 @@ namespace PreySense.Rgb
         /// </summary>
         public void Stop()
         {
+            Interlocked.Increment(ref _lightingGeneration);
+            ScreenAmbientSampler? samplerToDispose = null;
+            PreySense.Audio.SystemAudioPeakMeter? meterToDispose = null;
             lock (_lock)
             {
                 if (_typingSubscribed)
@@ -312,9 +333,18 @@ namespace PreySense.Rgb
                     catch { }
                     _cts = null;
                 }
+                if (_animationTask is null || _animationTask.IsCompleted)
+                {
+                    samplerToDispose = _ambientSampler;
+                    _ambientSampler = null;
+                    meterToDispose = _audioPeakMeter;
+                    _audioPeakMeter = null;
+                }
+                _animationTask = null;
             }
 
-            _animationTask = null;
+            try { samplerToDispose?.Dispose(); } catch { }
+            try { meterToDispose?.Dispose(); } catch { }
             RestoreHardwareTimeout();
         }
 
@@ -373,19 +403,28 @@ namespace PreySense.Rgb
             long lastHwDispatch = 0;
             Color[] frame = new Color[4];
 
+            try
+            {
             while (!ct.IsCancellationRequested && !_isDisposed)
             {
                 try
                 {
                     // Software-effect loop only (hardware DYN modes do not use this engine).
                     const int frameIntervalMs = 28; // ~35 FPS for preview + zone color generation
-                    double speedStep = 0.03 + (_speed / 100.0) * 0.32;
+                    int speedSnap;
+                    CustomEffectMode modeSnap;
+                    lock (_lock)
+                    {
+                        speedSnap = _speed;
+                        modeSnap = _currentMode;
+                    }
+                    double speedStep = 0.03 + (speedSnap / 100.0) * 0.32;
                     step += speedStep;
                     frameCount++;
 
-                    int hwThrottleMs = Math.Max(70, 180 - (int)(_speed * 1.1));
+                    int hwThrottleMs = Math.Max(70, 180 - (int)(speedSnap * 1.1));
 
-                    switch (_currentMode)
+                    switch (modeSnap)
                     {
                         case CustomEffectMode.RainbowCycle:
                             GenerateRainbowCycleFrame(frame, step);
@@ -608,6 +647,21 @@ namespace PreySense.Rgb
                     Stop(); // This is the animation task itself: never join it from here.
                     break;
                 }
+            }
+            }
+            finally
+            {
+                ScreenAmbientSampler? sampler;
+                PreySense.Audio.SystemAudioPeakMeter? meter;
+                lock (_lock)
+                {
+                    sampler = _ambientSampler;
+                    _ambientSampler = null;
+                    meter = _audioPeakMeter;
+                    _audioPeakMeter = null;
+                }
+                try { sampler?.Dispose(); } catch { }
+                try { meter?.Dispose(); } catch { }
             }
         }
 

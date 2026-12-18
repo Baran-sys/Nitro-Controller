@@ -193,36 +193,54 @@ public static class DtsTrueHarmonyController
             {
                 while (endpoints.Next(out var ep) == 0 && ep is not null)
                 {
-                    var state = ReadEndpoint(ep, defaultName, defaultGuid);
+                    DtsAudioState? state;
+                    try
+                    {
+                        state = ReadEndpoint(ep, defaultName, defaultGuid);
+                    }
+                    catch
+                    {
+                        CoreAudioInterop.SafeReleaseComObject(ep);
+                        throw;
+                    }
                     if (state is null)
                     {
-                        Marshal.ReleaseComObject(ep);
+                        CoreAudioInterop.SafeReleaseComObject(ep);
                         continue;
                     }
 
                     int score = ScoreEndpoint(state);
                     if (score <= bestScore)
                     {
-                        Marshal.ReleaseComObject(ep);
+                        CoreAudioInterop.SafeReleaseComObject(ep);
                         continue;
                     }
 
-                    if (best is not null) Marshal.ReleaseComObject(best);
+                    if (best is not null) CoreAudioInterop.SafeReleaseComObject(best);
                     best = ep;
                     bestState = state;
                     bestScore = score;
                 }
             }
+            catch
+            {
+                if (best is not null)
+                {
+                    CoreAudioInterop.SafeReleaseComObject(best);
+                    best = null;
+                }
+                throw;
+            }
             finally
             {
-                Marshal.ReleaseComObject(endpoints);
+                CoreAudioInterop.SafeReleaseComObject(endpoints);
             }
 
             if (best is null || bestState is null)
                 return (null, "No usable DTS audio endpoint found.");
 
             try { return action(best, bestState); }
-            finally { Marshal.ReleaseComObject(best); }
+            finally { CoreAudioInterop.SafeReleaseComObject(best); }
         }
         finally
         {
@@ -335,20 +353,30 @@ public static class DtsTrueHarmonyController
                 {
                     while (modes.Next(out var mode) == 0 && mode is not null)
                     {
-                        mode.Name(out string name);
-                        if (!TryParseModeName(name, out string modeBase, out string modeSuffix)
-                            || !string.Equals(modeBase, presetKey, StringComparison.OrdinalIgnoreCase))
+                        bool ownedByResult = false;
+                        try
                         {
-                            Marshal.ReleaseComObject(mode);
-                            continue;
+                            mode.Name(out string name);
+                            if (TryParseModeName(name, out string modeBase, out string modeSuffix)
+                                && string.Equals(modeBase, presetKey, StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (target is null && string.Equals(modeSuffix, suffix, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    target = mode;
+                                    ownedByResult = true;
+                                }
+                                else if (fallback is null)
+                                {
+                                    fallback = mode;
+                                    ownedByResult = true;
+                                }
+                            }
                         }
-
-                        if (target is null && string.Equals(modeSuffix, suffix, StringComparison.OrdinalIgnoreCase))
-                            target = mode;
-                        else if (fallback is null)
-                            fallback = mode;
-                        else
-                            Marshal.ReleaseComObject(mode);
+                        finally
+                        {
+                            if (!ownedByResult)
+                                CoreAudioInterop.SafeReleaseComObject(mode);
+                        }
                     }
                 }
                 finally { Marshal.ReleaseComObject(modes); }
@@ -420,20 +448,34 @@ public static class DtsTrueHarmonyController
         if (mode.DTSAPOControlEnumerator(0, out IntPtr ptr) != 0 || ptr == IntPtr.Zero)
             return null;
 
-        var enumerator = (IDTSAPOControlEnumerator2)Marshal.GetObjectForIUnknown(ptr);
-        Marshal.Release(ptr);
+        object? rawObj = null;
+        try
+        {
+            rawObj = Marshal.GetObjectForIUnknown(ptr);
+        }
+        finally
+        {
+            Marshal.Release(ptr);
+        }
+
+        if (rawObj is not IDTSAPOControlEnumerator2 enumerator)
+        {
+            CoreAudioInterop.SafeReleaseComObject(rawObj);
+            return null;
+        }
+
         try
         {
             if (enumerator.GetControlFromName(OperatingModeControlName, out var control) != 0 || control is null)
             {
-                Marshal.ReleaseComObject(enumerator);
+                CoreAudioInterop.SafeReleaseComObject(enumerator);
                 return null;
             }
             return new ControlHandle(control, enumerator);
         }
         catch
         {
-            Marshal.ReleaseComObject(enumerator);
+            CoreAudioInterop.SafeReleaseComObject(enumerator);
             throw;
         }
     }
@@ -449,10 +491,10 @@ public static class DtsTrueHarmonyController
     {
         try
         {
-            var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorClass();
+            var enumerator = (CoreAudioInterop.IMMDeviceEnumerator)new CoreAudioInterop.MMDeviceEnumeratorClass();
             try
             {
-                if (enumerator.GetDefaultAudioEndpoint(0, 0, out var device) != 0 || device is null)
+                if (enumerator.GetDefaultAudioEndpoint(CoreAudioInterop.ERender, CoreAudioInterop.EConsole, out var device) != 0 || device is null)
                     return (null, null);
                 try
                 {
@@ -465,27 +507,65 @@ public static class DtsTrueHarmonyController
                     string? friendly = name is null ? devName : devName is null ? name : $"{name} ({devName})";
                     return (friendly, guid);
                 }
-                finally { Marshal.ReleaseComObject(device); }
+                finally { CoreAudioInterop.SafeReleaseComObject(device); }
             }
-            finally { Marshal.ReleaseComObject(enumerator); }
+            finally { CoreAudioInterop.SafeReleaseComObject(enumerator); }
         }
         catch { return (null, null); }
     }
 
+    private static readonly object StaWorkerLock = new();
+    private static System.Collections.Concurrent.BlockingCollection<Action>? _staQueue;
+    private static Thread? _staThread;
+
+    private static System.Collections.Concurrent.BlockingCollection<Action> EnsureStaWorker()
+    {
+        lock (StaWorkerLock)
+        {
+            if (_staQueue is not null && _staThread is { IsAlive: true })
+                return _staQueue;
+
+            var queue = new System.Collections.Concurrent.BlockingCollection<Action>();
+            var thread = new Thread(() =>
+            {
+                foreach (var work in queue.GetConsumingEnumerable())
+                {
+                    try { work(); } catch { }
+                }
+            })
+            { IsBackground = true, Name = "PreySense_DTS_STA_Worker" };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            _staQueue = queue;
+            _staThread = thread;
+            return queue;
+        }
+    }
+
     private static T RunSta<T>(Func<T> action)
     {
+        var queue = EnsureStaWorker();
         T result = default!;
         Exception? error = null;
-        var thread = new Thread(() =>
+        using var done = new ManualResetEventSlim(false);
+        int cancelled = 0;
+
+        queue.Add(() =>
         {
+            if (Volatile.Read(ref cancelled) != 0) return;
             try { result = action(); }
             catch (Exception ex) { error = ex; }
-        })
-        { IsBackground = true, Name = "PreySense_DTS_STA" };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        if (!thread.Join(TimeSpan.FromSeconds(4)))
+            finally
+            {
+                try { done.Set(); } catch (ObjectDisposedException) { }
+            }
+        });
+
+        if (!done.Wait(TimeSpan.FromSeconds(4)))
+        {
+            Volatile.Write(ref cancelled, 1);
             throw new TimeoutException("DTS APO4 controller timed out.");
+        }
         if (error is not null)
             throw new InvalidOperationException(error.Message, error);
         return result;
@@ -502,7 +582,6 @@ public static class DtsTrueHarmonyController
     }
 
     [ComImport, Guid(Clsid)] private class DTSAPOSystemClass { }
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] private class MMDeviceEnumeratorClass { }
 
     [ComImport, Guid("b0fe726b-d73c-4762-afb2-cf80a3df8515"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IDTSAPOSystem
@@ -591,24 +670,5 @@ public static class DtsTrueHarmonyController
         [PreserveSig] int SetApoOnOff(int value);
         [PreserveSig] int IsCapxApoInstalled(out int value);
         [PreserveSig] int SetTuningMode(int value);
-    }
-
-    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDeviceEnumerator
-    {
-        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
-        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
-        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
-        [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr callback);
-        [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr callback);
-    }
-
-    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDevice
-    {
-        [PreserveSig] int Activate(ref Guid iid, int classContext, IntPtr activationParams, out IntPtr instance);
-        [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
-        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-        [PreserveSig] int GetState(out int state);
     }
 }

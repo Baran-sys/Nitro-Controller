@@ -198,7 +198,8 @@ public static class CompalEcMmioReader
         ulong mmioLength,
         out CompalEcMmioSnapshot? snapshot,
         out string? errorMessage,
-        bool probeExtendedRegion = true)
+        bool probeExtendedRegion = true,
+        bool channelsSwapped = false)
     {
         snapshot = null;
         errorMessage = null;
@@ -260,11 +261,13 @@ public static class CompalEcMmioReader
             }
         }
 
+        ushort rawFan1Rpm = ReadU16Le(OffsetCpuFanRpm);
+        ushort rawFan2Rpm = ReadU16Le(OffsetGpuFanRpm);
         snapshot = new CompalEcMmioSnapshot(
             MmioBase: mmioBase,
             MmioLength: mmioLength,
-            CpuFanRpm: ReadU16Le(OffsetCpuFanRpm),
-            GpuFanRpm: ReadU16Le(OffsetGpuFanRpm),
+            CpuFanRpm: channelsSwapped ? rawFan2Rpm : rawFan1Rpm,
+            GpuFanRpm: channelsSwapped ? rawFan1Rpm : rawFan2Rpm,
             Gpu2FanRpm: ReadU16Le(OffsetGpu2FanRpm),
             GpuFanBehaviorFlags: page0[OffsetGpuFanBehavior],
             CpuFanBehaviorFlags: page0[OffsetCpuFanBehavior],

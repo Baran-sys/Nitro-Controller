@@ -86,7 +86,14 @@ namespace PreySense.Helpers
                 try
                 {
                     using var searcher = new ManagementObjectSearcher(AcerWmi.Namespace, $"SELECT * FROM {AcerWmi.Classes.GamingFunction}");
-                    _cachedObj = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
+                    using var results = searcher.Get();
+                    foreach (ManagementBaseObject item in results)
+                    {
+                        if (_cachedObj is null && item is ManagementObject mo)
+                            _cachedObj = mo;
+                        else
+                            item.Dispose();
+                    }
                 }
                 catch { _cachedObj = null; }
                 return _cachedObj;
@@ -101,7 +108,14 @@ namespace PreySense.Helpers
                 try
                 {
                     using var searcher = new ManagementObjectSearcher(AcerWmi.Namespace, $"SELECT * FROM {AcerWmi.Classes.ApgeAction}");
-                    _cachedApgeObj = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
+                    using var results = searcher.Get();
+                    foreach (ManagementBaseObject item in results)
+                    {
+                        if (_cachedApgeObj is null && item is ManagementObject mo)
+                            _cachedApgeObj = mo;
+                        else
+                            item.Dispose();
+                    }
                 }
                 catch { _cachedApgeObj = null; }
                 return _cachedApgeObj;
@@ -116,7 +130,14 @@ namespace PreySense.Helpers
                 try
                 {
                     using var searcher = new ManagementObjectSearcher(AcerWmi.Namespace, $"SELECT * FROM {AcerWmi.Classes.BatteryControl}");
-                    _cachedBatteryObj = searcher.Get().Cast<ManagementObject>().FirstOrDefault();
+                    using var results = searcher.Get();
+                    foreach (ManagementBaseObject item in results)
+                    {
+                        if (_cachedBatteryObj is null && item is ManagementObject mo)
+                            _cachedBatteryObj = mo;
+                        else
+                            item.Dispose();
+                    }
                 }
                 catch { _cachedBatteryObj = null; }
                 return _cachedBatteryObj;
@@ -127,8 +148,11 @@ namespace PreySense.Helpers
         {
             lock (_lock)
             {
+                try { _cachedObj?.Dispose(); } catch { }
                 _cachedObj = null;
+                try { _cachedApgeObj?.Dispose(); } catch { }
                 _cachedApgeObj = null;
+                try { _cachedBatteryObj?.Dispose(); } catch { }
                 _cachedBatteryObj = null;
                 _cachedSupportedPowerModes = null;
                 _dustDefenderSupported = null;
@@ -617,8 +641,8 @@ namespace PreySense.Helpers
 
                     using var inParams = obj.GetMethodParameters(AcerWmi.GamingMethods.GetSystemInfo);
                     int cpuTemp = includeTemperatures ? ReadSensor(obj, inParams, AcerWmi.Sensors.CpuTemperature) : -1;
-                    // GPU temperature comes from NVIDIA; avoid the stale EC GPU sensor.
-                    int gpuTemp = 0;
+                    // GPU temperature comes from NVIDIA NVML/NVAPI; report -1 (unavailable) rather than a bogus 0°C.
+                    int gpuTemp = -1;
                     int cpuRpm = readCpuRpm ? RoundToNearest100(ReadSensor(obj, inParams, AcerWmi.Sensors.CpuFanRpm)) : -1;
                     int gpuRpm = readGpuRpm ? RoundToNearest100(ReadSensor(obj, inParams, AcerWmi.Sensors.GpuFanRpm)) : -1;
                     return new ThermalSnapshot(cpuTemp, gpuTemp, cpuRpm, gpuRpm);
@@ -692,9 +716,27 @@ namespace PreySense.Helpers
             long started = Stopwatch.GetTimestamp();
             try
             {
-                inParams["gmInput"] = (ulong)(0x0001 | (sensorId << 8));
+                string inputName = "gmInput";
+                foreach (var inProp in inParams.Properties.Cast<PropertyData>())
+                {
+                    if (!inProp.Name.StartsWith("__", StringComparison.Ordinal))
+                    {
+                        inputName = inProp.Name;
+                        break;
+                    }
+                }
+                inParams[inputName] = (ulong)(0x0001 | (sensorId << 8));
                 using var outParams = obj.InvokeMethod(AcerWmi.GamingMethods.GetSystemInfo, inParams, null);
-                var raw = (ulong)outParams["gmOutput"];
+                string outputName = "gmOutput";
+                foreach (var outProp in outParams.Properties.Cast<PropertyData>())
+                {
+                    if (outProp.Name != "ReturnValue" && !outProp.Name.StartsWith("__", StringComparison.Ordinal))
+                    {
+                        outputName = outProp.Name;
+                        break;
+                    }
+                }
+                ulong raw = Convert.ToUInt64(outParams[outputName]);
                 if ((raw & 0xFF) == 0) return (int)((raw >> 8) & 0xFFFF);
                 AppLogger.Error($"EC sensor 0x{sensorId:X} failed: firmware returned 0x{raw:X}.");
             }
@@ -942,6 +984,19 @@ namespace PreySense.Helpers
 
             ulong payload = (ulong)0x0B | ((ulong)mode << 8);
             AppLogger.Log($"[SetPowerMode-Diag] START: Requesting mode 0x{mode:X2} (Payload: 0x{payload:X8})");
+
+            if (FirmwareProfile.RequiresBalancedModeReset
+                && mode != 0x01
+                && GetSupportedPowerModes().Contains((byte)0x01)
+                && TryGetRawEcPowerProfileWmi(out byte currentMode)
+                && currentMode != 0x01
+                && currentMode != mode)
+            {
+                // Models like PHN16-73 require stepping through Balanced (0x01) before entering another mode.
+                SendCommand(AcerWmi.GamingMethods.SetMiscSetting, (ulong)0x0B | (0x01ul << 8));
+                if (CommandOverride is null)
+                    System.Threading.Thread.Sleep(250);
+            }
 
             var (success, rawOutput) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
             AppLogger.Log($"[SetPowerMode-Diag] SendCommand(SetGamingMiscSetting): success={success}, rawOutput=0x{rawOutput:X}");
@@ -1215,15 +1270,18 @@ namespace PreySense.Helpers
                     string paramName = "uiInput";
                     foreach (var prop in inParams.Properties.Cast<PropertyData>())
                     {
-                        paramName = prop.Name;
-                        break;
+                        if (!prop.Name.StartsWith("__", StringComparison.Ordinal))
+                        {
+                            paramName = prop.Name;
+                            break;
+                        }
                     }
                     inParams[paramName] = input;
                     using var outParams = obj.InvokeMethod(method, inParams, null);
                     string outName = "uiOutput";
                     foreach (var prop in outParams.Properties.Cast<PropertyData>())
                     {
-                        if (prop.Name != "ReturnValue")
+                        if (prop.Name != "ReturnValue" && !prop.Name.StartsWith("__", StringComparison.Ordinal))
                         {
                             outName = prop.Name;
                             break;
@@ -1402,6 +1460,11 @@ namespace PreySense.Helpers
                     inParams["uReservedIn"] = new byte[] { 0, 0, 0, 0, 0 };
                     
                     using var outParams = obj.InvokeMethod(AcerWmi.BatteryMethods.SetHealthControl, inParams, null);
+                    if (outParams is not null && TryReadBatteryReturnCode(outParams, out int uReturn) && uReturn != 0)
+                    {
+                        AppLogger.Log($"WmiController: SetBatteryMode({normalizedMode}) rejected by firmware (uReturn={uReturn}).");
+                        return false;
+                    }
                     return true;
                 }
                 catch (Exception ex)
@@ -1480,6 +1543,11 @@ namespace PreySense.Helpers
                     inParams["uReservedIn"] = new byte[] { 0, 0, 0, 0, 0 };
 
                     using var outParams = obj.InvokeMethod(AcerWmi.BatteryMethods.SetHealthControl, inParams, null);
+                    if (outParams is not null && TryReadBatteryReturnCode(outParams, out int uReturn) && uReturn != 0)
+                    {
+                        AppLogger.Log($"WmiController: SetBatteryCalibration({enable}) rejected by firmware (uReturn={uReturn}).");
+                        return false;
+                    }
                     AppLogger.Log($"WmiController: Battery calibration {(enable ? "started" : "stopped")}.");
                     return true;
                 }
@@ -1490,6 +1558,24 @@ namespace PreySense.Helpers
                     return false;
                 }
             }
+        }
+
+        private static bool TryReadBatteryReturnCode(ManagementBaseObject outParams, out int code)
+        {
+            code = 0;
+            try
+            {
+                foreach (PropertyData prop in outParams.Properties)
+                {
+                    if (prop.Name.Equals("uReturn", StringComparison.OrdinalIgnoreCase) && prop.Value is not null)
+                    {
+                        code = Convert.ToInt32(prop.Value);
+                        return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
         }
 
         public bool TryGetLcdOverdrive(out bool enabled) =>
@@ -1584,25 +1670,28 @@ namespace PreySense.Helpers
 
         public void Dispose()
         {
-            if (_powerSourceWatcher != null)
-            {
-                _powerSourceWatcher.EventArrived -= OnAcerPowerEvent;
-                try { _powerSourceWatcher.Stop(); } catch { }
-                _powerSourceWatcher.Dispose();
-                _powerSourceWatcher = null;
-            }
-
+            ManagementEventWatcher? watcher;
             lock (_lock)
             {
-                _cachedObj?.Dispose();
+                watcher = _powerSourceWatcher;
+                _powerSourceWatcher = null;
+                try { _cachedObj?.Dispose(); } catch { }
                 _cachedObj = null;
-                _cachedApgeObj?.Dispose();
+                try { _cachedApgeObj?.Dispose(); } catch { }
                 _cachedApgeObj = null;
-                _cachedBatteryObj?.Dispose();
+                try { _cachedBatteryObj?.Dispose(); } catch { }
                 _cachedBatteryObj = null;
             }
+
+            if (watcher != null)
+            {
+                watcher.EventArrived -= OnAcerPowerEvent;
+                try { watcher.Stop(); } catch { }
+                try { watcher.Dispose(); } catch { }
+            }
+
             if (_customEffects.IsValueCreated)
-                Effects.Dispose();
+                _customEffects.Value.Dispose();
             if (_enekRgbClient.IsValueCreated)
                 EnekRgbClient.Dispose();
             if (_coverLogoHidClient.IsValueCreated)

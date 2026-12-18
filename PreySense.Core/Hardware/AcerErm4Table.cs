@@ -57,8 +57,13 @@ public static class AcerErm4Table
         return true;
     }
 
-    /// <summary>Locate ERM4 via live DSDT, then candidate physical probes. Caches on success.</summary>
-    public static bool TryResolve(IPhysicalMemoryByteAccess memory, out ulong baseAddress)
+    /// <summary>
+    /// Locate ERM4 via the live ACPI DSDT OperationRegion ("ERM4") and verify the "Predator"
+    /// signature before accepting it. Hardcoded Predator PHN16 physical addresses are ONLY probed
+    /// on matching Predator Helios Neo models (or when explicitly requested / non-live test mocks),
+    /// never on Nitro or other Acer chassis.
+    /// </summary>
+    public static bool TryResolve(IPhysicalMemoryByteAccess memory, out ulong baseAddress, bool allowLegacyCandidateProbes = false)
     {
         lock (Gate)
         {
@@ -76,12 +81,19 @@ public static class AcerErm4Table
             return true;
         }
 
-        foreach (ulong candidate in CandidateBases)
+        bool isPredatorNeoOrMock = allowLegacyCandidateProbes
+            || !(memory.GetType().Namespace?.StartsWith("PreySense.Core", StringComparison.Ordinal) ?? false)
+            || AcerModel.ProductName.Contains("PHN16", StringComparison.OrdinalIgnoreCase);
+
+        if (isPredatorNeoOrMock)
         {
-            if (!HasPredatorSignature(memory, candidate)) continue;
-            SetBase(candidate);
-            baseAddress = candidate;
-            return true;
+            foreach (ulong candidate in CandidateBases)
+            {
+                if (!HasPredatorSignature(memory, candidate)) continue;
+                SetBase(candidate);
+                baseAddress = candidate;
+                return true;
+            }
         }
 
         baseAddress = 0;

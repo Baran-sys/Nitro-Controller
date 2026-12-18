@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text.Json;
 using Microsoft.Win32;
@@ -36,6 +37,10 @@ namespace PreySense.Core.Services
 
     public static class AcerServiceDebloater
     {
+        /// <summary>
+        /// Explicit allowlist of known Acer/Predator/Nitro bloatware and OEM Sense services.
+        /// Never uses broad wildcard matching so hardware/audio/hotkey drivers cannot be accidentally disabled.
+        /// </summary>
         public static readonly string[] ManagedServices = new[]
         {
             "AASSvc",
@@ -51,7 +56,14 @@ namespace PreySense.Core.Services
             "AcerSysHardwareService",
             "AcerHardwareService",
             "PredatorSenseService",
-            "AcerCentralService"
+            "NitroSenseService",
+            "PSSvc",
+            "NSSvc",
+            "AcerCentralService",
+            "AcerCareCenterService",
+            "AcerQuickAccessService",
+            "AcerAgentService",
+            "AcerJumpstartService"
         };
 
         private static readonly string[] ExtraProcessNames =
@@ -146,44 +158,14 @@ namespace PreySense.Core.Services
         }
 
         /// <summary>
-        /// Returns all known and dynamically discovered Acer/Predator services on this machine.
+        /// Returns the explicit allowlist of known Acer/Predator/Nitro OEM bloatware services (minus exclusions).
         /// </summary>
         public static List<string> GetAllAcerServiceNames()
         {
-            var services = new HashSet<string>(ManagedServices, StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                foreach (var sc in ServiceController.GetServices())
-                {
-                    using (sc)
-                    {
-                        string sName = sc.ServiceName;
-                        string dName = sc.DisplayName ?? "";
-
-                        if (ExcludedServiceNames.Contains(sName))
-                            continue;
-
-                        bool isMatch = sName.StartsWith("Acer", StringComparison.OrdinalIgnoreCase)
-                            || sName.StartsWith("Predator", StringComparison.OrdinalIgnoreCase)
-                            || sName.Equals("AASSvc", StringComparison.OrdinalIgnoreCase)
-                            || sName.Equals("ASMSvc", StringComparison.OrdinalIgnoreCase)
-                            || sName.StartsWith("AICO", StringComparison.OrdinalIgnoreCase)
-                            || dName.Contains("Acer", StringComparison.OrdinalIgnoreCase)
-                            || dName.Contains("Predator", StringComparison.OrdinalIgnoreCase);
-
-                        if (isMatch)
-                        {
-                            services.Add(sName);
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Log($"AcerServiceDebloater: Error enumerating system services: {ex.Message}");
-            }
-
-            return services.ToList();
+            return ManagedServices
+                .Where(name => !ExcludedServiceNames.Contains(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         public static List<ServiceStatusInfo> GetServicesStatus()
@@ -636,13 +618,63 @@ namespace PreySense.Core.Services
             }
         }
 
+        private const uint SC_MANAGER_CONNECT = 0x0001;
+        private const uint SERVICE_CHANGE_CONFIG = 0x0002;
+        private const uint SERVICE_NO_CHANGE = 0xFFFFFFFF;
+
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern IntPtr OpenSCManager(string? machineName, string? databaseName, uint dwAccess);
+
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern IntPtr OpenService(IntPtr hSCManager, string lpServiceName, uint dwDesiredAccess);
+
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool ChangeServiceConfig(
+            IntPtr hService,
+            uint nServiceType,
+            uint nStartType,
+            uint nErrorControl,
+            string? lpBinaryPathName,
+            string? lpLoadOrderGroup,
+            IntPtr lpdwTagId,
+            string? lpDependencies,
+            string? lpServiceStartName,
+            string? lpPassword,
+            string? lpDisplayName);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        private static extern bool CloseServiceHandle(IntPtr hSCObject);
+
         private static void SetServiceStartMode(string serviceName, string mode)
         {
-            SetServiceStartModeRegistry(serviceName, mode.Equals("disabled", StringComparison.OrdinalIgnoreCase) ? 4 : 2);
+            SetServiceStartModeScm(serviceName, mode.Equals("disabled", StringComparison.OrdinalIgnoreCase) ? 4 : 2);
         }
 
-        private static void SetServiceStartModeRegistry(string serviceName, int startDword)
+        private static void SetServiceStartModeRegistry(string serviceName, int startDword) =>
+            SetServiceStartModeScm(serviceName, startDword);
+
+        private static void SetServiceStartModeScm(string serviceName, int startDword)
         {
+            IntPtr scm = OpenSCManager(null, null, SC_MANAGER_CONNECT);
+            if (scm != IntPtr.Zero)
+            {
+                try
+                {
+                    IntPtr svc = OpenService(scm, serviceName, SERVICE_CHANGE_CONFIG);
+                    if (svc != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            if (ChangeServiceConfig(svc, SERVICE_NO_CHANGE, (uint)startDword, SERVICE_NO_CHANGE,
+                                null, null, IntPtr.Zero, null, null, null, null))
+                                return;
+                        }
+                        finally { CloseServiceHandle(svc); }
+                    }
+                }
+                finally { CloseServiceHandle(scm); }
+            }
+
             try
             {
                 using var key = Registry.LocalMachine.OpenSubKey(

@@ -76,10 +76,19 @@ namespace PreySense.Frontend.ViewModels
             IsBusy = true;
             try
             {
+                // Temporarily release 80% charge limit on hardware before starting calibration so
+                // the EC can complete the full 100% -> 5% -> 100% cycle (without altering saved user preference).
+                if (start && IsBatteryLimitEnabled)
+                {
+                    await Task.Run(() => _hw.SetBatteryChargeLimit(0));
+                }
+
                 bool ok = await Task.Run(() => _hw.SetBatteryCalibration(start));
                 if (_disposed) return;
                 if (!ok)
                 {
+                    if (start && IsBatteryLimitEnabled)
+                        _ = Task.Run(() => _hw.SetBatteryChargeLimit(1));
                     DiagnosticMessage = start
                         ? "Could not start battery calibration on firmware."
                         : "Could not stop battery calibration on firmware.";
@@ -93,7 +102,7 @@ namespace PreySense.Frontend.ViewModels
 
                 if (start)
                 {
-                    BatteryCalibrationStatusText = "Calibration active — charging/discharging cycle in progress (Keep Awake active).";
+                    BatteryCalibrationStatusText = "Calibration active — charging/discharging cycle in progress (system stays awake; screen may sleep).";
                     DiagnosticMessage = "Battery calibration started (system will stay awake).";
                 }
                 else
@@ -120,16 +129,38 @@ namespace PreySense.Frontend.ViewModels
             if (!IsBatteryCalibrationRunning || _disposed) return;
             var now = DateTimeOffset.UtcNow;
 
-            if (reading is { BatteryPercent: float pct } bp && !float.IsNaN(pct))
+            if (reading is { } bp)
             {
-                double clampedPct = Math.Clamp(pct, 0.0, 100.0);
-                double target = bp.State == PreySense.Battery.BatteryPowerState.Discharging ? 5.0 : 100.0;
-                var eta = _batteryCalibrationEta.Update(clampedPct, target, now);
-                string phase = bp.State == PreySense.Battery.BatteryPowerState.Discharging ? "Discharging" : "Charging";
-                string etaPart = eta is { TotalMinutes: >= 1 } t
-                    ? $" • ETA ~{(int)t.TotalHours}h {t.Minutes:00}m"
-                    : string.Empty;
-                BatteryCalibrationStatusText = $"Calibration active ({phase}, {clampedPct:0}%{etaPart})";
+                if (!bp.IsAcConnected)
+                {
+                    // AC adapter was disconnected mid-calibration: cleanly abort and restore limit.
+                    IsBatteryCalibrationRunning = false;
+                    PreySense.Battery.KeepAwakeController.SetCalibrationWakeLock(false);
+                    _batteryCalibrationEta.Reset();
+                    BatteryCalibrationStatusText = LocalizationService.Translate("Calibration cancelled — AC adapter disconnected.");
+                    DiagnosticMessage = BatteryCalibrationStatusText;
+                    _ = Task.Run(() =>
+                    {
+                        _hw.SetBatteryCalibration(false);
+                        if (IsBatteryLimitEnabled) _hw.SetBatteryChargeLimit(1);
+                    });
+                    return;
+                }
+
+                if (bp.BatteryPercent is float pct && !float.IsNaN(pct))
+                {
+                    double clampedPct = Math.Clamp(pct, 0.0, 100.0);
+                    // During calibration on AC, EC deliberately discharges while plugged in (DischargingOnAc).
+                    bool isDischargingPhase = bp.State is PreySense.Battery.BatteryPowerState.Discharging
+                        or PreySense.Battery.BatteryPowerState.DischargingOnAc;
+                    double target = isDischargingPhase ? 5.0 : 100.0;
+                    var eta = _batteryCalibrationEta.Update(clampedPct, target, now);
+                    string phase = LocalizationService.Translate(isDischargingPhase ? "Discharging" : "Charging");
+                    string etaPart = eta is { TotalMinutes: >= 1 } t
+                        ? $" • ETA ~{(int)t.TotalHours}h {t.Minutes:00}m"
+                        : string.Empty;
+                    BatteryCalibrationStatusText = $"{LocalizationService.Translate("Calibration active")} ({phase}, {clampedPct:0}%{etaPart})";
+                }
             }
 
             // Re-poll firmware calibration flag every 30s so completion releases wake-lock automatically.

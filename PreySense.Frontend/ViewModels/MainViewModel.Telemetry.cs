@@ -94,19 +94,33 @@ public partial class MainViewModel
         BatteryPowerState = battery.State;
         if (snapshot.IsValid && snapshot.BatteryPower is { } bpReading)
         {
-            string? drainWarning = _hybridDrainMonitor.Update(bpReading, DateTimeOffset.UtcNow);
-            if (!string.IsNullOrEmpty(drainWarning))
+            if (IsBatteryCalibrationRunning)
             {
-                HybridDrainWarningText = drainWarning;
-                DiagnosticMessage = drainWarning;
-                AppLogger.Log($"[HybridDrain] {drainWarning}");
-                Views.ModeToastWindow.ShowNotice(drainWarning, "ModeTurboBrush");
+                // Suppress Hybrid Drain warnings during intentional EC battery calibration discharge.
+                _hybridDrainMonitor.Reset();
+                if (!string.IsNullOrEmpty(HybridDrainWarningText))
+                    HybridDrainWarningText = string.Empty;
             }
-            else if (!_hybridDrainMonitor.IsActivelyDrainingOnAc && !string.IsNullOrEmpty(HybridDrainWarningText))
+            else
             {
-                HybridDrainWarningText = string.Empty;
+                string? drainWarning = _hybridDrainMonitor.Update(bpReading, DateTimeOffset.UtcNow);
+                if (!string.IsNullOrEmpty(drainWarning))
+                {
+                    HybridDrainWarningText = drainWarning;
+                    DiagnosticMessage = drainWarning;
+                    AppLogger.Log($"[HybridDrain] {drainWarning}");
+                    Views.ModeToastWindow.ShowNotice(drainWarning, "ModeTurboBrush");
+                }
+                else if (!_hybridDrainMonitor.IsActivelyDrainingOnAc && !string.IsNullOrEmpty(HybridDrainWarningText))
+                {
+                    HybridDrainWarningText = string.Empty;
+                }
             }
             UpdateBatteryCalibrationProgress(bpReading);
+        }
+        if (snapshot.IsValid && snapshot.GpuTemp is > 0 && PreySense.Gpu.GpuThermalTargetController.HasPendingTarget)
+        {
+            _ = Task.Run(() => PreySense.Gpu.GpuThermalTargetController.TryFlushPendingTarget());
         }
         RetryGpuDiscoveryFromTelemetry(snapshot);
     }

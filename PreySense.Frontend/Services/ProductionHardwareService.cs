@@ -215,27 +215,42 @@ namespace PreySense.Frontend.Services
             return ok;
         }
 
+        private bool EnsureDirectEcReleasedBeforeWmi()
+        {
+            if (RestoreDirectEcFansToAuto())
+                return true;
+            System.Threading.Thread.Sleep(100);
+            if (RestoreDirectEcFansToAuto())
+                return true;
+            AppLogger.Error("[DirectEC] Could not release INIT=0 before WMI fan write; aborting WMI fan write to prevent mixed state.");
+            return false;
+        }
+
         public bool SetFanMode(byte cpuMode, byte gpuMode)
         {
-            RestoreDirectEcFansToAuto();
+            if (!EnsureDirectEcReleasedBeforeWmi())
+                return false;
             return _wmi.SetFanControl(cpuMode);
         }
 
         public bool SetFanSpeeds(byte cpuPercentage, byte gpuPercentage)
         {
-            RestoreDirectEcFansToAuto();
+            if (!EnsureDirectEcReleasedBeforeWmi())
+                return false;
             return _wmi.SetFanControl(2, cpuPercentage, gpuPercentage);
         }
 
         public bool SetFanSpeedsWithManualZero(byte cpuPercentage, byte gpuPercentage, bool cpuManualZero, bool gpuManualZero)
         {
-            RestoreDirectEcFansToAuto();
+            if (!EnsureDirectEcReleasedBeforeWmi())
+                return false;
             return _wmi.SetFanControl(2, cpuPercentage, gpuPercentage, cpuManualZero, gpuManualZero);
         }
 
         public bool TrySetManualZeroFans()
         {
-            RestoreDirectEcFansToAuto();
+            if (!EnsureDirectEcReleasedBeforeWmi())
+                return false;
             return _wmi.SetManualZeroFansWmi();
         }
 
@@ -526,7 +541,8 @@ namespace PreySense.Frontend.Services
 
         public int GetBatteryChargeLimit()
         {
-            return BatteryControl.GetBatteryLimit();
+            int liveMode = _wmi.GetBatteryMode();
+            return liveMode is 0 or 1 ? liveMode : BatteryControl.GetBatteryLimit();
         }
 
         public bool SetBatteryChargeLimit(int limitMode)

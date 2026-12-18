@@ -279,7 +279,20 @@ namespace PreySense.Frontend.ViewModels
                     bool alreadyApplied;
                     lock (ModeSwitchSync)
                         alreadyApplied = toApply == _lastAppliedHardwareMode;
-                    bool applied = alreadyApplied || await ApplyModeSwitchCoreAsync(toApply);
+                    bool applied;
+                    if (alreadyApplied)
+                    {
+                        applied = true;
+                    }
+                    else if (_dispatcher is not null && !_dispatcher.CheckAccess())
+                    {
+                        var uiTask = await _dispatcher.InvokeAsync(() => ApplyModeSwitchCoreAsync(toApply)).Task.ConfigureAwait(false);
+                        applied = await uiTask.ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        applied = await ApplyModeSwitchCoreAsync(toApply).ConfigureAwait(false);
+                    }
 
                     bool morePending;
                     lock (ModeSwitchSync)
@@ -376,6 +389,7 @@ namespace PreySense.Frontend.ViewModels
         private async Task<bool> TryEnterModeSwitchGateAsync()
         {
             if (_disposed) return false;
+            if (_modeSwitchGate is null) return true;
             try
             {
                 await _modeSwitchGate.WaitAsync().ConfigureAwait(true);
@@ -396,6 +410,7 @@ namespace PreySense.Frontend.ViewModels
 
         private void ExitModeSwitchGate()
         {
+            if (_modeSwitchGate is null) return;
             try { _modeSwitchGate.Release(); }
             catch (ObjectDisposedException) { }
             catch (SemaphoreFullException) { }

@@ -440,6 +440,12 @@ namespace PreySense.Frontend.ViewModels
         {
             if (IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive)
                 return;
+            if (PreySense.Helpers.DeviceHelper.HasActiveDisplayOnVendor("VEN_10DE"))
+            {
+                DiagnosticMessage = LocalizationService.Translate(
+                    "Cannot switch to iGPU Only while an active display or external monitor is connected to the NVIDIA GPU. Disconnect the external monitor first.");
+                return;
+            }
             if (!await ConfirmGpuBatterySwitchIfNeededAsync())
                 return;
 

@@ -29,6 +29,7 @@ public partial class MainWindow
                     {
                         EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
                     });
+                    _ = Services.UpdateCheckService.TryPromptPendingUpdateAsync();
                 }
                 foreach (Window window in _visibilitySession.HiddenWindows)
                 {

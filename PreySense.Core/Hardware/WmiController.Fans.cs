@@ -17,6 +17,17 @@ public partial class WmiController
             2 => 0xC30009ul,
             _ => 0x410009ul
         };
+        var fans = _cachedDiscoveredFans ?? (CommandOverride is null ? GetDiscoveredFans() : [AcerFanChannel.Cpu, AcerFanChannel.Gpu]);
+        if (fans.Any(f => f.SpeedId == 5))
+        {
+            ulong gpu2ModeBits = mode switch
+            {
+                1 => 2UL,
+                2 => 3UL,
+                _ => 1UL
+            };
+            value |= (1UL << 4) | (gpu2ModeBits << (16 + 2 * 4));
+        }
         return SendCommand(AcerWmi.GamingMethods.SetFanBehavior, value).success;
     }
 
@@ -57,7 +68,13 @@ public partial class WmiController
     }
 
     public bool SetCpuFanSpeed(int percent) => SetFanDuty(1, percent);
-    public bool SetGpuFanSpeed(int percent) => SetFanDuty(4, percent) || SetFanDuty(2, percent);
+    public bool SetGpuFanSpeed(int percent)
+    {
+        var discoveredGpu = _cachedDiscoveredFans?.FirstOrDefault(f => f.SpeedId is 4 or 2);
+        if (discoveredGpu?.SpeedId is byte gpuSpeedId)
+            return SetFanDuty(gpuSpeedId, percent);
+        return SetFanDuty(4, percent);
+    }
     public bool SetGpu2FanSpeed(int percent) => SetFanDuty(5, percent);
 
     private bool SetFanDuty(int fan, int percent)
@@ -153,8 +170,11 @@ public partial class WmiController
                             _fanTargetsInvalidated = true;
                             return false;
                         }
-                        if (hasGpu2)
-                            SetGpu2FanSpeed(targetGpuDuty);
+                        if (hasGpu2 && !SetGpu2FanSpeed(targetGpuDuty))
+                        {
+                            _fanTargetsInvalidated = true;
+                            return false;
+                        }
                     }
                     if (behaviorChanged)
                     {
@@ -190,8 +210,11 @@ public partial class WmiController
                             _fanTargetsInvalidated = true;
                             return false;
                         }
-                        if (hasGpu2)
-                            SetGpu2FanSpeed(targetGpuDuty);
+                        if (hasGpu2 && !SetGpu2FanSpeed(targetGpuDuty))
+                        {
+                            _fanTargetsInvalidated = true;
+                            return false;
+                        }
                     }
                 }
             }
@@ -244,8 +267,8 @@ public partial class WmiController
                 return false;
             if (!SetGpuFanSpeed(0))
                 return false;
-            if (hasGpu2)
-                SetGpu2FanSpeed(0);
+            if (hasGpu2 && !SetGpu2FanSpeed(0))
+                return false;
 
             _lastSetFanMode = 2;
             _lastSetCpuSpeed = 0;

@@ -387,7 +387,7 @@ public sealed class CompalDirectEcFanController : IDisposable
         }
         catch
         {
-            return true;
+            return false;
         }
     }
 
@@ -425,17 +425,13 @@ public sealed class CompalDirectEcFanController : IDisposable
                     && (ctrl & InitAutoBit) == 0)
                     return true;
 
-                if (_linearExtendedAvailable)
-                {
-                    if (_profile.CpuFlagsXram is >= 0xF500 and <= 0xF5FF
-                        && ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte cf, out _)
-                        && (cf & DirectOverrideBit) != 0)
-                        return true;
-                    if (_profile.GpuFlagsXram is >= 0xF500 and <= 0xF5FF
-                        && ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gf, out _)
-                        && (gf & DirectOverrideBit) != 0)
-                        return true;
-                }
+                // Check both linear 0xF5xx and mailbox-addressed 0xF3xx channels (AN515-45 / AN515-55).
+                if (ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte cf, out _)
+                    && (cf & DirectOverrideBit) != 0)
+                    return true;
+                if (ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gf, out _)
+                    && (gf & DirectOverrideBit) != 0)
+                    return true;
             }
             catch { }
             return false;
@@ -669,6 +665,9 @@ public sealed class CompalDirectEcFanController : IDisposable
             NeedsLiveVerification: false);
     }
 
+    public byte EffectiveEmergencyCpuTempC { get; set; } = CpuVendorHelper.IsAmd ? (byte)95 : EmergencyCpuTempC;
+    public byte EffectiveEmergencyAuxTempC { get; set; } = 95;
+
     public bool TryReadSnapshot(out CompalEcMmioSnapshot? snapshot, out string? error)
     {
         lock (_gate)
@@ -679,7 +678,7 @@ public sealed class CompalDirectEcFanController : IDisposable
                 error = "Controller is disposed.";
                 return false;
             }
-            return CompalEcMmioReader.TryProbe(_memory, _mmioBase, _mmioLength, out snapshot, out error, probeExtendedRegion: true);
+            return CompalEcMmioReader.TryProbe(_memory, _mmioBase, _mmioLength, out snapshot, out error, probeExtendedRegion: true, channelsSwapped: _profile.ChannelsSwapped);
         }
     }
 
@@ -763,7 +762,7 @@ public sealed class CompalDirectEcFanController : IDisposable
             {
                 error = null;
 
-                // Hard EC-level thermal guard before writing any override
+                // Hard EC-level thermal guard before writing any override (platform-aware CPU TjMax + EC EST1..3 aux sensors).
                 if (!_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetCpuTempC, out byte liveCpuTemp))
                 {
                     RestoreAutoLocked(out _);
@@ -771,11 +770,23 @@ public sealed class CompalDirectEcFanController : IDisposable
                     return false;
                 }
 
-                if (liveCpuTemp >= EmergencyCpuTempC)
+                byte cpuGuardC = EffectiveEmergencyCpuTempC;
+                if (liveCpuTemp >= cpuGuardC)
                 {
                     _lastFailureWasThermalGuard = true;
                     RestoreAutoLocked(out _);
-                    error = $"Thermal emergency guard triggered (CTMP={liveCpuTemp} C >= {EmergencyCpuTempC} C); restored EC Auto.";
+                    error = $"Thermal emergency guard triggered (CTMP={liveCpuTemp} C >= {cpuGuardC} C); restored EC Auto.";
+                    return false;
+                }
+
+                byte auxGuardC = EffectiveEmergencyAuxTempC;
+                if ((_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetEst1TempC, out byte est1) && est1 is >= 20 and < 125 && est1 >= auxGuardC)
+                    || (_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetEst2TempC, out byte est2) && est2 is >= 20 and < 125 && est2 >= auxGuardC)
+                    || (_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetEst3TempC, out byte est3) && est3 is >= 20 and < 125 && est3 >= auxGuardC))
+                {
+                    _lastFailureWasThermalGuard = true;
+                    RestoreAutoLocked(out _);
+                    error = $"Thermal emergency guard triggered on EC auxiliary sensor (>= {auxGuardC} C); restored EC Auto.";
                     return false;
                 }
 

@@ -391,6 +391,51 @@ namespace PreySense.Helpers
             return success;
         }
 
+        private const uint DISPLAY_DEVICE_ATTACHED_TO_DESKTOP = 0x00000001;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct DISPLAY_DEVICE
+        {
+            public int cb;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string DeviceName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string DeviceString;
+            public uint StateFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string DeviceID;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string DeviceKey;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool EnumDisplayDevices(string? lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
+
+        /// <summary>
+        /// Returns true if an active display output (such as an external HDMI/DisplayPort/USB-C monitor)
+        /// is currently driven by a GPU matching <paramref name="vendorToken"/> (e.g. "VEN_10DE").
+        /// Pure User32 query; never wakes a sleeping dGPU.
+        /// </summary>
+        public static bool HasActiveDisplayOnVendor(string vendorToken)
+        {
+            try
+            {
+                var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
+                for (uint i = 0; EnumDisplayDevices(null, i, ref dd, 0); i++)
+                {
+                    if ((dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0
+                        && !string.IsNullOrEmpty(dd.DeviceID)
+                        && dd.DeviceID.Contains(vendorToken, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                    dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
+                }
+            }
+            catch { }
+            return false;
+        }
+
         /// <summary>
         /// True when NVIDIA is the running display adapter and the Intel or AMD GPU is not.
         /// A BIOS dGPU-only boot leaves the iGPU in Device Manager with Availability Off Line.

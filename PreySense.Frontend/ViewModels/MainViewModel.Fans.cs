@@ -191,6 +191,47 @@ public partial class MainViewModel
     }
 
     public event EventHandler<string>? FanNoticeRaised;
+    private System.Collections.Generic.List<string>? _deferredFanNotices;
+
+    private void RaiseFanNoticeDeferred(string notice, bool showToast = false)
+    {
+        if (showToast)
+        {
+            _dispatcher?.InvokeAsync(() =>
+            {
+                DiagnosticMessage = notice;
+                Views.ModeToastWindow.ShowNotice(notice);
+            });
+        }
+
+        if (Monitor.IsEntered(_fanControlGate))
+        {
+            (_deferredFanNotices ??= new()).Add(notice);
+            return;
+        }
+
+        FanNoticeRaised?.Invoke(this, notice);
+    }
+
+    private void FlushDeferredFanNoticesOutsideLock()
+    {
+        System.Collections.Generic.List<string>? toEmit;
+        lock (_fanControlGate)
+        {
+            if (_deferredFanNotices is null || _deferredFanNotices.Count == 0)
+                return;
+            toEmit = _deferredFanNotices;
+            _deferredFanNotices = null;
+        }
+
+        var handler = FanNoticeRaised;
+        if (handler is null) return;
+        foreach (string notice in toEmit)
+        {
+            try { handler.Invoke(this, notice); }
+            catch (Exception ex) { AppLogger.Error($"[FanControl] FanNoticeRaised handler failed: {ex.Message}"); }
+        }
+    }
 
     private bool RequiresFanTemperatures
     {
@@ -430,6 +471,19 @@ public partial class MainViewModel
     private void ProcessFanCurves(HardwareTelemetry telemetry)
     {
         if (_disposed) return;
+        try
+        {
+            ProcessFanCurvesCore(telemetry);
+        }
+        finally
+        {
+            FlushDeferredFanNoticesOutsideLock();
+        }
+    }
+
+    private void ProcessFanCurvesCore(HardwareTelemetry telemetry)
+    {
+        if (_disposed) return;
         lock (_fanControlGate)
         {
             if (_disposed || _calibratingFans) return;
@@ -560,7 +614,7 @@ public partial class MainViewModel
                 {
                     _lastEcContentionNoticeUtc = nowUtc;
                     AppLogger.Error($"[FanControl] {warning}");
-                    FanNoticeRaised?.Invoke(this, warning);
+                    RaiseFanNoticeDeferred(warning);
                 }
 
                 if (_recentSafePeakUtc != default && (nowUtc - _recentSafePeakUtc).TotalSeconds <= 15.0)
@@ -1927,9 +1981,7 @@ public partial class MainViewModel
 
         const string notice = "CPU temperature sensor lost; fans returned to firmware Auto.";
         AppLogger.Log("[FanControl] " + notice);
-        FanNoticeRaised?.Invoke(this, notice);
-        Views.ModeToastWindow.ShowNotice(notice);
-        _dispatcher?.InvokeAsync(() => DiagnosticMessage = notice);
+        RaiseFanNoticeDeferred(notice, showToast: true);
     }
 
     private void FanWriteFailed(DateTime nowUtc)
@@ -1945,9 +1997,7 @@ public partial class MainViewModel
         UpdateFanDemand();
         const string notice = "Fan control write failed. Retrying in 10s.";
         AppLogger.Log("[FanControl] All 3 WMI retries failed; backing off 10s before automatic recovery.");
-        FanNoticeRaised?.Invoke(this, notice);
-        Views.ModeToastWindow.ShowNotice(notice);
-        _dispatcher?.InvokeAsync(() => DiagnosticMessage = notice);
+        RaiseFanNoticeDeferred(notice, showToast: true);
     }
 
     private void RestoreFanMode()
@@ -2222,11 +2272,7 @@ public partial class MainViewModel
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration is already running.");
             if (_directEcOverrideActive || _hw.IsDirectEcFanControlSupported)
             {
-                _hw.RestoreDirectEcFansToAuto();
-                restoredDirectEc = true;
-                _directEcOverrideActive = false;
-                _sentDirectEcCpuLevel = null;
-                _sentDirectEcGpuLevel = null;
+                restoredDirectEc = RestoreDirectEcToAutoLocked();
             }
             DisengageQuietIdleBaseIfEngaged(_runningFanProfileMode);
             _calibratingFans = true;
