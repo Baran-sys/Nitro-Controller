@@ -52,7 +52,7 @@ if (Test-Path -LiteralPath $outputPath) {
 New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
 
 $selfContainedFlag = if ($SelfContained) { "true" } else { "false" }
-$compressFlag = if ($SelfContained) { "true" } else { "false" }
+$compressArg = if ($SelfContained) { "-p:EnableCompressionInSingleFile=true" } else { "-p:EnableCompressionInSingleFile=false" }
 
 dotnet publish PreySense.Frontend\PreySense.Frontend.csproj `
     -c $Configuration `
@@ -61,7 +61,7 @@ dotnet publish PreySense.Frontend\PreySense.Frontend.csproj `
     -p:PublishSingleFile=true `
     -p:IncludeNativeLibrariesForSelfExtract=true `
     -p:IncludeAllContentForSelfExtract=true `
-    -p:EnableCompressionInSingleFile=$compressFlag `
+    $compressArg `
     -p:DebugType=None `
     -p:DebugSymbols=false `
     -o $outputPath
