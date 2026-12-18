@@ -513,10 +513,15 @@ namespace PreySense.Overlay
             double avgMs = sum / valid;
             double fps = 1000.0 / avgMs;
 
-            int idx1 = Math.Clamp((int)Math.Ceiling(valid * 0.99) - 1, 0, valid - 1);
-            int idx01 = Math.Clamp((int)Math.Ceiling(valid * 0.999) - 1, 0, valid - 1);
-            double onePctMs = sorted[idx1];
-            double pointOnePctMs = sorted[idx01];
+            // Standard PresentMon / CapFrameX 1% & 0.1% Low FPS: mean of the slowest 1% / 0.1% frames.
+            int slow1Count = Math.Clamp((int)Math.Ceiling(valid * 0.01), 1, valid);
+            int slow01Count = Math.Clamp((int)Math.Ceiling(valid * 0.001), 1, valid);
+            double sum1 = 0;
+            for (int i = valid - slow1Count; i < valid; i++) sum1 += sorted[i];
+            double sum01 = 0;
+            for (int i = valid - slow01Count; i < valid; i++) sum01 += sorted[i];
+            double onePctMs = sum1 / slow1Count;
+            double pointOnePctMs = sum01 / slow01Count;
 
             return new FrameStats(
                 Fps: fps,

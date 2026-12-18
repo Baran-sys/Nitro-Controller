@@ -176,38 +176,10 @@ namespace PreySense.Helpers
                     if (obj == null) return (false, 0);
 
                     using var inParams = obj.GetMethodParameters(method);
-                    // Dynamically discover the input parameter name (not always "gmInput")
-                    string inputName = "gmInput";
-                    foreach (var inProp in inParams.Properties.Cast<PropertyData>())
-                    {
-                        if (!inProp.Name.StartsWith("__"))
-                        {
-                            inputName = inProp.Name;
-                            break;
-                        }
-                    }
-                    var inputProp = inParams.Properties[inputName];
-                    object typedInput = inputProp.Type switch
-                    {
-                        System.Management.CimType.UInt32 => Convert.ToUInt32(input),
-                        System.Management.CimType.UInt16 => Convert.ToUInt16(input),
-                        System.Management.CimType.SInt32 => Convert.ToInt32(input),
-                        System.Management.CimType.SInt64 => Convert.ToInt64(input),
-                        System.Management.CimType.UInt64 => Convert.ToUInt64(input),
-                        _ => input
-                    };
-                    inParams[inputName] = typedInput;
+                    string inputName = AcerWmiTransport.FindInputParameterName(inParams, "gmInput");
+                    inParams[inputName] = AcerWmiTransport.ConvertInputForCimType(inParams.Properties[inputName], input);
                     using var outParams = obj.InvokeMethod(method, inParams, null);
-                    // Dynamically discover the output parameter name
-                    string outputName = "gmOutput";
-                    foreach (var outProp in outParams.Properties.Cast<PropertyData>())
-                    {
-                        if (outProp.Name != "ReturnValue" && !outProp.Name.StartsWith("__"))
-                        {
-                            outputName = outProp.Name;
-                            break;
-                        }
-                    }
+                    string outputName = AcerWmiTransport.FindOutputParameterName(outParams, "gmOutput");
                     ulong result = Convert.ToUInt64(outParams[outputName]);
                     return ((result & 0xFF) == 0, result);
                 }
@@ -716,26 +688,10 @@ namespace PreySense.Helpers
             long started = Stopwatch.GetTimestamp();
             try
             {
-                string inputName = "gmInput";
-                foreach (var inProp in inParams.Properties.Cast<PropertyData>())
-                {
-                    if (!inProp.Name.StartsWith("__", StringComparison.Ordinal))
-                    {
-                        inputName = inProp.Name;
-                        break;
-                    }
-                }
+                string inputName = AcerWmiTransport.FindInputParameterName(inParams, "gmInput");
                 inParams[inputName] = (ulong)(0x0001 | (sensorId << 8));
                 using var outParams = obj.InvokeMethod(AcerWmi.GamingMethods.GetSystemInfo, inParams, null);
-                string outputName = "gmOutput";
-                foreach (var outProp in outParams.Properties.Cast<PropertyData>())
-                {
-                    if (outProp.Name != "ReturnValue" && !outProp.Name.StartsWith("__", StringComparison.Ordinal))
-                    {
-                        outputName = outProp.Name;
-                        break;
-                    }
-                }
+                string outputName = AcerWmiTransport.FindOutputParameterName(outParams, "gmOutput");
                 ulong raw = Convert.ToUInt64(outParams[outputName]);
                 if ((raw & 0xFF) == 0) return (int)((raw >> 8) & 0xFFFF);
                 AppLogger.Error($"EC sensor 0x{sensorId:X} failed: firmware returned 0x{raw:X}.");
@@ -1267,26 +1223,10 @@ namespace PreySense.Helpers
                     var obj = GetApgeObject();
                     if (obj == null) return null;
                     using var inParams = obj.GetMethodParameters(method);
-                    string paramName = "uiInput";
-                    foreach (var prop in inParams.Properties.Cast<PropertyData>())
-                    {
-                        if (!prop.Name.StartsWith("__", StringComparison.Ordinal))
-                        {
-                            paramName = prop.Name;
-                            break;
-                        }
-                    }
+                    string paramName = AcerWmiTransport.FindInputParameterName(inParams, "uiInput");
                     inParams[paramName] = input;
                     using var outParams = obj.InvokeMethod(method, inParams, null);
-                    string outName = "uiOutput";
-                    foreach (var prop in outParams.Properties.Cast<PropertyData>())
-                    {
-                        if (prop.Name != "ReturnValue" && !prop.Name.StartsWith("__", StringComparison.Ordinal))
-                        {
-                            outName = prop.Name;
-                            break;
-                        }
-                    }
+                    string outName = AcerWmiTransport.FindOutputParameterName(outParams, "uiOutput");
                     return Convert.ToUInt64(outParams[outName]);
                 }
                 catch

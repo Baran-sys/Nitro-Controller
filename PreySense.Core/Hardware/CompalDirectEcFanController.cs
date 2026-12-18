@@ -470,6 +470,11 @@ public sealed class CompalDirectEcFanController : IDisposable
             if (profile.MatchesIdentity(productName, baseBoardProduct, ecVersion))
                 return profile;
         }
+        foreach (var ext in CompalEcProfileRegistry.LoadFromFileIfPresent())
+        {
+            if (ext.MatchesIdentity(productName, baseBoardProduct, ecVersion))
+                return ext;
+        }
         return null;
     }
 
