@@ -12,11 +12,12 @@ Verified across Acer Predator Helios (PH16, PH18, PHN16, PHN16S) and Acer Nitro 
 
 ## Key Features
 
-### Universal Hardware Architecture (AMD Ryzen & Intel Core)
-- Full support for AMD Ryzen processors (Zen 3, Zen 4, Zen 5 including Ryzen 7 8845HS, 7840HS, 7735HS, 5600H) and Intel Core (10th to 14th Gen, Core Ultra).
-- Native user-mode CPU telemetry engine powered by Windows Kernel Power Information (`CallNtPowerInformation`), delivering real-time per-core clock tracking without kernel driver dependency.
-- Direct Embedded Controller (EC) sensor readings for CPU and GPU package temperatures, chassis intake, and exhaust fan RPMs.
-- **PROCHOT Offset (Intel Core Thermal Floor)**: Fine-grained temperature target adjustment via MSR 0x1A2 (`MSR_TEMPERATURE_TARGET`). Automatically detected on unlocked Intel processors and gracefully gated on AMD systems.
+### Universal Hardware Architecture (Intel Core & AMD Ryzen)
+- Supports Intel Core (10th–14th Gen, Core Ultra) and AMD Ryzen mobile processors for WMI/EC telemetry, performance modes, fan curves, and CPU boost policies.
+- Uses the official Microsoft-signed, anti-cheat-safe **PawnIO** driver (with one-click installer prompt) for Intel MSR / MCHBAR PL1/PL2 power limits, PROCHOT offset (`MSR 0x1A2`), and CPU package telemetry, plus native Windows Kernel Power Information (`CallNtPowerInformation`) fallback.
+- On supported Compal ENE 8051 Acer ECs (e.g. Nitro 5 AN515-58 EC 2.12 and offline-verified Stage-0 candidates), optional **Direct-EC PWM** control unlocks smooth 60/80/100-step fan curves and true 0 RPM silent idle with hardware thermal fail-safes and an out-of-process `FanGuard` watchdog.
+- **Note on AMD CPU Power Limits**: AMD Ryzen laptops currently support Acer EC modes, fan curves, CPU boost policies, and AMD SMU power limit integration via PawnIO where supported by the platform.
+- **PROCHOT Offset (Intel Core Thermal Floor)**: Fine-grained temperature target adjustment via MSR 0x1A2 (`MSR_TEMPERATURE_TARGET`), automatically hidden on locked or unsupported processors.
 
 ### Intelligent Fan Curve Control, Calibration & Silent Idle
 - **Sub-2000 RPM & Silent Idle Support**: Lowers fan operating boundaries down to 1800 RPM and supports 0 RPM Silent Idle on compatible Acer EC firmware, breaking free from fixed 2400+ RPM manufacturer minimums.
@@ -84,9 +85,15 @@ Verified across Acer Predator Helios (PH16, PH18, PHN16, PHN16S) and Acer Nitro 
 <p align="center">
   <img src="pics/Metrics.png" alt="PreySense Telemetry Metrics" width="450">
 </p>
-- Minimal-overhead DirectX and DWM HUD overlay.
-- Real-time monitoring of CPU/GPU temperatures, clocks, fan speeds, power draw, and VRAM utilization.
+- Lightweight Win32 / DWM layered borderless HUD overlay (anti-cheat safe — no DLL injection or Direct3D hooking; works best in Borderless Windowed mode).
+- Real-time monitoring of CPU/GPU temperatures, clocks, fan speeds, power draw, VRAM utilization, ETW FPS, **1% / 0.1% low FPS**, and live frametime graphs.
 - Expanded 576px wide configuration view with responsive 4-column layout for clean slot selection.
+
+### Hotkeys & Headless CLI
+- **Nitro / Predator Sense Key** (or configurable global hotkey): Show / hide PreySense.
+- **Nitro/Predator + `1`–`5`**: Switch directly to supported performance modes (Eco / Quiet / Balanced / Performance / Turbo).
+- **Nitro/Predator + `R`**: Toggle the on-screen HUD overlay.
+- **Headless CLI**: `PreySense.exe --mode <quiet|balanced|performance|turbo|eco>`, `--fan <auto|max>`, `--battery-limit <80|100>`, `--minimized`, `--apply-lighting`.
 
 ### RGB Keyboard & Lighting Control
 <p align="center">
@@ -103,8 +110,8 @@ PreySense is built on .NET 10 and C# 13, structured into clean, decoupled module
 
 - **PreySense.Core**: Hardware abstraction layer, Acer WMI EC communications, NVML/NVAPI GPU controls, native Windows power telemetry, Smart Boost engine, bi-directional fan calibration, and monotone cubic mathematical solvers.
 - **PreySense.Frontend**: Modern WPF interface featuring CommunityToolkit MVVM, real-time Acrylic/Mica backdrops, reactive data bindings, full multi-language localization, and interactive tooltips.
-- **PreySense.Overlay**: Direct3D/DWM hardware overlay renderer for full-screen and borderless games.
-- **PreySense.Tests**: Comprehensive unit test suite with 739 automated tests verifying mathematical solvers, config serialization, WMI/EC/HID/USB lighting schemas, localization dictionaries, and hardware safety bounds.
+- **PreySense.Overlay**: Lightweight Win32/DWM layered borderless HUD renderer with ETW FPS, 1%/0.1% lows, and frametime graph.
+- **PreySense.Tests**: Automated MSTest suite verifying mathematical solvers, config serialization, WMI/EC/HID/USB lighting schemas, updater/watchdog safety, localization dictionaries, and hardware safety bounds.
 
 ---
 

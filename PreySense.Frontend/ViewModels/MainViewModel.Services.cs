@@ -397,16 +397,46 @@ namespace PreySense.Frontend.ViewModels
             DiagnosticMessage = value ? "Fan diagnostic log enabled." : "Fan diagnostic log disabled.";
         }
 
+        private bool _confirmingTrayDisable;
+
         partial void OnIsTrayIconDisabledChanged(bool value)
         {
             if (_disposed) return;
+            if (value && !_isRestoringSession && !_confirmingTrayDisable && System.Windows.Application.Current?.MainWindow is { IsVisible: true } mw)
+            {
+                _confirmingTrayDisable = true;
+                try
+                {
+                    var dialog = new Views.CustomModalDialog
+                    {
+                        Owner = mw,
+                        Title = $"PreySense — {LocalizationService.Translate("Disable Tray Icon")}",
+                        HeaderSubtitle = $" — {LocalizationService.Translate("Disable Tray Icon")}",
+                        Message = LocalizationService.Translate("Hiding the system tray icon removes the taskbar shortcut. You can still reopen PreySense using the Nitro/Predator hotkey or by launching PreySense.exe again.\n\nHide the tray icon?"),
+                        ConfirmText = LocalizationService.Translate("Disable Tray Icon"),
+                        CancelText = LocalizationService.Translate("Cancel"),
+                        ShowCancelButton = true
+                    };
+                    if (dialog.ShowDialog() != true)
+                    {
+                        IsTrayIconDisabled = false;
+                        return;
+                    }
+                }
+                finally
+                {
+                    _confirmingTrayDisable = false;
+                }
+            }
             try
             {
                 PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.DisableTrayIcon = value);
             }
             catch { }
             TrayIconVisibilityHandler?.Invoke(!value);
-            DiagnosticMessage = value ? "Tray icon disabled." : "Tray icon enabled.";
+            DiagnosticMessage = value
+                ? LocalizationService.Translate("Tray icon disabled.")
+                : LocalizationService.Translate("Tray icon enabled.");
         }
 
         private int _startupPreferenceRevision;

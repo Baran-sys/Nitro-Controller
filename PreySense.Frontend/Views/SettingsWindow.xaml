@@ -27,10 +27,48 @@
             <!-- Content Area with consistent margins and spacing -->
             <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="{StaticResource WindowContentMargin}">
+                    <ProgressBar Height="2" IsIndeterminate="True" Margin="0,0,0,4"
+                                 Foreground="{DynamicResource AccentBrush}" Background="Transparent" BorderThickness="0"
+                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
+                    <Border Margin="0,0,0,6" Padding="8,5" CornerRadius="4"
+                            Background="{DynamicResource SectionSurfaceBrush}"
+                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                            Visibility="{Binding HasDiagnosticMessage, Converter={StaticResource BoolToVis}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding DiagnosticMessage}"
+                                       FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,6,0"/>
+                            <Button Grid.Column="1" Content="✕"
+                                    Command="{Binding DismissDiagnosticMessageCommand}"
+                                    Style="{StaticResource WindowFooterButtonStyle}"
+                                    Width="20" Height="20" Padding="0" FontSize="10"/>
+                        </Grid>
+                    </Border>
 
                     <!-- Section: General & Hardware -->
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
                         <StackPanel>
+                            <!-- One-click PawnIO Setup Row (visible only if PawnIO is not installed) -->
+                            <controls:SettingActionRow Title="PawnIO Driver"
+                                                       ActionText="Install PawnIO"
+                                                       ToolTip="Install the official Microsoft-signed PawnIO driver for CPU telemetry, PL1/PL2 power limits, and PROCHOT control."
+                                                       Command="{Binding InstallPawnIoCommand}">
+                                <controls:SettingActionRow.Style>
+                                    <Style TargetType="controls:SettingActionRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPawnIoMissing}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingActionRow.Style>
+                            </controls:SettingActionRow>
+
                             <!-- Run on Startup Toggle -->
                             <controls:SettingSwitchRow Title="Run on Startup"
                                                       ToolTip="Start PreySense automatically in the system tray when you sign in to Windows."
@@ -44,11 +82,11 @@
                                                          DropdownWidth="220"
                                                          SelectionChanged="LanguageSelector_SelectionChanged">
                                 <ComboBoxItem Content="English" Tag="en-US"/>
-                                <ComboBoxItem Content="Simplified Chinese" Tag="zh-CN"/>
-                                <ComboBoxItem Content="Hindi" Tag="hi-IN"/>
-                                <ComboBoxItem Content="Spanish" Tag="es-ES"/>
-                                <ComboBoxItem Content="French" Tag="fr-FR"/>
-                                <ComboBoxItem Content="Turkish" Tag="tr-TR"/>
+                                <ComboBoxItem Content="简体中文" Tag="zh-CN"/>
+                                <ComboBoxItem Content="हिन्दी" Tag="hi-IN"/>
+                                <ComboBoxItem Content="Español" Tag="es-ES"/>
+                                <ComboBoxItem Content="Français" Tag="fr-FR"/>
+                                <ComboBoxItem Content="Türkçe" Tag="tr-TR"/>
                             </controls:SettingDropdownRow>
 
                             <controls:SettingSwitchRow Title="Theme"
@@ -162,6 +200,19 @@
                                     </Style>
                                 </controls:SettingActionRow.Style>
                             </controls:SettingActionRow>
+                            <TextBlock Text="{Binding DtsStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
+                                       FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding DtsStatusText}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <controls:SettingSwitchRow Title="Keep Awake"
                                                       ToolTip="Prevent Windows from putting the screen or system to sleep while enabled."
                                                       IsChecked="{Binding IsKeepAwakeEnabled, Mode=TwoWay}"/>
@@ -308,6 +359,8 @@
                                                           OnText="Enabled"
                                                           OffText="Disabled"
                                                           SwitchWidth="120"/>
+                                <TextBlock Text="{Binding DebloaterStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
+                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
 
                                 <controls:SettingSwitchRow Title="Adaptive Idle Polling"
                                                           ToolTip="Use 1s polling while open, 3s when hidden, and 5s when hidden and cool/stable below 70°C."

@@ -115,6 +115,10 @@ namespace PreySense.Frontend.ViewModels
             OnPropertyChanged(nameof(UsbChargingStatus));
             OnPropertyChanged(nameof(ProchotActivationLabel));
             OnPropertyChanged(nameof(EcoOrQuietModeName));
+            OnPropertyChanged(nameof(KbdTimeoutDisplay));
+            OnPropertyChanged(nameof(BatteryCalibrationActionText));
+            OnPropertyChanged(nameof(DebloaterStatusText));
+            OnPropertyChanged(nameof(DtsStatusText));
             UpdateModeName(ActivePowerMode);
         }
 

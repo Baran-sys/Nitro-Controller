@@ -472,6 +472,10 @@ namespace PreySense.Frontend.ViewModels
             if (!IsAutoRefreshRateEnabled)
                 return;
 
+            // Only auto-adjust refresh rate on the built-in laptop panel; never override an external desktop monitor.
+            if (HasMultipleMonitors && SelectedMonitor is { IsPrimary: false })
+                return;
+
             int targetHz = onExternalPower ? HighestRefreshRate() : 60;
             _ = SetRefreshRateAsync(targetHz);
         }

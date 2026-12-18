@@ -228,6 +228,36 @@
 
 
 
+                <!-- Mode Lighting Brightness & Quick Edit Shortcut (visible when Mode Lighting is active) -->
+                <Border x:Name="PanelModeLightingControls" Margin="0,0,0,8">
+                    <Border.Style>
+                        <Style TargetType="Border" BasedOn="{StaticResource OriginalSectionPanelStyle}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding LightingEffectTag}" Value="MODE"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                                <DataTrigger Binding="{Binding LightingEffectTag}" Value="HW:Mode"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <StackPanel>
+                        <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}" Margin="0,0,0,2">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <controls:ThemedIcon Source="pack://application:,,,/PreySense;component/Resources/icons8-brightness-32.png" Width="14" Height="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Mode Brightness" Style="{StaticResource OriginalSectionTitleStyle}"/>
+                            </StackPanel>
+                            <TextBlock Text="{Binding ModeLightingBrightness, StringFormat='{}{0}%'}" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </Grid>
+                        <Slider Minimum="0" Maximum="100" Value="{Binding ModeLightingBrightness, Mode=TwoWay, Delay=150}"
+                                SmallChange="1" LargeChange="5" TickFrequency="1" IsSnapToTickEnabled="True"
+                                IsMoveToPointEnabled="True" Margin="0,0,0,8"/>
+                        <Button Content="Edit Mode Colors..."
+                                Click="BtnEditModeColors_Click"
+                                Style="{StaticResource WindowFooterButtonStyle}"
+                                Height="30" HorizontalAlignment="Stretch"
+                                ToolTip="Configure mode-based lighting colors for keyboard and connected devices."/>
+                    </StackPanel>
+                </Border>
+
                     <!-- Zone Selection & Palette (Static Mode Only) -->
                     <Border x:Name="PanelStaticControls" Style="{StaticResource OriginalSectionPanelStyle}" Margin="0,0,0,8">
                         <StackPanel>

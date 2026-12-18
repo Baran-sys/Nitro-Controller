@@ -118,6 +118,16 @@ namespace PreySense.Frontend.Views
             MaxHeight = Math.Max(400, SystemParameters.WorkArea.Height - 48);
         }
 
+        private void BtnEditModeColors_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new LightingSettingsWindow
+            {
+                Owner = this,
+                DataContext = DataContext
+            };
+            dialog.ShowDialog();
+        }
+
         private void RestoreLightingModeUi(MainViewModel vm)
         {
             string tag = vm.LightingEffectTag;

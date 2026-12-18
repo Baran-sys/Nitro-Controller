@@ -31,14 +31,85 @@ namespace PreySense.Frontend.ViewModels
 
         [ObservableProperty] private bool _isAcConnected = true;
 
-        // Status Feedback
+        // Status Feedback (logged + displayed in non-intrusive auto-dismissing status banner)
         private string _diagnosticMessage = string.Empty;
-        // Operation details are logged, not exposed as application status UI.
+        private CancellationTokenSource? _diagnosticDismissCts;
+
+        public bool HasDiagnosticMessage => !string.IsNullOrWhiteSpace(_diagnosticMessage);
+
         public string DiagnosticMessage
         {
             get => _diagnosticMessage;
-            internal set { _diagnosticMessage = value; AppLogger.Log(value); }
+            internal set
+            {
+                string next = value ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(next))
+                    AppLogger.Log(next);
+                if (string.Equals(_diagnosticMessage, next, StringComparison.Ordinal))
+                    return;
+                _diagnosticMessage = next;
+                OnPropertyChanged(nameof(DiagnosticMessage));
+                OnPropertyChanged(nameof(HasDiagnosticMessage));
+                ScheduleDiagnosticAutoDismiss(next);
+            }
         }
+
+        [CommunityToolkit.Mvvm.Input.RelayCommand]
+        public void DismissDiagnosticMessage()
+        {
+            CancelDiagnosticAutoDismiss();
+            if (string.IsNullOrEmpty(_diagnosticMessage)) return;
+            _diagnosticMessage = string.Empty;
+            OnPropertyChanged(nameof(DiagnosticMessage));
+            OnPropertyChanged(nameof(HasDiagnosticMessage));
+        }
+
+        private void CancelDiagnosticAutoDismiss()
+        {
+            var prev = Interlocked.Exchange(ref _diagnosticDismissCts, null);
+            if (prev is not null)
+            {
+                try { prev.Cancel(); } catch { }
+                try { prev.Dispose(); } catch { }
+            }
+        }
+
+        private void ScheduleDiagnosticAutoDismiss(string message)
+        {
+            CancelDiagnosticAutoDismiss();
+            if (string.IsNullOrWhiteSpace(message) || _disposed) return;
+            // Keep critical simulated-mode fallback banner visible until dismissed.
+            if (message.Contains("simulated mode", StringComparison.OrdinalIgnoreCase)) return;
+
+            var cts = new CancellationTokenSource();
+            _diagnosticDismissCts = cts;
+            var token = cts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(6000, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested || _disposed) return;
+                    _dispatcher?.BeginInvoke(() =>
+                    {
+                        if (!token.IsCancellationRequested && !_disposed && string.Equals(_diagnosticMessage, message, StringComparison.Ordinal))
+                            DismissDiagnosticMessage();
+                    });
+                }
+                catch (OperationCanceledException) { }
+            });
+        }
+
+        public bool IsPawnIoMissing => _hw is not MockHardwareService && !PawnIoSetupService.IsInstalled;
+
+        [CommunityToolkit.Mvvm.Input.RelayCommand]
+        public async Task InstallPawnIoAsync()
+        {
+            if (_disposed) return;
+            await PawnIoSetupService.CheckAndPromptAsync(System.Windows.Application.Current?.MainWindow, forcePrompt: true);
+            OnPropertyChanged(nameof(IsPawnIoMissing));
+        }
+
         [ObservableProperty] private bool _isBusy = false;
 
         private bool? _lastAcState = null;

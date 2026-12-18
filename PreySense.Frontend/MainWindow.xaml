@@ -16,6 +16,30 @@
         </controls:WindowTitleBar.Actions>
       </controls:WindowTitleBar>
       <StackPanel Grid.Row="1" Margin="{StaticResource WindowContentMargin}">
+        <!-- Slim Busy Indicator (visible only during active hardware operations) -->
+        <ProgressBar Height="2" IsIndeterminate="True" Margin="0,0,0,4"
+                     Foreground="{DynamicResource AccentBrush}" Background="Transparent" BorderThickness="0"
+                     Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
+        <!-- Slim Auto-Dismissing Status / Error Banner -->
+        <Border Margin="0,0,0,6" Padding="8,5" CornerRadius="4"
+                Background="{DynamicResource SectionSurfaceBrush}"
+                BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
+                Visibility="{Binding HasDiagnosticMessage, Converter={StaticResource BoolToVis}}">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="{Binding DiagnosticMessage}"
+                       FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,6,0"/>
+            <Button Grid.Column="1" Content="✕"
+                    Command="{Binding DismissDiagnosticMessageCommand}"
+                    Style="{StaticResource WindowFooterButtonStyle}"
+                    Width="20" Height="20" Padding="0" FontSize="10"
+                    ToolTip="Dismiss this notice."/>
+          </Grid>
+        </Border>
         <!-- Hybrid Power Drain Banner (visible only when AC adapter cannot keep up and battery is draining) -->
         <Border Margin="0,0,0,6" Padding="10,7" CornerRadius="4"
                 Background="{DynamicResource SectionSurfaceBrush}"
@@ -301,15 +325,9 @@
                          Style="{StaticResource OriginalStatusTextStyle}" HorizontalAlignment="Right"
                          VerticalAlignment="Center" Margin="8,0,0,0" MaxWidth="300" TextTrimming="CharacterEllipsis"/>
             </Grid>
-            <ComboBox Height="28" Margin="2.5,0,2.5,4"
-                      ToolTip="Select which attached display to view or change refresh rate for."
-                      HorizontalAlignment="Stretch"
-                      VerticalContentAlignment="Center"
-                      FontSize="11.5"
-                      ItemsSource="{Binding AttachedMonitors}"
-                      SelectedItem="{Binding SelectedMonitor, Mode=TwoWay}">
-              <ComboBox.Style>
-                <Style TargetType="{x:Type ComboBox}">
+            <Grid Margin="2.5,0,2.5,4">
+              <Grid.Style>
+                <Style TargetType="{x:Type Grid}">
                   <Setter Property="Visibility" Value="Collapsed"/>
                   <Style.Triggers>
                     <DataTrigger Binding="{Binding HasMultipleMonitors}" Value="True">
@@ -317,8 +335,21 @@
                     </DataTrigger>
                   </Style.Triggers>
                 </Style>
-              </ComboBox.Style>
-            </ComboBox>
+              </Grid.Style>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <TextBlock Grid.Column="0" Text="Monitor" VerticalAlignment="Center" Margin="0,0,8,0"
+                         FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
+              <ComboBox Grid.Column="1" Height="28"
+                        ToolTip="Select which attached display to view or change refresh rate for."
+                        HorizontalAlignment="Stretch"
+                        VerticalContentAlignment="Center"
+                        FontSize="11.5"
+                        ItemsSource="{Binding AttachedMonitors}"
+                        SelectedItem="{Binding SelectedMonitor, Mode=TwoWay}"/>
+            </Grid>
             <Grid Margin="0,2,0,2">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="1*" />
