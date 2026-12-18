@@ -13,71 +13,82 @@
         SizeToContent="WidthAndHeight"
         ResizeMode="NoResize">
 
+    <!-- Exact Windows 11 Native Hardware OSD Flyout (Dark, Light, and Liquid Glass adaptive) -->
     <Border x:Name="ToastBorder"
-            Margin="18,12,18,22"
-            MinWidth="168"
-            MaxWidth="420"
-            MinHeight="46"
+            Margin="20,14,20,24"
+            MinWidth="216"
+            MaxWidth="400"
+            MinHeight="50"
             Background="{DynamicResource ToastSurfaceBrush}"
-            BorderBrush="{DynamicResource BorderMainBrush}"
+            BorderBrush="{DynamicResource ToastBorderBrush}"
             BorderThickness="1"
-            CornerRadius="8"
-            Padding="12,10,14,10">
+            CornerRadius="10"
+            Padding="16,12,18,12">
         <Border.RenderTransform>
             <TranslateTransform x:Name="ToastTranslate" Y="0"/>
         </Border.RenderTransform>
         <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="5" Direction="270" Opacity="0.38"/>
+            <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="5" Direction="270" Opacity="0.42"/>
         </Border.Effect>
         <Grid VerticalAlignment="Center">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <!-- WinUI 3 subtle vertical accent indicator -->
-            <Border x:Name="AccentBar"
-                    Grid.Column="0"
-                    Width="3"
-                    Height="18"
-                    CornerRadius="1.5"
-                    VerticalAlignment="Center"
-                    Margin="0,0,11,0"
-                    Background="{DynamicResource AccentBrush}"/>
+
+            <!-- Crisp Monochrome Windows 11 Flyout Icon -->
             <Path x:Name="IconPathShape"
-                  Grid.Column="1"
-                  Width="16"
-                  Height="16"
+                  Grid.Column="0"
+                  Width="18"
+                  Height="18"
                   Stretch="Uniform"
                   Fill="{DynamicResource IconForegroundBrush}"
                   VerticalAlignment="Center"
-                  Margin="0,0,10,0"/>
-            <TextBlock x:Name="ModeLabel"
-                       Grid.Column="2"
-                       Text="Balanced"
-                       Foreground="{DynamicResource TextPrimaryBrush}"
-                       VerticalAlignment="Center"
-                       TextWrapping="Wrap"
-                       FontFamily="{StaticResource AppFontFamily}"
-                       FontSize="13"
-                       FontWeight="SemiBold"/>
-            <Border x:Name="StateBadge"
-                    Grid.Column="3"
-                    Visibility="Collapsed"
-                    Margin="12,0,0,0"
-                    Padding="7,2"
-                    CornerRadius="4"
-                    VerticalAlignment="Center"
-                    Background="{DynamicResource ControlTrackBrush}">
-                <TextBlock x:Name="StateLabel"
-                           Text=""
-                           FontFamily="{StaticResource AppFontFamily}"
-                           FontSize="11.5"
-                           FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextPrimaryBrush}"
-                           VerticalAlignment="Center"/>
-            </Border>
+                  Margin="0,0,14,0"/>
+
+            <!-- Label + Windows 11 Accent Indicator Bar (matches brightness/volume OSD style) -->
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="ModeLabel"
+                               Grid.Column="0"
+                               Text="Balanced"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center"
+                               TextWrapping="Wrap"
+                               FontFamily="{StaticResource AppFontFamily}"
+                               FontSize="13"
+                               FontWeight="SemiBold"/>
+                    <TextBlock x:Name="StateLabel"
+                               Grid.Column="1"
+                               Text=""
+                               Visibility="Collapsed"
+                               Margin="14,0,0,0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               VerticalAlignment="Center"
+                               FontFamily="{StaticResource AppFontFamily}"
+                               FontSize="12"
+                               FontWeight="SemiBold"/>
+                </Grid>
+
+                <!-- Sleek Windows 11 rounded horizontal progress/status bar using live Windows Accent -->
+                <Grid x:Name="AccentTrackContainer"
+                      Height="5"
+                      MinWidth="136"
+                      Margin="0,7,0,0"
+                      Visibility="Collapsed">
+                    <Border Background="{DynamicResource ToastTrackBrush}"
+                            CornerRadius="2.5"/>
+                    <Border x:Name="AccentFillBar"
+                            HorizontalAlignment="Left"
+                            Width="0"
+                            Background="{DynamicResource WindowsAccentBrush}"
+                            CornerRadius="2.5"/>
+                </Grid>
+            </StackPanel>
         </Grid>
     </Border>
 </Window>

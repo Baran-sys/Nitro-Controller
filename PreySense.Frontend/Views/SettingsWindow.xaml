@@ -7,12 +7,108 @@
         xmlns:services="clr-namespace:PreySense.Frontend.Services"
         mc:Ignorable="d"
         Title="PreySense • Settings"
-        Width="445"
+        Width="455"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
         Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="{StaticResource AppFontFamily}"
         ResizeMode="NoResize">
+
+    <Window.Resources>
+        <!-- WinUI 3 style collapsible settings group card -->
+        <Style x:Key="SettingsGroupExpanderStyle" TargetType="{x:Type Expander}">
+            <Setter Property="Margin" Value="0,0,0,7"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource CardBgBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderMainBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Expander}">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <StackPanel>
+                                <ToggleButton x:Name="HeaderToggle"
+                                              IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                              Focusable="False"
+                                              Cursor="Hand"
+                                              Background="Transparent"
+                                              BorderThickness="0"
+                                              HorizontalContentAlignment="Stretch">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="{x:Type ToggleButton}">
+                                            <Border x:Name="HeaderBorder"
+                                                    Background="Transparent"
+                                                    CornerRadius="5"
+                                                    Padding="12,10,12,10">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <Path Grid.Column="0"
+                                                          Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=Expander}}"
+                                                          Width="15" Height="15"
+                                                          Stretch="Uniform"
+                                                          Fill="{DynamicResource IconForegroundBrush}"
+                                                          Opacity="0.88"
+                                                          VerticalAlignment="Center"
+                                                          Margin="0,0,11,0"/>
+                                                    <ContentPresenter Grid.Column="1"
+                                                                      ContentSource="Content"
+                                                                      VerticalAlignment="Center"/>
+                                                    <Path x:Name="Chevron"
+                                                          Grid.Column="2"
+                                                          Data="M 0,1 L 4.5,5.5 L 9,1"
+                                                          Width="10" Height="7"
+                                                          Stretch="Uniform"
+                                                          Stroke="{DynamicResource TextSecondaryBrush}"
+                                                          StrokeThickness="1.4"
+                                                          StrokeStartLineCap="Round"
+                                                          StrokeEndLineCap="Round"
+                                                          StrokeLineJoin="Round"
+                                                          VerticalAlignment="Center"
+                                                          Margin="10,0,2,0"/>
+                                                </Grid>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
+                                                    <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource TextPrimaryBrush}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="Chevron" Property="Data" Value="M 0,5.5 L 4.5,1 L 9,5.5"/>
+                                                    <Setter TargetName="HeaderBorder" Property="CornerRadius" Value="5,5,0,0"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                    <ContentPresenter ContentSource="Header"/>
+                                </ToggleButton>
+
+                                <Border x:Name="ExpandSite"
+                                        Visibility="Collapsed"
+                                        BorderBrush="{DynamicResource BorderSecondBrush}"
+                                        BorderThickness="0,1,0,0"
+                                        Padding="6,6,6,8">
+                                    <ContentPresenter ContentSource="Content"/>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
 
     <Border Style="{DynamicResource AppWindowShellStyle}">
         <Grid>
@@ -24,20 +120,24 @@
             <!-- Custom Title Bar -->
             <controls:WindowTitleBar Grid.Row="0" Title="Settings"/>
 
-            <!-- Content Area with clean grouped sections -->
+            <!-- Content Area with collapsible dropdown groups -->
             <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="{StaticResource WindowContentMargin}">
-                    <ProgressBar Height="2" IsIndeterminate="True" Margin="0,0,0,4"
+                    <ProgressBar Height="2" IsIndeterminate="True" Margin="0,0,0,6"
                                  Foreground="{DynamicResource AccentBrush}" Background="Transparent" BorderThickness="0"
                                  Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
 
-                    <!-- Section 1: General & Appearance -->
-                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
+                    <!-- Group 1: General & Appearance (Expanded by default) -->
+                    <Expander Style="{StaticResource SettingsGroupExpanderStyle}"
+                              IsExpanded="True"
+                              Tag="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="General &amp; Appearance" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="Theme, language, startup, tray" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </Expander.Header>
                         <StackPanel>
-                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
-                                <TextBlock Text="General &amp; Appearance" Style="{StaticResource OriginalSectionTitleStyle}"/>
-                            </Grid>
-
                             <!-- One-click PawnIO Setup Row (visible only if PawnIO is not installed) -->
                             <controls:SettingActionRow Title="PawnIO Driver"
                                                        ActionText="Install PawnIO"
@@ -64,7 +164,7 @@
                             <controls:SettingDropdownRow x:Name="LanguageSelector"
                                                          Title="Language"
                                                          ToolTip="Select the display language used across all PreySense windows."
-                                                         DropdownWidth="200"
+                                                         DropdownWidth="190"
                                                          SelectionChanged="LanguageSelector_SelectionChanged">
                                 <ComboBoxItem Content="English" Tag="en-US"/>
                                 <ComboBoxItem Content="简体中文" Tag="zh-CN"/>
@@ -89,15 +189,19 @@
                                                       ToolTip="Display the live CPU temperature directly on the system tray icon."
                                                       IsChecked="{Binding IsShowCpuTempInTrayEnabled, Mode=TwoWay}"/>
                         </StackPanel>
-                    </Border>
+                    </Expander>
 
-                    <!-- Section 2: Battery & Power -->
-                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
+                    <!-- Group 2: Battery & Power -->
+                    <Expander Style="{StaticResource SettingsGroupExpanderStyle}"
+                              IsExpanded="False"
+                              Tag="M16,20H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4M15,16H9V19H15V16M15,12H9V15H15V12M15,8H9V11H15V8Z">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="Battery &amp; Power" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="Charge limit, calibration, USB, power profiles" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </Expander.Header>
                         <StackPanel>
-                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
-                                <TextBlock Text="Battery &amp; Power" Style="{StaticResource OriginalSectionTitleStyle}"/>
-                            </Grid>
-
                             <controls:SettingSwitchRow Title="Battery Limit"
                                                       ToolTip="Cap battery charging at 80% to extend long-term battery lifespan."
                                                       IsChecked="{Binding IsBatteryLimitEnabled, Mode=OneWay}"
@@ -212,13 +316,13 @@
                                                          ToolTip="Performance mode automatically applied when the AC adapter is connected."
                                                          ItemsSource="{Binding AvailableSourceProfileNames}"
                                                          SelectedItem="{Binding SelectedAcPowerModeName, Mode=TwoWay}"
-                                                         DropdownWidth="160"/>
+                                                         DropdownWidth="155"/>
 
                             <controls:SettingDropdownRow Title="On Battery"
                                                          ToolTip="Performance mode automatically applied when unplugged and running on battery."
                                                          ItemsSource="{Binding AvailableSourceProfileNames}"
                                                          SelectedItem="{Binding SelectedBatteryPowerModeName, Mode=TwoWay}"
-                                                         DropdownWidth="160"/>
+                                                         DropdownWidth="155"/>
 
                             <controls:SettingSwitchRow Title="Energy Saver on Battery"
                                                       ToolTip="Automatically enable Windows Energy Saver whenever the charger is disconnected."
@@ -228,15 +332,19 @@
                                                       ToolTip="Opt-in: if AC power drops while in Performance or Turbo, immediately switch to Balanced with Auto fans and restore when AC returns."
                                                       IsChecked="{Binding IsAutoDowngradeOnPowerLossEnabled, Mode=TwoWay}"/>
                         </StackPanel>
-                    </Border>
+                    </Expander>
 
-                    <!-- Section 3: Hardware, Display & Audio -->
-                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
+                    <!-- Group 3: Hardware & Audio -->
+                    <Expander Style="{StaticResource SettingsGroupExpanderStyle}"
+                              IsExpanded="False"
+                              Tag="M6,4H18V5H21V7H18V9H21V11H18V13H21V15H18V17H21V19H18V20H6V19H3V17H6V15H3V13H6V11H3V9H6V7H3V5H6V4M8,6V18H16V6H8M10,8H14V16H10V8Z">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="Hardware &amp; Audio" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="Overdrive, DTS audio, lighting, boot sound" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </Expander.Header>
                         <StackPanel>
-                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
-                                <TextBlock Text="Hardware &amp; Audio" Style="{StaticResource OriginalSectionTitleStyle}"/>
-                            </Grid>
-
                             <controls:SettingSwitchRow Title="LCD Overdrive"
                                                       ToolTip="Reduce internal LCD panel pixel response time for sharper motion on supported Acer displays."
                                                       IsChecked="{Binding IsLcdOverdriveEnabled, Mode=TwoWay}">
@@ -256,7 +364,7 @@
                                                          ToolTip="Select the DTS:X Ultra / Acer TrueHarmony audio preset directly via DTS APO4."
                                                          ItemsSource="{Binding DtsPresets}"
                                                          SelectedItem="{Binding SelectedDtsPreset, Mode=TwoWay}"
-                                                         DropdownWidth="160">
+                                                         DropdownWidth="155">
                                 <controls:SettingDropdownRow.Style>
                                     <Style TargetType="controls:SettingDropdownRow">
                                         <Setter Property="Visibility" Value="Collapsed"/>
@@ -325,15 +433,19 @@
                                                       IsChecked="{Binding IsBootSoundEnabled, Mode=OneWay}"
                                                       Command="{Binding ToggleBootSoundCommand}"/>
                         </StackPanel>
-                    </Border>
+                    </Expander>
 
-                    <!-- Section 4: Controls & Notifications -->
-                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
+                    <!-- Group 4: Controls & Notifications -->
+                    <Expander Style="{StaticResource SettingsGroupExpanderStyle}"
+                              IsExpanded="False"
+                              Tag="M21,19V20H3V19L5,17V11C5,7.9 7.03,5.17 10,4.29C10,4.19 10,4.1 10,4A2,2 0 0,1 12,2A2,2 0 0,1 14,4C14,4.1 14,4.19 14,4.29C16.97,5.17 19,7.9 19,11V17L21,19M14,21A2,2 0 0,1 12,23A2,2 0 0,1 10,21">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="Controls &amp; Notifications" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="Hotkeys, lock keys, toasts, keep awake" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </Expander.Header>
                         <StackPanel>
-                            <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
-                                <TextBlock Text="Controls &amp; Notifications" Style="{StaticResource OriginalSectionTitleStyle}"/>
-                            </Grid>
-
                             <controls:SettingSwitchRow Title="Keep Awake"
                                                       ToolTip="Prevent Windows from putting the screen or system to sleep while enabled."
                                                       IsChecked="{Binding IsKeepAwakeEnabled, Mode=TwoWay}"/>
@@ -358,7 +470,7 @@
                                                          ToolTip="Choose where the power mode notification toast appears on screen, or turn it off."
                                                          ItemsSource="{Binding ModeToastPositionOptions}"
                                                          SelectedItem="{Binding SelectedModeToastPosition, Mode=TwoWay}"
-                                                         DropdownWidth="150"/>
+                                                         DropdownWidth="145"/>
 
                             <controls:SettingDropdownRow Title="Mode Toast Duration"
                                                          ToolTip="Choose how long the power mode notification toast stays visible."
@@ -366,17 +478,120 @@
                                                          SelectedItem="{Binding SelectedModeToastDuration, Mode=TwoWay}"
                                                          DropdownWidth="110"/>
                         </StackPanel>
-                    </Border>
+                    </Expander>
 
-                    <!-- Section 5: About & Updates (Compact) -->
-                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
-                        <Grid Margin="12,10,12,10">
+                    <!-- Group 5: Advanced & Diagnostics -->
+                    <Expander x:Name="AdvancedDiagnosticsExpander"
+                              Style="{StaticResource SettingsGroupExpanderStyle}"
+                              IsExpanded="False"
+                              Tag="M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="Advanced &amp; Diagnostics" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="Diagnostics, dGPU sentinel, logs, backup" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </Expander.Header>
+                        <StackPanel>
+                            <controls:SettingActionRow x:Name="RowHardwareDiagnostics"
+                                                       Title="Hardware Diagnostics"
+                                                       ActionText="Open"
+                                                       ToolTip="View and export a sanitized report of EC modes, MUX capabilities, CPU registers, and battery telemetry."
+                                                       Click="BtnOpenHardwareDiagnostics_Click"/>
+
+                            <!-- dGPU Battery Sentinel: active processes holding dGPU awake -->
+                            <Border Margin="4,6,4,6" Padding="8,6" CornerRadius="4" Background="{DynamicResource ControlTrackBrush}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <TextBlock Text="Active dGPU Processes" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <Button Content="Refresh" HorizontalAlignment="Right"
+                                                Command="{Binding RefreshGpuProcessesCommand}"
+                                                Style="{StaticResource WindowFooterButtonStyle}"
+                                                Height="22" Padding="8,0" FontSize="11"/>
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding ActiveGpuProcesses}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,2">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding ProcessName}" VerticalAlignment="Center" FontSize="11"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                    <Button Grid.Column="1" Content="✕"
+                                                            Command="{Binding DataContext.KillGpuProcessCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding ProcessId}"
+                                                            Style="{StaticResource WindowFooterButtonStyle}"
+                                                            Width="20" Height="20" Padding="0" FontSize="10"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
+                            <controls:SettingSwitchRow Title="Fan Diagnostic Log"
+                                                      ToolTip="Record detailed fan RPM, duty cycle, and temperature samples to fanlog.csv for troubleshooting."
+                                                      IsChecked="{Binding IsFanDiagnosticsLogEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingActionRow x:Name="RowDiagnosticBundle"
+                                                       Title="Diagnostic Bundle"
+                                                       ActionText="Export ZIP"
+                                                       ToolTip="Export fanlog.csv, debug.log, hardware report, and active settings into one ZIP package for troubleshooting."
+                                                       Click="BtnExportDiagnosticBundle_Click"/>
+
+                            <controls:SettingSwitchRow Title="Acer Services"
+                                                      ToolTip="Enable or stop/disable background Acer OEM services to save memory and avoid EC conflicts."
+                                                      IsChecked="{Binding IsAcerServicesEnabled, Mode=OneWay}"
+                                                      Command="{Binding ToggleAcerServicesDebloaterCommand}"
+                                                      OnText="Enabled"
+                                                      OffText="Disabled"
+                                                      SwitchWidth="120"/>
+                            <TextBlock Text="{Binding DebloaterStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
+                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+
+                            <controls:SettingSwitchRow Title="Adaptive Idle Polling"
+                                                      ToolTip="Use 1s polling while open, 3s when hidden, and 5s when hidden and cool/stable below 70°C."
+                                                      IsChecked="{Binding IsAdaptiveIdlePollingEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Disable Tray Icon"
+                                                      ToolTip="Hide the PreySense icon from the Windows notification area."
+                                                      IsChecked="{Binding IsTrayIconDisabled, Mode=TwoWay}"/>
+
+                            <Grid Margin="4,8,4,2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Content="Import Settings"
+                                        ToolTip="Load saved power, fan curve, and tuning profiles from a JSON backup file."
+                                        Command="{Binding ImportSettingsCommand}"
+                                        Style="{StaticResource WindowFooterButtonStyle}"
+                                        Height="30"/>
+                                <Button Grid.Column="2" Content="Export Settings"
+                                        ToolTip="Save your current configuration, fan curves, and tuning profiles to a JSON file."
+                                        Command="{Binding ExportSettingsCommand}"
+                                        Style="{StaticResource WindowFooterButtonStyle}"
+                                        Height="30"/>
+                            </Grid>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Compact Footer: About & Updates -->
+                    <Border Background="{DynamicResource CardBgBrush}"
+                            BorderBrush="{DynamicResource BorderSecondBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Margin="0,2,0,0">
+                        <Grid Margin="12,9,12,9">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="PreySense" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="PreySense" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Margin="8,0,0,0" Padding="5,1,5,1" VerticalAlignment="Center">
                                     <TextBlock Text="{x:Static services:UpdateCheckService.DisplayVersion}" FontSize="11" FontWeight="Bold" Foreground="White"/>
                                 </Border>
@@ -387,109 +602,6 @@
                                     Style="{StaticResource WindowFooterButtonStyle}"
                                     Height="26" Padding="12,0"/>
                         </Grid>
-                    </Border>
-
-                    <!-- Section 6: Advanced & Diagnostics (Collapsed by default at the bottom) -->
-                    <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
-                        <Expander x:Name="AdvancedDiagnosticsExpander"
-                                  IsExpanded="False"
-                                  Foreground="{DynamicResource TextSecondaryBrush}"
-                                  Background="Transparent"
-                                  BorderThickness="0"
-                                  Padding="0">
-                            <Expander.Header>
-                                <TextBlock Text="Advanced &amp; Diagnostics"
-                                           FontWeight="SemiBold"
-                                           FontSize="{DynamicResource FontSizeBody}"
-                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
-                            </Expander.Header>
-                            <StackPanel Margin="0,6,0,0">
-                                <controls:SettingActionRow x:Name="RowHardwareDiagnostics"
-                                                           Title="Hardware Diagnostics"
-                                                           ActionText="Open"
-                                                           ToolTip="View and export a sanitized report of EC modes, MUX capabilities, CPU registers, and battery telemetry."
-                                                           Click="BtnOpenHardwareDiagnostics_Click"/>
-
-                                <!-- dGPU Battery Sentinel: active processes holding dGPU awake -->
-                                <Border Margin="4,6,4,6" Padding="8,6" CornerRadius="4" Background="{DynamicResource ControlTrackBrush}">
-                                    <StackPanel>
-                                        <Grid Margin="0,0,0,4">
-                                            <TextBlock Text="Active dGPU Processes" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <Button Content="Refresh" HorizontalAlignment="Right"
-                                                    Command="{Binding RefreshGpuProcessesCommand}"
-                                                    Style="{StaticResource WindowFooterButtonStyle}"
-                                                    Height="22" Padding="8,0" FontSize="11"/>
-                                        </Grid>
-                                        <ItemsControl ItemsSource="{Binding ActiveGpuProcesses}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Grid Margin="0,2">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="*"/>
-                                                            <ColumnDefinition Width="Auto"/>
-                                                        </Grid.ColumnDefinitions>
-                                                        <TextBlock Grid.Column="0" Text="{Binding ProcessName}" VerticalAlignment="Center" FontSize="11"
-                                                                   Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
-                                                        <Button Grid.Column="1" Content="✕"
-                                                                Command="{Binding DataContext.KillGpuProcessCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                                CommandParameter="{Binding ProcessId}"
-                                                                Style="{StaticResource WindowFooterButtonStyle}"
-                                                                Width="20" Height="20" Padding="0" FontSize="10"/>
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
-                                </Border>
-
-                                <controls:SettingSwitchRow Title="Fan Diagnostic Log"
-                                                          ToolTip="Record detailed fan RPM, duty cycle, and temperature samples to fanlog.csv for troubleshooting."
-                                                          IsChecked="{Binding IsFanDiagnosticsLogEnabled, Mode=TwoWay}"/>
-
-                                <controls:SettingActionRow x:Name="RowDiagnosticBundle"
-                                                           Title="Diagnostic Bundle"
-                                                           ActionText="Export ZIP"
-                                                           ToolTip="Export fanlog.csv, debug.log, hardware report, and active settings into one ZIP package for troubleshooting."
-                                                           Click="BtnExportDiagnosticBundle_Click"/>
-
-                                <controls:SettingSwitchRow Title="Acer Services"
-                                                          ToolTip="Enable or stop/disable background Acer OEM services to save memory and avoid EC conflicts."
-                                                          IsChecked="{Binding IsAcerServicesEnabled, Mode=OneWay}"
-                                                          Command="{Binding ToggleAcerServicesDebloaterCommand}"
-                                                          OnText="Enabled"
-                                                          OffText="Disabled"
-                                                          SwitchWidth="120"/>
-                                <TextBlock Text="{Binding DebloaterStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
-                                           FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
-
-                                <controls:SettingSwitchRow Title="Adaptive Idle Polling"
-                                                          ToolTip="Use 1s polling while open, 3s when hidden, and 5s when hidden and cool/stable below 70°C."
-                                                          IsChecked="{Binding IsAdaptiveIdlePollingEnabled, Mode=TwoWay}"/>
-
-                                <controls:SettingSwitchRow Title="Disable Tray Icon"
-                                                          ToolTip="Hide the PreySense icon from the Windows notification area."
-                                                          IsChecked="{Binding IsTrayIconDisabled, Mode=TwoWay}"/>
-
-                                <Grid Margin="4,8,4,4">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="8"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Button Grid.Column="0" Content="Import Settings"
-                                            ToolTip="Load saved power, fan curve, and tuning profiles from a JSON backup file."
-                                            Command="{Binding ImportSettingsCommand}"
-                                            Style="{StaticResource WindowFooterButtonStyle}"
-                                            Height="30"/>
-                                    <Button Grid.Column="2" Content="Export Settings"
-                                            ToolTip="Save your current configuration, fan curves, and tuning profiles to a JSON file."
-                                            Command="{Binding ExportSettingsCommand}"
-                                            Style="{StaticResource WindowFooterButtonStyle}"
-                                            Height="30"/>
-                                </Grid>
-                            </StackPanel>
-                        </Expander>
                     </Border>
                 </StackPanel>
             </ScrollViewer>

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Media;
+using Microsoft.Win32;
 using PreySense.Core.Configuration;
 
 namespace PreySense.Frontend.Services;
@@ -10,6 +11,7 @@ public static class ThemeManager
 {
     public static bool IsLightTheme { get; private set; }
     public static bool IsGlassEffectEnabled { get; private set; }
+    private static bool _systemAccentHooked;
 
     private static readonly IReadOnlyDictionary<string, (Color Dark, Color Light)> Palette =
         new Dictionary<string, (Color, Color)>
@@ -37,7 +39,9 @@ public static class ThemeManager
             ["ControlFocusedBorderColor"] = (Parse("#4E5564"), Parse("#65ADE5")),
             ["ControlActiveColor"] = (Parse("#3E4450"), Parse("#D7E9F7")),
             ["ControlThumbBorderColor"] = (Parse("#EAEFF5"), Parse("#66717E")),
-            ["ToastSurfaceColor"] = (Parse("#D8121216"), Parse("#F2FFFFFF")),
+            ["ToastSurfaceColor"] = (Parse("#F01D1D1F"), Parse("#F2F9F9FA")),
+            ["ToastBorderColor"] = (Parse("#1AFFFFFF"), Parse("#16000000")),
+            ["ToastTrackColor"] = (Parse("#34FFFFFF"), Parse("#22000000")),
             ["PopupSurfaceColor"] = (Parse("#1C1C1C"), Parse("#F5F6F8")),
             ["PopupItemHoverColor"] = (Parse("#383838"), Parse("#E2E6EB")),
             ["PopupItemSelectedColor"] = (Parse("#333742"), Parse("#DCEEFF")),
@@ -62,8 +66,110 @@ public static class ThemeManager
         catch { }
 
         IsGlassEffectEnabled = glass;
+        EnsureSystemAccentHook();
         Apply(isLight, persist: false);
         return isLight;
+    }
+
+    private static void EnsureSystemAccentHook()
+    {
+        if (_systemAccentHooked) return;
+        _systemAccentHooked = true;
+        try
+        {
+            SystemEvents.UserPreferenceChanged += (_, e) =>
+            {
+                if (e.Category is UserPreferenceCategory.Color or UserPreferenceCategory.General or UserPreferenceCategory.VisualStyle)
+                {
+                    Application.Current?.Dispatcher?.BeginInvoke(RefreshWindowsAccent);
+                }
+            };
+        }
+        catch { }
+    }
+
+    /// <summary>
+    /// Reads the live Windows system accent color (AccentPalette Light2 for Dark mode, Dark1 for Light mode)
+    /// and updates WindowsAccentBrush + WindowsAccentForegroundBrush for native WinUI 3 toasts.
+    /// </summary>
+    public static void RefreshWindowsAccent()
+    {
+        if (Application.Current is null) return;
+        var accent = ReadWindowsAccentColor(IsLightTheme);
+        var fg = GetContrastingForeground(accent);
+        Application.Current.Resources["WindowsAccentColor"] = accent;
+        Application.Current.Resources["WindowsAccentForegroundColor"] = fg;
+        SetBrush("WindowsAccentBrush", accent);
+        SetBrush("WindowsAccentForegroundBrush", fg);
+    }
+
+    private static Color ReadWindowsAccentColor(bool isLight)
+    {
+        try
+        {
+            using var accentKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent");
+            if (accentKey?.GetValue("AccentPalette") is byte[] palette && palette.Length >= 28)
+            {
+                // WinUI 3 AccentPalette layout (4 bytes RGBA each):
+                // [0]=Light3, [1]=Light2 (Win11 Dark accent), [2]=Light1, [3]=Base, [4]=Dark1 (Win11 Light accent), [5]=Dark2
+                int idx = isLight ? 4 : 1;
+                int offset = idx * 4;
+                return Color.FromArgb(255, palette[offset], palette[offset + 1], palette[offset + 2]);
+            }
+        }
+        catch { }
+
+        try
+        {
+            using var dwmKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM");
+            if (dwmKey?.GetValue("AccentColor") is int abgr)
+            {
+                byte r = (byte)(abgr & 0xFF);
+                byte g = (byte)((abgr >> 8) & 0xFF);
+                byte b = (byte)((abgr >> 16) & 0xFF);
+                return AdjustAccentForTheme(Color.FromRgb(r, g, b), isLight);
+            }
+        }
+        catch { }
+
+        try
+        {
+            return AdjustAccentForTheme(SystemParameters.WindowGlassColor, isLight);
+        }
+        catch
+        {
+            return isLight ? Parse("#005FB8") : Parse("#60CDFF");
+        }
+    }
+
+    private static Color AdjustAccentForTheme(Color baseColor, bool isLight)
+    {
+        double lum = (0.299 * baseColor.R + 0.587 * baseColor.G + 0.114 * baseColor.B) / 255.0;
+        if (!isLight && lum < 0.42)
+        {
+            // Lighten dark accents so they stay crisp on dark OSD surfaces (just like WinUI 3 Light2).
+            double lift = 0.35;
+            return Color.FromRgb(
+                (byte)Math.Clamp(baseColor.R + (255 - baseColor.R) * lift, 0, 255),
+                (byte)Math.Clamp(baseColor.G + (255 - baseColor.G) * lift, 0, 255),
+                (byte)Math.Clamp(baseColor.B + (255 - baseColor.B) * lift, 0, 255));
+        }
+        if (isLight && lum > 0.65)
+        {
+            // Darken very bright accents so they stay crisp on light OSD surfaces.
+            double factor = 0.72;
+            return Color.FromRgb(
+                (byte)Math.Clamp(baseColor.R * factor, 0, 255),
+                (byte)Math.Clamp(baseColor.G * factor, 0, 255),
+                (byte)Math.Clamp(baseColor.B * factor, 0, 255));
+        }
+        return Color.FromRgb(baseColor.R, baseColor.G, baseColor.B);
+    }
+
+    private static Color GetContrastingForeground(Color bg)
+    {
+        double lum = (0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B) / 255.0;
+        return lum > 0.55 ? Color.FromRgb(0x14, 0x14, 0x14) : Color.FromRgb(0xFF, 0xFF, 0xFF);
     }
 
     public static void ApplyGlassEffect(bool enabled, bool persist = true)
@@ -210,15 +316,46 @@ public static class ThemeManager
                 var glassPopupSurface = isLight ? Parse("#38F5F6F8") : Parse("#2408090C");
                 var glassPopupItemHover = isLight ? Parse("#30000000") : Parse("#24FFFFFF");
                 var glassPopupItemSelected = isLight ? Parse("#450078D4") : Parse("#453AAEEF");
-                var glassToastSurface = isLight ? Parse("#CCF7F8FA") : Parse("#B8101218");
+                Brush glassToastSurface = isLight
+                    ? new LinearGradientBrush(
+                        new GradientStopCollection
+                        {
+                            new GradientStop(Color.FromArgb(228, 252, 253, 255), 0.0),
+                            new GradientStop(Color.FromArgb(212, 240, 243, 248), 1.0)
+                        },
+                        new Point(0, 0), new Point(0, 1))
+                    : new LinearGradientBrush(
+                        new GradientStopCollection
+                        {
+                            new GradientStop(Color.FromArgb(204, 24, 26, 34), 0.0),
+                            new GradientStop(Color.FromArgb(218, 14, 16, 22), 1.0)
+                        },
+                        new Point(0, 0), new Point(0, 1));
+                Brush glassToastBorder = isLight
+                    ? new LinearGradientBrush(
+                        new GradientStopCollection
+                        {
+                            new GradientStop(Color.FromArgb(140, 255, 255, 255), 0.0),
+                            new GradientStop(Color.FromArgb(40, 0, 0, 0), 1.0)
+                        },
+                        new Point(0, 0), new Point(0, 1))
+                    : new LinearGradientBrush(
+                        new GradientStopCollection
+                        {
+                            new GradientStop(Color.FromArgb(72, 255, 255, 255), 0.0),
+                            new GradientStop(Color.FromArgb(22, 255, 255, 255), 1.0)
+                        },
+                        new Point(0, 0), new Point(0, 1));
 
                 Application.Current.Resources["PopupSurfaceColor"] = glassPopupSurface;
                 SetBrush("PopupSurfaceBrush", glassPopupSurface);
                 SetBrush("PopupItemHoverBrush", glassPopupItemHover);
                 SetBrush("PopupItemSelectedBrush", glassPopupItemSelected);
 
-                Application.Current.Resources["ToastSurfaceColor"] = glassToastSurface;
+                Application.Current.Resources["ToastSurfaceColor"] = isLight ? Parse("#E4F7F9FC") : Parse("#D014161D");
                 SetBrush("ToastSurfaceBrush", glassToastSurface);
+                SetBrush("ToastBorderBrush", glassToastBorder);
+                SetBrush("ToastTrackBrush", isLight ? Parse("#28000000") : Parse("#32FFFFFF"));
 
                 SetBrush("ButtonHoverBrush", glassButtonHover);
                 SetBrush("ButtonRaisedBgBrush", glassButtonRaised);
@@ -253,6 +390,7 @@ public static class ThemeManager
                 SetBrush("ButtonRaisedBorderBrush", isLight ? Parse("#C8CED6") : Parse("#424242"));
             }
 
+            RefreshWindowsAccent();
             PopupGlassBackdrop.RefreshTheme();
 
             foreach (Window window in Application.Current.Windows)

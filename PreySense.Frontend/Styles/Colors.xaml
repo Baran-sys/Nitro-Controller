@@ -28,7 +28,11 @@
   <Color x:Key="ControlFocusedBorderColor">#4E5564</Color>
   <Color x:Key="ControlActiveColor">#3E4450</Color>
   <Color x:Key="ControlThumbBorderColor">#EAEFF5</Color>
-  <Color x:Key="ToastSurfaceColor">#D8121216</Color>
+  <Color x:Key="ToastSurfaceColor">#F01D1D1F</Color>
+  <Color x:Key="ToastBorderColor">#1AFFFFFF</Color>
+  <Color x:Key="ToastTrackColor">#34FFFFFF</Color>
+  <Color x:Key="WindowsAccentColor">#9EA3AA</Color>
+  <Color x:Key="WindowsAccentForegroundColor">#111111</Color>
   <Color x:Key="PopupSurfaceColor">#1C1C1C</Color>
   <Color x:Key="PopupItemHoverColor">#383838</Color>
   <Color x:Key="PopupItemSelectedColor">#333742</Color>
@@ -77,6 +81,10 @@
   <SolidColorBrush x:Key="ControlActiveBrush" Color="{StaticResource ControlActiveColor}" />
   <SolidColorBrush x:Key="ControlThumbBorderBrush" Color="{StaticResource ControlThumbBorderColor}" />
   <SolidColorBrush x:Key="ToastSurfaceBrush" Color="{StaticResource ToastSurfaceColor}" />
+  <SolidColorBrush x:Key="ToastBorderBrush" Color="{StaticResource ToastBorderColor}" />
+  <SolidColorBrush x:Key="ToastTrackBrush" Color="{StaticResource ToastTrackColor}" />
+  <SolidColorBrush x:Key="WindowsAccentBrush" Color="{StaticResource WindowsAccentColor}" />
+  <SolidColorBrush x:Key="WindowsAccentForegroundBrush" Color="{StaticResource WindowsAccentForegroundColor}" />
   <SolidColorBrush x:Key="PopupSurfaceBrush" Color="{StaticResource PopupSurfaceColor}" />
   <SolidColorBrush x:Key="PopupItemHoverBrush" Color="{StaticResource PopupItemHoverColor}" />
   <SolidColorBrush x:Key="PopupItemSelectedBrush" Color="{StaticResource PopupItemSelectedColor}" />

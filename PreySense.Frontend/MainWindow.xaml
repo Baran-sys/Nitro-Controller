@@ -12,24 +12,33 @@
           <StackPanel Orientation="Horizontal">
             <Button AutomationProperties.AutomationId="BtnPinWindow"
                     Style="{StaticResource TitleBarButtonStyle}"
+                    Focusable="False"
                     Command="{Binding ToggleWindowPinnedCommand}"
                     ToolTip="Pin window open so it does not auto-hide when focus moves to another app.">
-              <Path Width="14" Height="14" Stretch="Uniform"
-                    Fill="{DynamicResource IconForegroundBrush}"
-                    SnapsToDevicePixels="True">
-                <Path.Style>
-                  <Style TargetType="{x:Type Path}">
-                    <Setter Property="Data" Value="M15.8,12V3.6H17V2H7V3.6H8.2V12L6,14.2V15.8H11.25V22H12.75V15.8H18V14.2L15.8,12Z M8.2,14.2L9.8,12.6V3.6H14.2V12.6L15.8,14.2Z"/>
-                    <Style.Triggers>
-                      <DataTrigger Binding="{Binding IsWindowPinned}" Value="True">
-                        <Setter Property="Data" Value="M15.8,12V3.6H17V2H7V3.6H8.2V12L6,14.2V15.8H11.25V22H12.75V15.8H18V14.2L15.8,12Z"/>
-                      </DataTrigger>
-                    </Style.Triggers>
-                  </Style>
-                </Path.Style>
-              </Path>
+              <Canvas Width="12" Height="12" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                <Line X1="3.5" Y1="1.5" X2="8.5" Y2="1.5"
+                      Stroke="{DynamicResource IconForegroundBrush}"
+                      StrokeThickness="1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                <Path Data="M 4.5,1.5 L 4.5,5.8 L 3,7.5 L 9,7.5 L 7.5,5.8 L 7.5,1.5 Z"
+                      Stroke="{DynamicResource IconForegroundBrush}"
+                      StrokeThickness="1" StrokeLineJoin="Round">
+                  <Path.Style>
+                    <Style TargetType="{x:Type Path}">
+                      <Setter Property="Fill" Value="Transparent"/>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsWindowPinned}" Value="True">
+                          <Setter Property="Fill" Value="{DynamicResource IconForegroundBrush}"/>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </Path.Style>
+                </Path>
+                <Line X1="6" Y1="7.5" X2="6" Y2="11"
+                      Stroke="{DynamicResource IconForegroundBrush}"
+                      StrokeThickness="1" StrokeEndLineCap="Round"/>
+              </Canvas>
             </Button>
-            <Button AutomationProperties.AutomationId="BtnSettings" Style="{StaticResource TitleBarButtonStyle}" Click="SettingsButton_Click"
+            <Button AutomationProperties.AutomationId="BtnSettings" Style="{StaticResource TitleBarButtonStyle}" Focusable="False" Click="SettingsButton_Click"
                     ToolTip="Open application settings, language, theme, and power preferences.">
               <controls:ThemedIcon Source="pack://application:,,,/PreySense;component/Resources/icons8-settings-32.png" Width="14" Height="14" />
             </Button>

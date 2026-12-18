@@ -15,8 +15,9 @@ namespace PreySense.Frontend.Views
         private const int WsExToolWindow = 0x00000080;
         private const int WsExNoActivate = 0x08000000;
         private const uint MonitorDefaultToNearest = 2;
-        private const double BottomOffsetPhysicalPixels = 54;
+        private const double BottomOffsetPhysicalPixels = 50;
         private const double EdgeOffsetPhysicalPixels = 14;
+        private const double AccentTrackReferenceWidth = 152.0;
 
         private const string InfoIconPath =
             "M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z";
@@ -40,8 +41,9 @@ namespace PreySense.Frontend.Views
             "Off"
         };
 
-        private static readonly Duration FadeInDuration = new(TimeSpan.FromMilliseconds(160));
-        private static readonly Duration SlideInDuration = new(TimeSpan.FromMilliseconds(180));
+        private static readonly Duration FadeInDuration = new(TimeSpan.FromMilliseconds(150));
+        private static readonly Duration SlideInDuration = new(TimeSpan.FromMilliseconds(175));
+        private static readonly Duration BarAnimDuration = new(TimeSpan.FromMilliseconds(180));
         private static readonly Duration FadeOutDuration = new(TimeSpan.FromMilliseconds(220));
         private static ModeToastWindow? _currentToast;
         private static string? _lastNoticeMessage;
@@ -72,18 +74,21 @@ namespace PreySense.Frontend.Views
             {
                 if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
                     return;
+                Services.ThemeManager.RefreshWindowsAccent();
                 _currentToast ??= new ModeToastWindow();
-                var (label, icon, accentBrushKey) = GetModeAppearance(mode, modeName);
+                var (label, icon, progressRatio) = GetModeAppearance(mode, modeName);
                 _currentToast.Display(
                     Services.LocalizationService.Translate(label),
                     icon,
-                    accentBrushKey,
-                    position,
-                    durationMs);
+                    iconBrushKey: "IconForegroundBrush",
+                    barBrushKey: "WindowsAccentBrush",
+                    position: position,
+                    durationMs: durationMs,
+                    barFillRatio: progressRatio);
             });
         }
 
-        public static void ShowNotice(string message, string accentBrushKey = "ModeTurboBrush")
+        public static void ShowNotice(string message, string severityBrushKey = "ModeTurboBrush")
         {
             if (string.IsNullOrWhiteSpace(message))
                 return;
@@ -104,16 +109,25 @@ namespace PreySense.Frontend.Views
             if (App.Current?.Dispatcher is not { HasShutdownStarted: false, HasShutdownFinished: false } dispatcher)
                 return;
 
-            bool isWarning = string.Equals(accentBrushKey, "ModeTurboBrush", StringComparison.Ordinal) ||
-                             string.Equals(accentBrushKey, "DangerBrush", StringComparison.Ordinal);
+            bool isWarning = string.Equals(severityBrushKey, "ModeTurboBrush", StringComparison.Ordinal) ||
+                             string.Equals(severityBrushKey, "DangerBrush", StringComparison.Ordinal);
             string iconPath = isWarning ? WarningIconPath : InfoIconPath;
+            string iconBrush = isWarning ? "DangerBrush" : "IconForegroundBrush";
 
             dispatcher.InvokeAsync(() =>
             {
                 if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
                     return;
+                Services.ThemeManager.RefreshWindowsAccent();
                 _currentToast ??= new ModeToastWindow();
-                _currentToast.Display(trimmed, iconPath, accentBrushKey, position, durationMs);
+                _currentToast.Display(
+                    trimmed,
+                    iconPath,
+                    iconBrushKey: iconBrush,
+                    barBrushKey: isWarning ? "DangerBrush" : "WindowsAccentBrush",
+                    position: position,
+                    durationMs: durationMs,
+                    barFillRatio: null);
             });
         }
 
@@ -146,18 +160,20 @@ namespace PreySense.Frontend.Views
             {
                 if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
                     return;
+                Services.ThemeManager.RefreshWindowsAccent();
                 _currentToast ??= new ModeToastWindow();
                 string label = Services.LocalizationService.Translate(labelKey);
                 string stateText = Services.LocalizationService.Translate(isOn ? "On" : "Off");
-                string accentKey = isOn ? "AccentBrush" : "TextMutedBrush";
                 _currentToast.Display(
                     label,
                     iconPath,
-                    accentKey,
-                    position,
-                    durationMs,
+                    iconBrushKey: "IconForegroundBrush",
+                    barBrushKey: "WindowsAccentBrush",
+                    position: position,
+                    durationMs: durationMs,
                     stateText: stateText,
-                    stateIsActive: isOn);
+                    stateIsActive: isOn,
+                    barFillRatio: isOn ? 1.0 : 0.0);
             });
         }
 
@@ -201,66 +217,98 @@ namespace PreySense.Frontend.Views
         private void Display(
             string modeName,
             string iconPath,
-            string accentBrushKey,
+            string iconBrushKey,
+            string barBrushKey,
             string position = "BottomCenter",
             int durationMs = 1800,
             string? stateText = null,
-            bool stateIsActive = true)
+            bool stateIsActive = true,
+            double? barFillRatio = null)
         {
             _hideTimer.Stop();
             _hideTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(durationMs, 800, 5000));
             BeginAnimation(OpacityProperty, null);
             ToastTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+            AccentFillBar.BeginAnimation(WidthProperty, null);
 
             ModeLabel.Text = modeName;
             IconPathShape.Data = Geometry.Parse(iconPath);
-            IconPathShape.Opacity = stateText is null || stateIsActive ? 1.0 : 0.6;
-            AccentBar.SetResourceReference(Border.BackgroundProperty, accentBrushKey);
+            IconPathShape.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, iconBrushKey);
+            IconPathShape.Opacity = stateText is null || stateIsActive ? 1.0 : 0.55;
 
             if (!string.IsNullOrWhiteSpace(stateText))
             {
                 StateLabel.Text = stateText;
-                StateBadge.Visibility = Visibility.Visible;
-                StateBadge.SetResourceReference(
-                    Border.BackgroundProperty,
-                    stateIsActive ? "AccentBrush" : "ControlTrackBrush");
+                StateLabel.Visibility = Visibility.Visible;
                 StateLabel.SetResourceReference(
                     TextBlock.ForegroundProperty,
-                    stateIsActive ? "TextOnAccentBrush" : "TextSecondaryBrush");
+                    stateIsActive ? "WindowsAccentBrush" : "TextSecondaryBrush");
             }
             else
             {
                 StateLabel.Text = string.Empty;
-                StateBadge.Visibility = Visibility.Collapsed;
+                StateLabel.Visibility = Visibility.Collapsed;
             }
 
-            Opacity = 0;
-            bool isTop = position.StartsWith("Top", StringComparison.OrdinalIgnoreCase);
-            double startOffsetY = isTop ? -8 : 8;
-            ToastTranslate.Y = startOffsetY;
-
-            if (!IsVisible)
-                Show();
-
-            UpdateLayout();
-            PositionOnMainWindowMonitor(position);
-
-            var slideIn = new DoubleAnimation(startOffsetY, 0, SlideInDuration)
+            if (barFillRatio is double ratio)
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            ToastTranslate.BeginAnimation(TranslateTransform.YProperty, slideIn, HandoffBehavior.SnapshotAndReplace);
+                AccentTrackContainer.Visibility = Visibility.Visible;
+                AccentTrackContainer.Width = AccentTrackReferenceWidth;
+                AccentFillBar.SetResourceReference(Border.BackgroundProperty, barBrushKey);
+                double targetWidth = Math.Clamp(ratio, 0.0, 1.0) * AccentTrackReferenceWidth;
+                double fromWidth = IsVisible && AccentFillBar.Width > 0 ? AccentFillBar.Width : 0.0;
+                AccentFillBar.Width = fromWidth;
+                var barAnim = new DoubleAnimation(fromWidth, targetWidth, BarAnimDuration)
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                AccentFillBar.BeginAnimation(WidthProperty, barAnim, HandoffBehavior.SnapshotAndReplace);
+            }
+            else
+            {
+                AccentTrackContainer.Visibility = Visibility.Collapsed;
+                AccentFillBar.Width = 0;
+            }
 
-            var fadeIn = new DoubleAnimation(0, 1, FadeInDuration)
+            bool wasVisible = IsVisible && Opacity > 0.8;
+            if (!wasVisible)
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            fadeIn.Completed += (_, _) =>
+                Opacity = 0;
+                bool isTop = position.StartsWith("Top", StringComparison.OrdinalIgnoreCase);
+                double startOffsetY = isTop ? -8 : 8;
+                ToastTranslate.Y = startOffsetY;
+
+                if (!IsVisible)
+                    Show();
+
+                UpdateLayout();
+                PositionOnMainWindowMonitor(position);
+
+                var slideIn = new DoubleAnimation(startOffsetY, 0, SlideInDuration)
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                ToastTranslate.BeginAnimation(TranslateTransform.YProperty, slideIn, HandoffBehavior.SnapshotAndReplace);
+
+                var fadeIn = new DoubleAnimation(0, 1, FadeInDuration)
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                };
+                fadeIn.Completed += (_, _) =>
+                {
+                    if (IsVisible)
+                        _hideTimer.Start();
+                };
+                BeginAnimation(OpacityProperty, fadeIn, HandoffBehavior.SnapshotAndReplace);
+            }
+            else
             {
-                if (IsVisible)
-                    _hideTimer.Start();
-            };
-            BeginAnimation(OpacityProperty, fadeIn, HandoffBehavior.SnapshotAndReplace);
+                UpdateLayout();
+                PositionOnMainWindowMonitor(position);
+                Opacity = 1;
+                ToastTranslate.Y = 0;
+                _hideTimer.Start();
+            }
         }
 
         private void OnHideTimerTick(object? sender, EventArgs e)
@@ -322,14 +370,14 @@ namespace PreySense.Frontend.Views
             }
         }
 
-        private static (string Label, string Icon, string AccentBrushKey) GetModeAppearance(byte mode, string fallbackName) => mode switch
+        private static (string Label, string Icon, double ProgressRatio) GetModeAppearance(byte mode, string fallbackName) => mode switch
         {
-            0x00 => ("Quiet", ModeIconData.Quiet, "ModeQuietBrush"),
-            0x01 => ("Balanced", ModeIconData.Balanced, "AccentBrush"),
-            0x04 => ("Performance", ModeIconData.Performance, "ModePerformanceBrush"),
-            0x05 => ("Turbo", ModeIconData.Turbo, "ModeTurboBrush"),
-            0x06 => ("Eco", ModeIconData.Eco, "ModeEcoBrush"),
-            _ => (fallbackName, ModeIconData.Balanced, "AccentBrush")
+            0x06 => ("Eco", ModeIconData.Eco, 0.20),
+            0x00 => ("Quiet", ModeIconData.Quiet, 0.35),
+            0x01 => ("Balanced", ModeIconData.Balanced, 0.58),
+            0x04 => ("Performance", ModeIconData.Performance, 0.80),
+            0x05 => ("Turbo", ModeIconData.Turbo, 1.00),
+            _ => (fallbackName, ModeIconData.Balanced, 0.58)
         };
 
         [StructLayout(LayoutKind.Sequential)]

@@ -158,6 +158,11 @@ internal static partial class UiText
         Turkish["Scroll Lock"] = "Scroll Lock";
         Turkish["Insert"] = "Insert";
         Turkish["On"] = "Açık";
+        Turkish["Theme, language, startup, tray"] = "Tema, dil, başlangıç, sistem tepsisi";
+        Turkish["Charge limit, calibration, USB, power profiles"] = "Şarj sınırı, kalibrasyon, USB, güç profilleri";
+        Turkish["Overdrive, DTS audio, lighting, boot sound"] = "Overdrive, DTS ses, aydınlatma, açılış sesi";
+        Turkish["Hotkeys, lock keys, toasts, keep awake"] = "Kısayollar, kilit tuşları, bildirimler, uyanık tut";
+        Turkish["Diagnostics, dGPU sentinel, logs, backup"] = "Tanılama, dGPU takip, günlükler, yedekleme";
 
         Chinese["General & Appearance"] = "常规与外观";
         Chinese["Battery & Power"] = "电池与电源";
@@ -171,6 +176,11 @@ internal static partial class UiText
         Chinese["Scroll Lock"] = "Scroll Lock";
         Chinese["Insert"] = "Insert";
         Chinese["On"] = "开启";
+        Chinese["Theme, language, startup, tray"] = "主题、语言、开机启动与托盘";
+        Chinese["Charge limit, calibration, USB, power profiles"] = "充电限制、校准、USB 供电与电源配置";
+        Chinese["Overdrive, DTS audio, lighting, boot sound"] = "响应加速、DTS 音效、灯光与开机音效";
+        Chinese["Hotkeys, lock keys, toasts, keep awake"] = "快捷键、锁定键提示、弹窗与常亮";
+        Chinese["Diagnostics, dGPU sentinel, logs, backup"] = "硬件诊断、独显进程、日志与备份";
 
         Hindi["General & Appearance"] = "सामान्य और रूप";
         Hindi["Battery & Power"] = "बैटरी और पावर";
@@ -184,6 +194,11 @@ internal static partial class UiText
         Hindi["Scroll Lock"] = "Scroll Lock";
         Hindi["Insert"] = "Insert";
         Hindi["On"] = "चालू";
+        Hindi["Theme, language, startup, tray"] = "थीम, भाषा, स्टार्टअप, ट्रे";
+        Hindi["Charge limit, calibration, USB, power profiles"] = "चार्ज सीमा, कैलिब्रेशन, USB, पावर प्रोफ़ाइल";
+        Hindi["Overdrive, DTS audio, lighting, boot sound"] = "ओवरड्राइव, DTS ऑडियो, लाइटिंग, बूट साउंड";
+        Hindi["Hotkeys, lock keys, toasts, keep awake"] = "शॉर्टकट, लॉक कुंजी, टोस्ट, स्क्रीन चालू रखें";
+        Hindi["Diagnostics, dGPU sentinel, logs, backup"] = "निदान, dGPU प्रक्रियाएँ, लॉग, बैकअप";
 
         Spanish["General & Appearance"] = "General y apariencia";
         Spanish["Battery & Power"] = "Batería y energía";
@@ -197,6 +212,11 @@ internal static partial class UiText
         Spanish["Scroll Lock"] = "Bloq Despl";
         Spanish["Insert"] = "Insert";
         Spanish["On"] = "Activado";
+        Spanish["Theme, language, startup, tray"] = "Tema, idioma, inicio, bandeja";
+        Spanish["Charge limit, calibration, USB, power profiles"] = "Límite de carga, calibración, USB, perfiles";
+        Spanish["Overdrive, DTS audio, lighting, boot sound"] = "Overdrive, audio DTS, iluminación, sonido de inicio";
+        Spanish["Hotkeys, lock keys, toasts, keep awake"] = "Atajos, teclas de bloqueo, avisos, pantalla activa";
+        Spanish["Diagnostics, dGPU sentinel, logs, backup"] = "Diagnóstico, procesos dGPU, registros, copia";
 
         French["General & Appearance"] = "Général et apparence";
         French["Battery & Power"] = "Batterie et alimentation";
@@ -210,6 +230,11 @@ internal static partial class UiText
         French["Scroll Lock"] = "Arrêt Défil";
         French["Insert"] = "Inser";
         French["On"] = "Activé";
+        French["Theme, language, startup, tray"] = "Thème, langue, démarrage, zone de notification";
+        French["Charge limit, calibration, USB, power profiles"] = "Limite de charge, calibrage, USB, profils";
+        French["Overdrive, DTS audio, lighting, boot sound"] = "Overdrive, audio DTS, éclairage, son de démarrage";
+        French["Hotkeys, lock keys, toasts, keep awake"] = "Raccourcis, verrouillage, notifications, veille";
+        French["Diagnostics, dGPU sentinel, logs, backup"] = "Diagnostics, processus dGPU, journaux, sauvegarde";
 
         // Add Phase 3 XAML keys to Chinese, Hindi, Spanish, French too so every language has 100% XAML coverage.
         AddPhase3Shared(Chinese, "固定窗口，切换到其他应用时不自动隐藏。", "单次 100% 充电", "临时充满至 100% 方便外出，充满或拔掉电源后自动恢复 80% 上限。",
