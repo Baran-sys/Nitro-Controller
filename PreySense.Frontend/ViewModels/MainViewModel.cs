@@ -279,9 +279,11 @@ namespace PreySense.Frontend.ViewModels
             _turboKeyWatcher = new TurboKeyWatcher();
             _turboKeyWatcher.TurboKeyPressed += OnTurboKeyPressed;
             _turboKeyWatcher.PowerSourceReceived += OnAcerPowerSourceReceived;
+            _turboKeyWatcher.KeyboardBrightnessDelta += OnWmiKeyboardBrightnessDelta;
             if (_hw is not MockHardwareService)
             {
                 _turboKeyWatcher.Start();
+                StartHardwareKeyboardBrightnessWatcher();
             }
             // Firmware changes illumination; mirror Fn steps into the editor and saved profile.
             _hidModeKeyWatcher = new HidModeKeyWatcher(HandleModeKeyPressed,
@@ -534,6 +536,8 @@ namespace PreySense.Frontend.ViewModels
             DisposeDisplaySettingsWatcher();
             _turboKeyWatcher.TurboKeyPressed -= OnTurboKeyPressed;
             _turboKeyWatcher.PowerSourceReceived -= OnAcerPowerSourceReceived;
+            _turboKeyWatcher.KeyboardBrightnessDelta -= OnWmiKeyboardBrightnessDelta;
+            StopHardwareKeyboardBrightnessWatcher();
             _turboKeyWatcher.Dispose();
             _hidModeKeyWatcher.Dispose();
             _lightingDebouncer.Dispose();

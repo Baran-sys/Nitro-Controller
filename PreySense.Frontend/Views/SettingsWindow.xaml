@@ -428,6 +428,23 @@
                                 </controls:SettingSwitchRow.Style>
                             </controls:SettingSwitchRow>
 
+                            <controls:SettingDropdownRow Title="Keyboard Brightness Step"
+                                                         ToolTip="Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."
+                                                         ItemsSource="{Binding KeyboardBrightnessStepOptions}"
+                                                         SelectedItem="{Binding SelectedKeyboardBrightnessStep, Mode=TwoWay}"
+                                                         DropdownWidth="110">
+                                <controls:SettingDropdownRow.Style>
+                                    <Style TargetType="controls:SettingDropdownRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingDropdownRow.Style>
+                            </controls:SettingDropdownRow>
+
                             <controls:SettingSwitchRow Title="Boot Sound"
                                                       ToolTip="Toggle Acer BIOS startup animation and boot sound on supported models."
                                                       IsChecked="{Binding IsBootSoundEnabled, Mode=OneWay}"

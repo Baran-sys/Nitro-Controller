@@ -44,6 +44,12 @@ namespace PreySense
         public event EventHandler<HotKeyEventArgs>? TurboKeyPressed;
         public event EventHandler<HotKeyEventArgs>? HotKeyReceived;
         public event EventHandler<PreySense.Core.Services.PowerSourceKind>? PowerSourceReceived;
+        /// <summary>
+        /// Fires when Acer ACPI WMI emits a keyboard backlight hotkey event:
+        /// +1 = brightness up, -1 = brightness down, 0 = generic backlight/hotkey notification (check EC readback).
+        /// </summary>
+        public event EventHandler<int>? KeyboardBrightnessDelta;
+        private long _lastBrightnessEventTicks;
 
         public bool IsRunning
         {
@@ -71,10 +77,7 @@ namespace PreySense
             try
             {
                 _apgeWatcher = StartClassWatcher("APGeEvent");
-                if (_apgeWatcher == null)
-                {
-                    _genericWatcher = StartClassWatcher("AcerGenericEvent");
-                }
+                _genericWatcher = StartClassWatcher("AcerGenericEvent");
                 AppLogger.Log($"TurboKey: MTA WMI listeners started (APGe={_apgeWatcher != null}, Generic={_genericWatcher != null}).");
                 _stop?.Wait();
             }
@@ -219,6 +222,33 @@ namespace PreySense
             return false;
         }
 
+        /// <summary>
+        /// Attempts to extract a keyboard backlight direction (+1 up, -1 down, or 0 generic backlight event)
+        /// from an Acer ACPI WMI event.
+        /// </summary>
+        public static bool TryGetBrightnessDelta(byte category, byte subEventId, ushort param, out int delta)
+        {
+            delta = 0;
+            if (subEventId is 0x11 or 0x1A or 0x43 or 0x44 or 0x57 or 0x78 or 0x7A or 0x7D or 0x8B or 0xC5 ||
+                param is 0x11 or 0x1A or 0x43 or 0x44 or 0x57 or 0x7A or 0x7D or 0x8B or 0xC5)
+            {
+                delta = -1;
+                return true;
+            }
+            if (subEventId is 0x12 or 0x1B or 0x45 or 0x58 or 0x79 or 0x7C or 0x8C or 0xC4 ||
+                param is 0x12 or 0x1B or 0x45 or 0x58 or 0x79 or 0x7C or 0x8C or 0xC4)
+            {
+                delta = 1;
+                return true;
+            }
+            if (category == 0x04 || subEventId is 0x02 or 0x84 || param is 0x02 or 0x84)
+            {
+                delta = 0;
+                return true;
+            }
+            return false;
+        }
+
         public static bool IsPhysicalModeKey(byte category, byte subEventId, ushort param)
         {
             // Strictly filter out Fn+F11 / Fn+F12 and keyboard backlight events
@@ -283,7 +313,23 @@ namespace PreySense
                     AppLogger.Log("TurboKey: chassis Mode / Turbo key detected.");
                     TurboKeyPressed?.Invoke(this, args);
                 }
-                // Fn RGB brightness keys are left to firmware; PreySense does not monitor or replay them.
+                else if (TryGetBrightnessDelta(category, subEventId, param, out int brightnessDelta))
+                {
+                    long now = Environment.TickCount64;
+                    long prev = Interlocked.Exchange(ref _lastBrightnessEventTicks, now);
+                    if (now - prev >= 50)
+                        KeyboardBrightnessDelta?.Invoke(this, brightnessDelta);
+                }
+                else if (category != 0x08)
+                {
+                    // Non-power, non-mode Acer WMI hotkey event (some Nitro BIOS revisions use vendor
+                    // codes for Fn keyboard backlight). Signal a zero-delta hint so ViewModel can
+                    // verify whether hardware keyboard brightness changed.
+                    long now = Environment.TickCount64;
+                    long prev = Interlocked.Exchange(ref _lastBrightnessEventTicks, now);
+                    if (now - prev >= 50)
+                        KeyboardBrightnessDelta?.Invoke(this, 0);
+                }
             }
             catch (Exception ex)
             {

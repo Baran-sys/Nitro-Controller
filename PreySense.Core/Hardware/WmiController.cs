@@ -397,6 +397,44 @@ namespace PreySense.Helpers
             return Math.Clamp((int)_brightness, 0, 100);
         }
 
+        /// <summary>
+        /// Reads the live hardware keyboard backlight brightness (0-100%) from AcerGamingFunction.GetGamingKBBacklight.
+        /// Works on Acer Nitro/Predator 4-zone EC controllers (e.g. AN515-58 returns 15-byte gmOutput with brightness at byte[1]).
+        /// </summary>
+        public bool TryReadHardwareKeyboardBrightness(out int percent)
+        {
+            percent = 0;
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetWmiObject();
+                    if (obj == null) return false;
+
+                    using var inParams = obj.GetMethodParameters("GetGamingKBBacklight");
+                    string inputName = AcerWmiTransport.FindInputParameterName(inParams, "gmInput");
+                    inParams[inputName] = AcerWmiTransport.ConvertInputForCimType(inParams.Properties[inputName], 0UL);
+                    using var outParams = obj.InvokeMethod("GetGamingKBBacklight", inParams, null);
+                    if (outParams is null) return false;
+                    if (outParams.Properties["gmReturn"]?.Value is object retVal && Convert.ToInt32(retVal) != 0)
+                        return false;
+                    if (outParams.Properties["gmOutput"]?.Value is byte[] bytes && bytes.Length >= 3)
+                    {
+                        int idx = bytes.Length == 15 ? 1 : 2;
+                        int raw = bytes[idx];
+                        if (raw > 100) return false;
+                        percent = raw;
+                        return true;
+                    }
+                    return false;
+                }
+                catch
+                {
+                    return false;
+                }
+            }
+        }
+
         public void NoteBrightness(byte brightness)
         {
             _brightness = (byte)Math.Clamp((int)brightness, 0, 100);

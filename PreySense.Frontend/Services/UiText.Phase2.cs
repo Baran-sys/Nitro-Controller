@@ -164,6 +164,9 @@ internal static partial class UiText
         Turkish["Hotkeys, lock keys, toasts, keep awake"] = "Kısayollar, kilit tuşları, bildirimler, uyanık tut";
         Turkish["Diagnostics, dGPU sentinel, logs, backup"] = "Tanılama, dGPU takip, günlükler, yedekleme";
         Turkish["Keyboard Brightness"] = "Klavye Parlaklığı";
+        Turkish["Keyboard Brightness Step"] = "Klavye Parlaklık Adımı";
+        Turkish["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
+            "Fn tuşlarıyla klavye arka ışığı parlaklığını değiştirirken kullanılacak yüzde adımını seçer.";
 
         Chinese["General & Appearance"] = "常规与外观";
         Chinese["Battery & Power"] = "电池与电源";
@@ -183,6 +186,9 @@ internal static partial class UiText
         Chinese["Hotkeys, lock keys, toasts, keep awake"] = "快捷键、锁定键提示、弹窗与常亮";
         Chinese["Diagnostics, dGPU sentinel, logs, backup"] = "硬件诊断、独显进程、日志与备份";
         Chinese["Keyboard Brightness"] = "键盘亮度";
+        Chinese["Keyboard Brightness Step"] = "键盘亮度步进";
+        Chinese["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
+            "选择使用 Fn 键调节键盘背光亮度时的百分比步进。";
 
         Hindi["General & Appearance"] = "सामान्य और रूप";
         Hindi["Battery & Power"] = "बैटरी और पावर";
@@ -202,6 +208,9 @@ internal static partial class UiText
         Hindi["Hotkeys, lock keys, toasts, keep awake"] = "शॉर्टकट, लॉक कुंजी, टोस्ट, स्क्रीन चालू रखें";
         Hindi["Diagnostics, dGPU sentinel, logs, backup"] = "निदान, dGPU प्रक्रियाएँ, लॉग, बैकअप";
         Hindi["Keyboard Brightness"] = "कीबोर्ड चमक";
+        Hindi["Keyboard Brightness Step"] = "कीबोर्ड चमक चरण";
+        Hindi["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
+            "Fn कुंजियों से कीबोर्ड बैकलाइट चमक बदलने पर उपयोग होने वाला प्रतिशत चरण चुनें।";
 
         Spanish["General & Appearance"] = "General y apariencia";
         Spanish["Battery & Power"] = "Batería y energía";
@@ -221,6 +230,9 @@ internal static partial class UiText
         Spanish["Hotkeys, lock keys, toasts, keep awake"] = "Atajos, teclas de bloqueo, avisos, pantalla activa";
         Spanish["Diagnostics, dGPU sentinel, logs, backup"] = "Diagnóstico, procesos dGPU, registros, copia";
         Spanish["Keyboard Brightness"] = "Brillo del teclado";
+        Spanish["Keyboard Brightness Step"] = "Paso de brillo del teclado";
+        Spanish["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
+            "Elige el porcentaje de incremento al ajustar el brillo del teclado con las teclas Fn.";
 
         French["General & Appearance"] = "Général et apparence";
         French["Battery & Power"] = "Batterie et alimentation";
@@ -240,6 +252,9 @@ internal static partial class UiText
         French["Hotkeys, lock keys, toasts, keep awake"] = "Raccourcis, verrouillage, notifications, veille";
         French["Diagnostics, dGPU sentinel, logs, backup"] = "Diagnostics, processus dGPU, journaux, sauvegarde";
         French["Keyboard Brightness"] = "Luminosité du clavier";
+        French["Keyboard Brightness Step"] = "Palier de luminosité du clavier";
+        French["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
+            "Choisit le pourcentage utilisé lors du réglage de la luminosité du clavier avec les touches Fn.";
 
         // Add Phase 3 XAML keys to Chinese, Hindi, Spanish, French too so every language has 100% XAML coverage.
         AddPhase3Shared(Chinese, "固定窗口，切换到其他应用时不自动隐藏。", "单次 100% 充电", "临时充满至 100% 方便外出，充满或拔掉电源后自动恢复 80% 上限。",

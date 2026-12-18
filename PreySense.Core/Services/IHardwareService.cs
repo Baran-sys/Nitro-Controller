@@ -107,6 +107,7 @@ namespace PreySense.Core.Services
         void SetRgbHardwareEffect(int mode, byte r, byte g, byte b, byte brightness, byte speed, byte direction);
         void SetRgbBrightness(byte brightness);
         int? GetKeyboardBrightness();
+        bool TryReadHardwareKeyboardBrightness(out int percent) { percent = 0; return false; }
 
         // Cover / Top Logo Backlight
         bool IsCoverLightingAvailable => false;

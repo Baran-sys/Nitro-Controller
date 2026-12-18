@@ -683,6 +683,7 @@ namespace PreySense.Frontend.Services
         }
 
         public int? GetKeyboardBrightness() => _wmi.GetKeyboardBrightness();
+        public bool TryReadHardwareKeyboardBrightness(out int percent) => _wmi.TryReadHardwareKeyboardBrightness(out percent);
 
         public bool IsCoverLightingAvailable => _wmi.IsCoverLogoHidAvailable;
         public void SetCoverLogoLighting(int mode, Color color, byte brightness, byte speed, bool enabled = true)

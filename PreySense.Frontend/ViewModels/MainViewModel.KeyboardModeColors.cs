@@ -22,7 +22,7 @@ public partial class MainViewModel
     }
 
     internal void StepSharedModeBrightness(int delta) =>
-        ModeLightingBrightness = StepFnBrightness(ModeLightingBrightness, delta);
+        ModeLightingBrightness = StepFnBrightness(ModeLightingBrightness, delta, KeyboardBrightnessStepPercent);
 
     private Dictionary<string, string> _keyboardPowerModeColors = new();
     public ObservableCollection<ModePowerModeColorEditor> KeyboardModeColorEditors { get; } = new();
