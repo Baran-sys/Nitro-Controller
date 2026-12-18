@@ -65,9 +65,9 @@ public class FnBrightnessStepTests
     [TestMethod]
     public void NitroExtendedBrightnessScancodesAreRecognized()
     {
-        Assert.IsTrue(KeyboardHook.TryGetBrightnessDelta(0xFF, 0x6F, out int down));
+        Assert.IsTrue(KeyboardHook.TryGetBrightnessDelta(0xFF, 0x70, out int down));
         Assert.AreEqual(-1, down);
-        Assert.IsTrue(KeyboardHook.TryGetBrightnessDelta(0xFF, 0x70, out int up));
+        Assert.IsTrue(KeyboardHook.TryGetBrightnessDelta(0xFF, 0x6F, out int up));
         Assert.AreEqual(1, up);
     }
 

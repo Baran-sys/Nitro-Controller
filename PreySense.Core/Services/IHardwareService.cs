@@ -106,6 +106,7 @@ namespace PreySense.Core.Services
         void SetRgbAllZones(Color z1, Color z2, Color z3, Color z4, byte brightness);
         void SetRgbHardwareEffect(int mode, byte r, byte g, byte b, byte brightness, byte speed, byte direction);
         void SetRgbBrightness(byte brightness);
+        void SetRgbBrightnessLight(byte brightness) => SetRgbBrightness(brightness);
         int? GetKeyboardBrightness();
         bool TryReadHardwareKeyboardBrightness(out int percent) { percent = 0; return false; }
 

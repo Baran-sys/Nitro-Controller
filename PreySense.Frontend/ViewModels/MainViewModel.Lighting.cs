@@ -558,7 +558,7 @@ namespace PreySense.Frontend.ViewModels
 
         private CancellationTokenSource? _fnBrightnessApplyCts;
 
-        private void ScheduleFnBrightnessHardwareApply()
+        private void ScheduleFnBrightnessHardwareApply(int targetBrightness, int stepPercent, bool needsFullRestore)
         {
             var prev = Interlocked.Exchange(ref _fnBrightnessApplyCts, null);
             if (prev is not null)
@@ -573,22 +573,38 @@ namespace PreySense.Frontend.ViewModels
                 return;
             }
 
+            // Default 25% step: Acer EC firmware already stepped the backlight cleanly without flicker.
+            // Only sync cached state & save config (unless restoring from Keyboard Backlight Off).
+            if (stepPercent == 25 && !needsFullRestore)
+            {
+                _fnKeyboardBrightnessSave = QueueLighting(LightingWork.Brightness | LightingWork.Save);
+                return;
+            }
+
             var cts = new CancellationTokenSource();
             _fnBrightnessApplyCts = cts;
             var token = cts.Token;
             var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _fnKeyboardBrightnessSave = tcs.Task;
+            byte targetByte = (byte)Math.Clamp(targetBrightness, 0, 100);
 
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    // Wait 45ms so Acer Compal EC finishes its own internal 25% Fn jump first,
-                    // then write our exact target brightness (5/10/20/25/50% step) to hardware
-                    // so the physical keyboard LEDs always match the OSD toast 100%.
-                    await Task.Delay(45, token).ConfigureAwait(false);
+                    // Wait 55ms so Acer EC finishes its internal Fn step first, then apply the
+                    // custom brightness via single flicker-free SetGamingKBBacklight call.
+                    await Task.Delay(55, token).ConfigureAwait(false);
                     if (token.IsCancellationRequested || _disposed) return;
-                    await QueueLighting(LightingWork.Keyboard | LightingWork.Brightness | LightingWork.Save).ConfigureAwait(false);
+                    if (needsFullRestore)
+                    {
+                        await QueueLighting(LightingWork.Keyboard | LightingWork.Brightness | LightingWork.Save).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        _hw.SetRgbBrightnessLight(targetByte);
+                        await QueueLighting(LightingWork.Brightness | LightingWork.Save).ConfigureAwait(false);
+                    }
                 }
                 catch (OperationCanceledException) { }
                 catch { }
@@ -622,14 +638,15 @@ namespace PreySense.Frontend.ViewModels
                     if (_hw is not PreySense.Core.Services.MockHardwareService)
                     {
                         Views.ModeToastWindow.ShowKeyboardBrightness(ModeLightingBrightness);
-                        ScheduleFnBrightnessHardwareApply();
+                        ScheduleFnBrightnessHardwareApply(ModeLightingBrightness, step, needsFullRestore: false);
                     }
                     return;
                 }
 
                 int current = KeyboardBrightnessForFn(lighting, keyboardDevice);
                 int next = StepFnBrightness(current, delta, step);
-                if (next > 0 && IsKeyboardLightingOff)
+                bool wasOff = IsKeyboardLightingOff;
+                if (next > 0 && wasOff)
                 {
                     _suppressKeyboardOffChanged = true;
                     IsKeyboardLightingOff = false;
@@ -647,7 +664,7 @@ namespace PreySense.Frontend.ViewModels
                     _deviceLightingBrightness = next;
                     OnPropertyChanged(nameof(DeviceLightingBrightness));
                 }
-                ScheduleFnBrightnessHardwareApply();
+                ScheduleFnBrightnessHardwareApply(next, step, needsFullRestore: wasOff && next > 0);
                 DiagnosticMessage = $"Keyboard Brightness: {next}%";
                 if (_hw is not PreySense.Core.Services.MockHardwareService)
                     Views.ModeToastWindow.ShowKeyboardBrightness(next);

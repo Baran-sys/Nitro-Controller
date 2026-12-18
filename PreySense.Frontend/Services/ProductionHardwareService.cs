@@ -682,6 +682,16 @@ namespace PreySense.Frontend.Services
                 _wmi.SetBrightness(scaled);
         }
 
+        public void SetRgbBrightnessLight(byte brightness)
+        {
+            byte scaled = (byte)Math.Clamp((int)brightness, 0, 100);
+            LightingEngine.SetBrightness(scaled);
+            if (LightingEngine.IsRunning)
+                _wmi.NoteBrightness(scaled);
+            else
+                _wmi.SetBrightnessLight(scaled);
+        }
+
         public int? GetKeyboardBrightness() => _wmi.GetKeyboardBrightness();
         public bool TryReadHardwareKeyboardBrightness(out int percent) => _wmi.TryReadHardwareKeyboardBrightness(out percent);
 
