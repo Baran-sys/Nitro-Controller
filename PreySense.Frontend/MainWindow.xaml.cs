@@ -19,6 +19,11 @@ namespace PreySense.Frontend
         private readonly Dictionary<Type, Window> _toolWindows = new();
         private Window? _lastActiveWindow;
         private ForegroundWindowEvents? _windowActivityEvents;
+        private bool _insertLockState;
+        private bool? _lastInsertApiState;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern short GetKeyState(int nVirtKey);
 
         public MainWindow() => InitializeMainWindow(hardwareOverride: null);
 
@@ -188,7 +193,8 @@ namespace PreySense.Frontend
                             if (DataContext is MainViewModel mvm)
                                 mvm.HandleFnBrightness(delta, "Keyboard");
                         });
-                    });
+                    },
+                    onLockKeyToggled: HandleLockKeyToggled);
             }
             catch { }
 
@@ -216,6 +222,34 @@ namespace PreySense.Frontend
                 OverlayBridge.Dispose();
                 vm.Dispose();
             };
+        }
+
+        private void HandleLockKeyToggled(int vkCode)
+        {
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                await System.Threading.Tasks.Task.Delay(25).ConfigureAwait(false);
+                RunOnUi(() =>
+                {
+                    if (_isExplicitExit) return;
+                    bool isOn;
+                    if (vkCode == 0x2D) // VK_INSERT
+                    {
+                        bool apiState = (GetKeyState(vkCode) & 0x0001) != 0;
+                        if (_lastInsertApiState.HasValue && _lastInsertApiState.Value != apiState)
+                            _insertLockState = apiState;
+                        else
+                            _insertLockState = !_insertLockState;
+                        _lastInsertApiState = apiState;
+                        isOn = _insertLockState;
+                    }
+                    else
+                    {
+                        isOn = (GetKeyState(vkCode) & 0x0001) != 0;
+                    }
+                    Views.ModeToastWindow.ShowLockKeyState(vkCode, isOn);
+                });
+            });
         }
 
         private void OnTrayTelemetrySnapshot(PreySense.Core.Services.TelemetrySnapshot snapshot)

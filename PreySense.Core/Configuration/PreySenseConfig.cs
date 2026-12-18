@@ -113,6 +113,9 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Enable Ctrl+Alt+P global toggle shortcut in addition to Nitro/Predator key.</summary>
         public bool GlobalToggleShortcutEnabled { get; set; } = true;
+
+        /// <summary>Show a WinUI 3 on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled.</summary>
+        public bool LockKeyOsdEnabled { get; set; } = true;
     }
 
     public sealed class DisplayConfig

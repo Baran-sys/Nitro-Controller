@@ -11,30 +11,18 @@
         <controls:WindowTitleBar.Actions>
           <StackPanel Orientation="Horizontal">
             <Button AutomationProperties.AutomationId="BtnPinWindow"
+                    Style="{StaticResource TitleBarButtonStyle}"
                     Command="{Binding ToggleWindowPinnedCommand}"
                     ToolTip="Pin window open so it does not auto-hide when focus moves to another app.">
-              <Button.Style>
-                <Style TargetType="{x:Type Button}" BasedOn="{StaticResource TitleBarButtonStyle}">
-                  <Style.Triggers>
-                    <DataTrigger Binding="{Binding IsWindowPinned}" Value="True">
-                      <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}"/>
-                      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                      <Setter Property="BorderThickness" Value="1"/>
-                    </DataTrigger>
-                  </Style.Triggers>
-                </Style>
-              </Button.Style>
-              <Path Data="M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12Z"
-                    Width="13" Height="13" Stretch="Uniform"
-                    StrokeThickness="1.6" StrokeLineJoin="Round">
+              <Path Width="14" Height="14" Stretch="Uniform"
+                    Fill="{DynamicResource IconForegroundBrush}"
+                    SnapsToDevicePixels="True">
                 <Path.Style>
                   <Style TargetType="{x:Type Path}">
-                    <Setter Property="Fill" Value="Transparent"/>
-                    <Setter Property="Stroke" Value="{DynamicResource IconForegroundBrush}"/>
+                    <Setter Property="Data" Value="M15.8,12V3.6H17V2H7V3.6H8.2V12L6,14.2V15.8H11.25V22H12.75V15.8H18V14.2L15.8,12Z M8.2,14.2L9.8,12.6V3.6H14.2V12.6L15.8,14.2Z"/>
                     <Style.Triggers>
                       <DataTrigger Binding="{Binding IsWindowPinned}" Value="True">
-                        <Setter Property="Fill" Value="{DynamicResource AccentBrush}"/>
-                        <Setter Property="Stroke" Value="{DynamicResource AccentBrush}"/>
+                        <Setter Property="Data" Value="M15.8,12V3.6H17V2H7V3.6H8.2V12L6,14.2V15.8H11.25V22H12.75V15.8H18V14.2L15.8,12Z"/>
                       </DataTrigger>
                     </Style.Triggers>
                   </Style>
@@ -53,26 +41,6 @@
         <ProgressBar Height="2" IsIndeterminate="True" Margin="0,0,0,4"
                      Foreground="{DynamicResource AccentBrush}" Background="Transparent" BorderThickness="0"
                      Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
-        <!-- Slim Auto-Dismissing Status / Error Banner -->
-        <Border Margin="0,0,0,6" Padding="8,5" CornerRadius="4"
-                Background="{DynamicResource SectionSurfaceBrush}"
-                BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
-                Visibility="{Binding HasDiagnosticMessage, Converter={StaticResource BoolToVis}}">
-          <Grid>
-            <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="*"/>
-              <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-            <TextBlock Grid.Column="0" Text="{Binding DiagnosticMessage}"
-                       FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,6,0"/>
-            <Button Grid.Column="1" Content="✕"
-                    Command="{Binding DismissDiagnosticMessageCommand}"
-                    Style="{StaticResource WindowFooterButtonStyle}"
-                    Width="20" Height="20" Padding="0" FontSize="10"
-                    ToolTip="Dismiss this notice."/>
-          </Grid>
-        </Border>
         <!-- Hybrid Power Drain Banner (visible only when AC adapter cannot keep up and battery is draining) -->
         <Border Margin="0,0,0,6" Padding="10,7" CornerRadius="4"
                 Background="{DynamicResource SectionSurfaceBrush}"

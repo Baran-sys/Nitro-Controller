@@ -30,24 +30,6 @@
                     <ProgressBar Height="2" IsIndeterminate="True" Margin="0,0,0,4"
                                  Foreground="{DynamicResource AccentBrush}" Background="Transparent" BorderThickness="0"
                                  Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
-                    <Border Margin="0,0,0,6" Padding="8,5" CornerRadius="4"
-                            Background="{DynamicResource SectionSurfaceBrush}"
-                            BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
-                            Visibility="{Binding HasDiagnosticMessage, Converter={StaticResource BoolToVis}}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="{Binding DiagnosticMessage}"
-                                       FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,6,0"/>
-                            <Button Grid.Column="1" Content="✕"
-                                    Command="{Binding DismissDiagnosticMessageCommand}"
-                                    Style="{StaticResource WindowFooterButtonStyle}"
-                                    Width="20" Height="20" Padding="0" FontSize="10"/>
-                        </Grid>
-                    </Border>
 
                     <!-- Section 1: General & Appearance -->
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" CornerRadius="4" Margin="{StaticResource StandardSectionMargin}">
@@ -363,6 +345,10 @@
                             <controls:SettingSwitchRow Title="Global Hotkey (Ctrl+Alt+P)"
                                                       ToolTip="Allow toggling PreySense from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."
                                                       IsChecked="{Binding IsGlobalHotkeyEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Lock Key Indicators"
+                                                      ToolTip="Show an on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled."
+                                                      IsChecked="{Binding IsLockKeyOsdEnabled, Mode=TwoWay}"/>
 
                             <controls:SettingSwitchRow Title="Mode Change Flash"
                                                       ToolTip="Briefly flash the keyboard in the selected power mode's color when switching modes."

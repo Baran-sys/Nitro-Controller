@@ -10,31 +10,74 @@
         ShowInTaskbar="False"
         ShowActivated="False"
         Focusable="False"
-        MinWidth="160"
-        MaxWidth="360"
-        Height="40"
-        SizeToContent="Width"
+        SizeToContent="WidthAndHeight"
         ResizeMode="NoResize">
 
     <Border x:Name="ToastBorder"
+            Margin="18,12,18,22"
+            MinWidth="168"
+            MaxWidth="420"
+            MinHeight="46"
             Background="{DynamicResource ToastSurfaceBrush}"
-            BorderBrush="#1FFFFFFF"
+            BorderBrush="{DynamicResource BorderMainBrush}"
             BorderThickness="1"
-            CornerRadius="20"
-            Padding="12,0">
+            CornerRadius="8"
+            Padding="12,10,14,10">
+        <Border.RenderTransform>
+            <TranslateTransform x:Name="ToastTranslate" Y="0"/>
+        </Border.RenderTransform>
         <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="8" ShadowDepth="2" Direction="270" Opacity="0.3"/>
+            <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="5" Direction="270" Opacity="0.38"/>
         </Border.Effect>
-        <StackPanel Orientation="Horizontal"
-                    HorizontalAlignment="Center"
-                    VerticalAlignment="Center">
-            <Path x:Name="IconPathShape" Width="18" Height="18" Stretch="Uniform"
-                  Fill="{DynamicResource IconForegroundBrush}" VerticalAlignment="Center"/>
-            <TextBlock x:Name="ModeLabel" Text="Balanced" Margin="9,0,0,0"
-                       Foreground="{DynamicResource TextPrimaryBrush}" TextAlignment="Center"
-                       VerticalAlignment="Center" FontFamily="Segoe UI"
-                       FontSize="{DynamicResource FontSizeBody}" FontWeight="Medium"/>
-        </StackPanel>
+        <Grid VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <!-- WinUI 3 subtle vertical accent indicator -->
+            <Border x:Name="AccentBar"
+                    Grid.Column="0"
+                    Width="3"
+                    Height="18"
+                    CornerRadius="1.5"
+                    VerticalAlignment="Center"
+                    Margin="0,0,11,0"
+                    Background="{DynamicResource AccentBrush}"/>
+            <Path x:Name="IconPathShape"
+                  Grid.Column="1"
+                  Width="16"
+                  Height="16"
+                  Stretch="Uniform"
+                  Fill="{DynamicResource IconForegroundBrush}"
+                  VerticalAlignment="Center"
+                  Margin="0,0,10,0"/>
+            <TextBlock x:Name="ModeLabel"
+                       Grid.Column="2"
+                       Text="Balanced"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       VerticalAlignment="Center"
+                       TextWrapping="Wrap"
+                       FontFamily="{StaticResource AppFontFamily}"
+                       FontSize="13"
+                       FontWeight="SemiBold"/>
+            <Border x:Name="StateBadge"
+                    Grid.Column="3"
+                    Visibility="Collapsed"
+                    Margin="12,0,0,0"
+                    Padding="7,2"
+                    CornerRadius="4"
+                    VerticalAlignment="Center"
+                    Background="{DynamicResource ControlTrackBrush}">
+                <TextBlock x:Name="StateLabel"
+                           Text=""
+                           FontFamily="{StaticResource AppFontFamily}"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           VerticalAlignment="Center"/>
+            </Border>
+        </Grid>
     </Border>
 </Window>
-

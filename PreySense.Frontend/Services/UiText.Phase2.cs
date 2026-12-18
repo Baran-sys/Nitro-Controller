@@ -150,26 +150,66 @@ internal static partial class UiText
         Turkish["Battery & Power"] = "Pil ve Güç";
         Turkish["Hardware & Audio"] = "Donanım ve Ses";
         Turkish["Controls & Notifications"] = "Kontroller ve Bildirimler";
+        Turkish["Lock Key Indicators"] = "Kilit Tuşu Göstergeleri";
+        Turkish["Show an on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled."] =
+            "Caps Lock, Num Lock, Scroll Lock veya Insert tuşuna basıldığında ekranda bildirim gösterir.";
+        Turkish["Caps Lock"] = "Caps Lock";
+        Turkish["Num Lock"] = "Num Lock";
+        Turkish["Scroll Lock"] = "Scroll Lock";
+        Turkish["Insert"] = "Insert";
+        Turkish["On"] = "Açık";
 
         Chinese["General & Appearance"] = "常规与外观";
         Chinese["Battery & Power"] = "电池与电源";
         Chinese["Hardware & Audio"] = "硬件与音频";
         Chinese["Controls & Notifications"] = "控制与通知";
+        Chinese["Lock Key Indicators"] = "锁定键指示器";
+        Chinese["Show an on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled."] =
+            "切换 Caps Lock、Num Lock、Scroll Lock 或 Insert 时显示屏幕提示。";
+        Chinese["Caps Lock"] = "Caps Lock";
+        Chinese["Num Lock"] = "Num Lock";
+        Chinese["Scroll Lock"] = "Scroll Lock";
+        Chinese["Insert"] = "Insert";
+        Chinese["On"] = "开启";
 
         Hindi["General & Appearance"] = "सामान्य और रूप";
         Hindi["Battery & Power"] = "बैटरी और पावर";
         Hindi["Hardware & Audio"] = "हार्डवेयर और ऑडियो";
         Hindi["Controls & Notifications"] = "नियंत्रण और सूचनाएँ";
+        Hindi["Lock Key Indicators"] = "लॉक कुंजी संकेतक";
+        Hindi["Show an on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled."] =
+            "Caps Lock, Num Lock, Scroll Lock या Insert टॉगल होने पर स्क्रीन पर सूचना दिखाएँ।";
+        Hindi["Caps Lock"] = "Caps Lock";
+        Hindi["Num Lock"] = "Num Lock";
+        Hindi["Scroll Lock"] = "Scroll Lock";
+        Hindi["Insert"] = "Insert";
+        Hindi["On"] = "चालू";
 
         Spanish["General & Appearance"] = "General y apariencia";
         Spanish["Battery & Power"] = "Batería y energía";
         Spanish["Hardware & Audio"] = "Hardware y audio";
         Spanish["Controls & Notifications"] = "Controles y notificaciones";
+        Spanish["Lock Key Indicators"] = "Indicadores de teclas de bloqueo";
+        Spanish["Show an on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled."] =
+            "Muestra una notificación en pantalla al activar o desactivar Bloq Mayús, Bloq Num, Bloq Despl o Insert.";
+        Spanish["Caps Lock"] = "Bloq Mayús";
+        Spanish["Num Lock"] = "Bloq Num";
+        Spanish["Scroll Lock"] = "Bloq Despl";
+        Spanish["Insert"] = "Insert";
+        Spanish["On"] = "Activado";
 
         French["General & Appearance"] = "Général et apparence";
         French["Battery & Power"] = "Batterie et alimentation";
         French["Hardware & Audio"] = "Matériel et audio";
         French["Controls & Notifications"] = "Contrôles et notifications";
+        French["Lock Key Indicators"] = "Indicateurs de touches de verrouillage";
+        French["Show an on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled."] =
+            "Affiche une notification à l'écran lors de l'activation/désactivation de Verr. Maj, Verr. Num, Arrêt Défil ou Inser.";
+        French["Caps Lock"] = "Verr. Maj";
+        French["Num Lock"] = "Verr. Num";
+        French["Scroll Lock"] = "Arrêt Défil";
+        French["Insert"] = "Inser";
+        French["On"] = "Activé";
 
         // Add Phase 3 XAML keys to Chinese, Hindi, Spanish, French too so every language has 100% XAML coverage.
         AddPhase3Shared(Chinese, "固定窗口，切换到其他应用时不自动隐藏。", "单次 100% 充电", "临时充满至 100% 方便外出，充满或拔掉电源后自动恢复 80% 上限。",

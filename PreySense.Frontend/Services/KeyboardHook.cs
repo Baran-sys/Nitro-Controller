@@ -18,11 +18,21 @@ namespace PreySense.Frontend.Services
         private const uint VK_RWIN = 0x5C;
         private const uint VK_CONTROL = 0x11;
         private const uint VK_MENU = 0x12; // Alt
+        private const uint VK_SHIFT = 0x10;
+        private const uint VK_CAPITAL = 0x14;
+        private const uint VK_INSERT = 0x2D;
         private const uint VK_P = 0x50;
+        private const uint VK_NUMLOCK = 0x90;
+        private const uint VK_SCROLL = 0x91;
 
         public static volatile bool WinKeyLocked;
         public static volatile bool GlobalToggleShortcutEnabled = true;
+        public static volatile bool LockKeyOsdEnabled = true;
         private bool _globalToggleDown;
+        private bool _capsLockDown;
+        private bool _numLockDown;
+        private bool _scrollLockDown;
+        private bool _insertKeyDown;
 
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
@@ -32,6 +42,7 @@ namespace PreySense.Frontend.Services
         private readonly Action? _onPredatorRPressed;
         private readonly Action? _onModeKeyPressed;
         private readonly Action<int>? _onBrightnessDelta;
+        private readonly Action<int>? _onLockKeyToggled;
         private readonly LowLevelKeyboardProc _proc;
         private IntPtr _hookId = IntPtr.Zero;
         private Thread? _hookThread;
@@ -52,13 +63,15 @@ namespace PreySense.Frontend.Services
             Action<int>? onPredatorNumberPressed = null,
             Action? onPredatorRPressed = null,
             Action? onModeKeyPressed = null,
-            Action<int>? onBrightnessDelta = null)
+            Action<int>? onBrightnessDelta = null,
+            Action<int>? onLockKeyToggled = null)
         {
             _onPredatorSensePressed = onPredatorSensePressed ?? throw new ArgumentNullException(nameof(onPredatorSensePressed));
             _onPredatorNumberPressed = onPredatorNumberPressed;
             _onPredatorRPressed = onPredatorRPressed;
             _onModeKeyPressed = onModeKeyPressed;
             _onBrightnessDelta = onBrightnessDelta;
+            _onLockKeyToggled = onLockKeyToggled;
             _proc = HookCallback;
             _hookThread = new Thread(HookThreadMain)
             {
@@ -190,6 +203,13 @@ namespace PreySense.Frontend.Services
                     if (WinKeyLocked && (hookStruct.vkCode == VK_LWIN || hookStruct.vkCode == VK_RWIN))
                         return (IntPtr)1;
 
+                    // Lock-key OSD (Caps Lock, Num Lock, Scroll Lock, Insert) — never swallows keys.
+                    if (LockKeyOsdEnabled && _onLockKeyToggled != null &&
+                        hookStruct.vkCode is VK_CAPITAL or VK_NUMLOCK or VK_SCROLL or VK_INSERT)
+                    {
+                        HandleLockKeyEvent(hookStruct.vkCode, isKeyDown, isKeyUp);
+                    }
+
                     // Configurable fallback global shortcut: Ctrl+Alt+P toggles PreySense on any keyboard.
                     if (GlobalToggleShortcutEnabled && hookStruct.vkCode == VK_P)
                     {
@@ -317,6 +337,38 @@ namespace PreySense.Frontend.Services
                 }
             }
             return CallNextHookEx(_hookId, nCode, wParam, lParam);
+        }
+
+        private void HandleLockKeyEvent(uint vkCode, bool isKeyDown, bool isKeyUp)
+        {
+            ref bool isDown = ref _capsLockDown;
+            switch (vkCode)
+            {
+                case VK_CAPITAL: isDown = ref _capsLockDown; break;
+                case VK_NUMLOCK: isDown = ref _numLockDown; break;
+                case VK_SCROLL: isDown = ref _scrollLockDown; break;
+                case VK_INSERT: isDown = ref _insertKeyDown; break;
+                default: return;
+            }
+
+            if (isKeyUp)
+            {
+                isDown = false;
+                return;
+            }
+
+            if (!isKeyDown || isDown)
+                return;
+
+            isDown = true;
+            bool ctrl = (GetAsyncKeyState((int)VK_CONTROL) & 0x8000) != 0;
+            bool alt = (GetAsyncKeyState((int)VK_MENU) & 0x8000) != 0;
+            bool shift = (GetAsyncKeyState((int)VK_SHIFT) & 0x8000) != 0;
+            if (ctrl || alt || (vkCode == VK_INSERT && shift))
+                return;
+
+            int code = (int)vkCode;
+            SafeInvoke(() => _onLockKeyToggled?.Invoke(code));
         }
 
         private static void SafeInvoke(Action? action)

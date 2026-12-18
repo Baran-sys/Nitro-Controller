@@ -266,6 +266,7 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private bool _isWindowPinned = false;
         [ObservableProperty] private bool _isWinKeyLocked = false;
         [ObservableProperty] private bool _isGlobalHotkeyEnabled = true;
+        [ObservableProperty] private bool _isLockKeyOsdEnabled = true;
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(OneTimeFullChargeActionText))]
         private bool _isOneTimeFullChargeActive = false;
@@ -298,6 +299,13 @@ namespace PreySense.Frontend.ViewModels
             Services.KeyboardHook.GlobalToggleShortcutEnabled = value;
             if (_disposed || _isRestoringSession) return;
             try { PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.GlobalToggleShortcutEnabled = value); } catch { }
+        }
+
+        partial void OnIsLockKeyOsdEnabledChanged(bool value)
+        {
+            Services.KeyboardHook.LockKeyOsdEnabled = value;
+            if (_disposed || _isRestoringSession) return;
+            try { PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.LockKeyOsdEnabled = value); } catch { }
         }
 
         [RelayCommand]

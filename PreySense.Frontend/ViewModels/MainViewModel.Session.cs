@@ -128,6 +128,8 @@ namespace PreySense.Frontend.ViewModels
                 IsWindowPinned = cfg.General.WindowPinned;
                 IsGlobalHotkeyEnabled = cfg.General.GlobalToggleShortcutEnabled;
                 Services.KeyboardHook.GlobalToggleShortcutEnabled = cfg.General.GlobalToggleShortcutEnabled;
+                IsLockKeyOsdEnabled = cfg.General.LockKeyOsdEnabled;
+                Services.KeyboardHook.LockKeyOsdEnabled = cfg.General.LockKeyOsdEnabled;
                 SelectedModeToastPosition = ModeToastPositionToLabel(cfg.General.ModeToastPosition);
                 SelectedModeToastDuration = ModeToastDurationToLabel(cfg.General.ModeToastDurationMs);
                 IsAutoDowngradeOnPowerLossEnabled = cfg.Battery.AutoDowngradeOnPowerLoss;
@@ -181,6 +183,7 @@ namespace PreySense.Frontend.ViewModels
                     cfg.General.ModeFlashEnabled = IsModeFlashEnabled;
                     cfg.General.ModeToastPosition = ModeToastLabelToConfig(SelectedModeToastPosition);
                     cfg.General.ModeToastDurationMs = ModeToastDurationLabelToMs(SelectedModeToastDuration);
+                    cfg.General.LockKeyOsdEnabled = IsLockKeyOsdEnabled;
                     cfg.Session.AcPowerMode = ProfileManager.SourceProfileMode(AcPowerModeIndex);
                     cfg.Session.BatteryPowerMode = ProfileManager.BatterySourceProfileModeOrDefault(BatteryPowerModeIndex);
                     cfg.Battery.BatteryEnergySaver = IsBatteryEnergySaverEnabled;

@@ -31,9 +31,8 @@ namespace PreySense.Frontend.ViewModels
 
         [ObservableProperty] private bool _isAcConnected = true;
 
-        // Status Feedback (logged + displayed in non-intrusive auto-dismissing status banner)
+        // Status Feedback (logged + routed to bottom WinUI 3 toast for user-visible errors and notices)
         private string _diagnosticMessage = string.Empty;
-        private CancellationTokenSource? _diagnosticDismissCts;
 
         public bool HasDiagnosticMessage => !string.IsNullOrWhiteSpace(_diagnosticMessage);
 
@@ -50,55 +49,70 @@ namespace PreySense.Frontend.ViewModels
                 _diagnosticMessage = next;
                 OnPropertyChanged(nameof(DiagnosticMessage));
                 OnPropertyChanged(nameof(HasDiagnosticMessage));
-                ScheduleDiagnosticAutoDismiss(next);
+                TrySurfaceDiagnosticAsToast(next);
             }
         }
 
         [CommunityToolkit.Mvvm.Input.RelayCommand]
         public void DismissDiagnosticMessage()
         {
-            CancelDiagnosticAutoDismiss();
             if (string.IsNullOrEmpty(_diagnosticMessage)) return;
             _diagnosticMessage = string.Empty;
             OnPropertyChanged(nameof(DiagnosticMessage));
             OnPropertyChanged(nameof(HasDiagnosticMessage));
         }
 
-        private void CancelDiagnosticAutoDismiss()
+        private void CancelDiagnosticAutoDismiss() { }
+
+        private void TrySurfaceDiagnosticAsToast(string message)
         {
-            var prev = Interlocked.Exchange(ref _diagnosticDismissCts, null);
-            if (prev is not null)
+            if (string.IsNullOrWhiteSpace(message) || _disposed || _isRestoringSession || _hw is MockHardwareService)
+                return;
+
+            string trimmed = message.Trim();
+            // Skip intermediate progress text and routine startup/mode-switch status lines.
+            if (trimmed.EndsWith("...", StringComparison.Ordinal) ||
+                trimmed.StartsWith("Saved settings applied", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("Power source: N/A", StringComparison.OrdinalIgnoreCase))
             {
-                try { prev.Cancel(); } catch { }
-                try { prev.Dispose(); } catch { }
+                return;
             }
+
+            bool isWarningOrError = IsDiagnosticWarningOrError(trimmed);
+            string accentBrushKey = isWarningOrError ? "ModeTurboBrush" : "AccentBrush";
+            Views.ModeToastWindow.ShowNotice(LocalizationService.Translate(trimmed), accentBrushKey);
         }
 
-        private void ScheduleDiagnosticAutoDismiss(string message)
-        {
-            CancelDiagnosticAutoDismiss();
-            if (string.IsNullOrWhiteSpace(message) || _disposed) return;
-            // Keep critical simulated-mode fallback banner visible until dismissed.
-            if (message.Contains("simulated mode", StringComparison.OrdinalIgnoreCase)) return;
-
-            var cts = new CancellationTokenSource();
-            _diagnosticDismissCts = cts;
-            var token = cts.Token;
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await Task.Delay(6000, token).ConfigureAwait(false);
-                    if (token.IsCancellationRequested || _disposed) return;
-                    _dispatcher?.BeginInvoke(() =>
-                    {
-                        if (!token.IsCancellationRequested && !_disposed && string.Equals(_diagnosticMessage, message, StringComparison.Ordinal))
-                            DismissDiagnosticMessage();
-                    });
-                }
-                catch (OperationCanceledException) { }
-            });
-        }
+        private static bool IsDiagnosticWarningOrError(string message) =>
+            message.Contains("failed", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("error", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("could not", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("cannot", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("rejected", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("requires ac", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("not available", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("unavailable", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("simulated mode", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("check permissions", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("still shows", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("did not confirm", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("stays off", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("lost:", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("mitigated", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("cancelled", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("battery drain", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("connect the ac", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("disconnect the external", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("capture factory defaults", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("enter a prochot", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("turn on ", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("warning", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("hata", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("başarısız", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("bağlanamadı", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("iptal", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("çıkarın", StringComparison.OrdinalIgnoreCase) ||
+            message.Contains("takın", StringComparison.OrdinalIgnoreCase);
 
         public bool IsPawnIoMissing => _hw is not MockHardwareService && !PawnIoSetupService.IsInstalled;
 
