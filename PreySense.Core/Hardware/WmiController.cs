@@ -479,11 +479,7 @@ namespace PreySense.Helpers
         private bool ApplyZoneLightingWmi()
         {
             int pct = Math.Clamp((int)_brightness, 0, 100);
-            // Match AcerECKeyboardController protocol (byte[8]=3 all-zones flag, byte[9]=1 keyboard target)
-            // so the EC commits the brightness level cleanly on cold boot.
-            byte[] kbBytes = new byte[16] { 0, 0, (byte)pct, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 0, 0 };
-            ulong kbUlong = (ulong)((long)pct << 16);
-            bool ok = SendCommandBytes("SetGamingKBBacklight", kbBytes, kbUlong).success;
+            bool ok = false;
             for (int i = 0; i < 4; i++)
             {
                 Color c = (_zoneColors != null && i < _zoneColors.Length) ? _zoneColors[i] : Color.FromArgb(_lastR, _lastG, _lastB);
@@ -507,6 +503,13 @@ namespace PreySense.Helpers
             BitConverter.GetBytes(zoneMask).CopyTo(ledBytes, 0);
             SendCommandBytes("SetGamingLED", ledBytes, zoneMask);
             SendCommand("SetGamingLEDBehavior", zoneMask);
+
+            // Apply SetGamingKBBacklight AFTER SetGamingRgbKb/SetGamingLED with AcerECKeyboardController
+            // byte[8]=3 (all-zones flag) & byte[9]=1 (keyboard target) so SetGamingLED does not reset
+            // brightness back to 100% on cold boot.
+            byte[] kbBytes = new byte[16] { 0, 0, (byte)pct, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 0, 0 };
+            ulong kbUlong = (ulong)((long)pct << 16);
+            ok |= SendCommandBytes("SetGamingKBBacklight", kbBytes, kbUlong).success;
             SyncHotkeyBacklightBrightness(pct);
             Color z0 = (_zoneColors != null && _zoneColors.Length > 0) ? _zoneColors[0] : Color.FromArgb(_lastR, _lastG, _lastB);
             AppLogger.Log($"RGB: Applied WMI zone lighting (brightness={pct}%, zoneMask=0x{zoneMask:X}, z0=#{z0.R:X2}{z0.G:X2}{z0.B:X2}).");
