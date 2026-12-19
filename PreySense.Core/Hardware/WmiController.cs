@@ -468,7 +468,7 @@ namespace PreySense.Helpers
             try
             {
                 ulong? statusRaw = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, (ulong)(uint)(1 | (132 << 8) | 0xFFFF0000u));
-                if (!statusRaw.HasValue) return;
+                if (!statusRaw.HasValue || (statusRaw.Value & 0xFF) != 0) return;
                 ulong status = statusRaw.Value >> 16;
                 ulong bVal = pct == 75 ? 72uL : (ulong)pct;
                 SendApgeCommand(AcerWmi.ApgeMethods.SetFunction, (ulong)(2 | (132 << 8)) | (status << 16) | (bVal << 32));
@@ -479,7 +479,9 @@ namespace PreySense.Helpers
         private bool ApplyZoneLightingWmi()
         {
             int pct = Math.Clamp((int)_brightness, 0, 100);
-            byte[] kbBytes = new byte[16] { 0, 0, (byte)pct, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0 };
+            // Match AcerECKeyboardController protocol (byte[8]=3 all-zones flag, byte[9]=1 keyboard target)
+            // so the EC commits the brightness level cleanly on cold boot.
+            byte[] kbBytes = new byte[16] { 0, 0, (byte)pct, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 0, 0 };
             ulong kbUlong = (ulong)((long)pct << 16);
             bool ok = SendCommandBytes("SetGamingKBBacklight", kbBytes, kbUlong).success;
             for (int i = 0; i < 4; i++)

@@ -393,6 +393,7 @@ namespace PreySense.Frontend.ViewModels
 
                 int current = KeyboardBrightnessForFn(lighting, keyboardDevice);
                 int next = StepFnBrightness(current, delta);
+                Interlocked.Increment(ref _userLightingTouchCount);
                 bool wasOff = IsKeyboardLightingOff;
                 if (next > 0 && wasOff)
                 {
@@ -411,7 +412,7 @@ namespace PreySense.Frontend.ViewModels
                     _deviceLightingBrightness = next;
                     OnPropertyChanged(nameof(DeviceLightingBrightness));
                 }
-                _fnKeyboardBrightnessSave = QueueLighting(wasOff && next > 0
+                _fnKeyboardBrightnessSave = QueueLighting((wasOff || current == 0) && next > 0
                     ? LightingWork.Keyboard | LightingWork.Brightness | LightingWork.Save
                     : LightingWork.Brightness | LightingWork.Save);
                 DiagnosticMessage = $"Keyboard Brightness: {next}%";
@@ -722,6 +723,7 @@ namespace PreySense.Frontend.ViewModels
         }
 
         private int _startupLightingRan;
+        private int _userLightingTouchCount;
 
         public Task ApplyStartupLightingAsync()
         {
@@ -787,6 +789,20 @@ namespace PreySense.Frontend.ViewModels
                 {
                     await _dispatcher.InvokeAsync(() => QueueLighting(LightingWork.Keyboard | LightingWork.Cover)).Task.Unwrap();
                     AppLogger.Log("ApplyStartupLighting: applied once from JSON.");
+
+                    // On a cold boot (within 90s of OS startup), Acer Compal EC can finish its own
+                    // backlight handoff a few seconds after logon. Re-apply once after 5s if the user
+                    // has not already adjusted lighting so EC and PreySense stay locked in sync.
+                    if (!_disposed && Environment.TickCount64 < 90_000 && _hw is not PreySense.Core.Services.MockHardwareService)
+                    {
+                        int initialUserTouch = Volatile.Read(ref _userLightingTouchCount);
+                        await Task.Delay(5000).ConfigureAwait(false);
+                        if (!_disposed && Volatile.Read(ref _userLightingTouchCount) == initialUserTouch)
+                        {
+                            await _dispatcher.InvokeAsync(() => QueueLighting(LightingWork.Keyboard | LightingWork.Cover)).Task.Unwrap();
+                            AppLogger.Log("ApplyStartupLighting: post-boot EC lighting re-sync applied.");
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -1024,6 +1040,9 @@ namespace PreySense.Frontend.ViewModels
                 _isSyncingRgbBrightness = true;
                 RgbBrightness = SnapBrightness(kbd.Brightness);
                 _isSyncingRgbBrightness = false;
+                _suppressKeyboardOffChanged = true;
+                IsKeyboardLightingOff = kbd.IsOff;
+                _suppressKeyboardOffChanged = false;
                 RgbSpeed = SnapBrightness(kbd.Speed);
                 KbdTimeoutSeconds = Math.Clamp(kbd.BacklightTimeoutSeconds, 0, 120);
                 SelectedRgbZone = Math.Clamp(kbd.SelectedZone, 1, 4);

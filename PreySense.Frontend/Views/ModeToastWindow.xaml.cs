@@ -53,6 +53,8 @@ namespace PreySense.Frontend.Views
 
         private readonly DispatcherTimer _hideTimer;
         private bool _isShuttingDown;
+        private string? _activeToastGroup;
+        private int _displayGeneration;
 
         public ModeToastWindow()
         {
@@ -84,6 +86,7 @@ namespace PreySense.Frontend.Views
                     icon,
                     iconBrushKey: "IconForegroundBrush",
                     barBrushKey: "WindowsAccentBrush",
+                    toastGroup: "power-mode",
                     position: position,
                     durationMs: durationMs,
                     barFillRatio: progressRatio);
@@ -127,6 +130,7 @@ namespace PreySense.Frontend.Views
                     iconPath,
                     iconBrushKey: iconBrush,
                     barBrushKey: isWarning ? "DangerBrush" : "WindowsAccentBrush",
+                    toastGroup: "notice",
                     position: position,
                     durationMs: durationMs,
                     barFillRatio: null);
@@ -171,6 +175,7 @@ namespace PreySense.Frontend.Views
                     iconPath,
                     iconBrushKey: "IconForegroundBrush",
                     barBrushKey: "WindowsAccentBrush",
+                    toastGroup: $"lock:{vkCode}",
                     position: position,
                     durationMs: durationMs,
                     stateText: stateText,
@@ -206,6 +211,7 @@ namespace PreySense.Frontend.Views
                     KeyboardBrightnessIconPath,
                     iconBrushKey: "IconForegroundBrush",
                     barBrushKey: "WindowsAccentBrush",
+                    toastGroup: "keyboard-brightness",
                     position: position,
                     durationMs: durationMs,
                     stateText: stateText,
@@ -256,14 +262,32 @@ namespace PreySense.Frontend.Views
             string iconPath,
             string iconBrushKey,
             string barBrushKey,
+            string toastGroup,
             string position = "BottomCenter",
             int durationMs = 1800,
             string? stateText = null,
             bool stateIsActive = true,
             double? barFillRatio = null)
         {
+            int gen = ++_displayGeneration;
+
+            // Capture live animated values BEFORE calling BeginAnimation(..., null), which
+            // otherwise reverts Opacity/Width back to their local values.
+            bool currentlyVisible = IsVisible && Opacity > 0.05;
+            bool updateInPlace = currentlyVisible && string.Equals(_activeToastGroup, toastGroup, StringComparison.Ordinal);
+            double currentOpacity = currentlyVisible ? Opacity : 0.0;
+            double currentBarWidth = 0.0;
+            if (updateInPlace && AccentTrackContainer.Visibility == Visibility.Visible)
+            {
+                currentBarWidth = AccentFillBar.ActualWidth > 0 ? AccentFillBar.ActualWidth : AccentFillBar.Width;
+                if (double.IsNaN(currentBarWidth) || currentBarWidth < 0)
+                    currentBarWidth = 0.0;
+            }
+
             _hideTimer.Stop();
             _hideTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(durationMs, 800, 5000));
+            _activeToastGroup = toastGroup;
+
             BeginAnimation(OpacityProperty, null);
             ToastTranslate.BeginAnimation(TranslateTransform.YProperty, null);
             AccentFillBar.BeginAnimation(WidthProperty, null);
@@ -293,8 +317,8 @@ namespace PreySense.Frontend.Views
                 AccentTrackContainer.Width = AccentTrackReferenceWidth;
                 AccentFillBar.SetResourceReference(Border.BackgroundProperty, barBrushKey);
                 double targetWidth = Math.Clamp(ratio, 0.0, 1.0) * AccentTrackReferenceWidth;
-                double fromWidth = IsVisible && AccentFillBar.Width > 0 ? AccentFillBar.Width : 0.0;
-                AccentFillBar.Width = fromWidth;
+                double fromWidth = updateInPlace ? currentBarWidth : 0.0;
+                AccentFillBar.Width = targetWidth;
                 var barAnim = new DoubleAnimation(fromWidth, targetWidth, BarAnimDuration)
                 {
                     EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
@@ -307,13 +331,34 @@ namespace PreySense.Frontend.Views
                 AccentFillBar.Width = 0;
             }
 
-            bool wasVisible = IsVisible && Opacity > 0.8;
-            if (!wasVisible)
+            if (updateInPlace)
             {
-                Opacity = 0;
+                ToastTranslate.Y = 0;
+                UpdateLayout();
+                PositionOnMainWindowMonitor(position);
+
+                if (currentOpacity < 0.98)
+                {
+                    Opacity = 1;
+                    var recoverFade = new DoubleAnimation(currentOpacity, 1, new Duration(TimeSpan.FromMilliseconds(90)))
+                    {
+                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                    };
+                    BeginAnimation(OpacityProperty, recoverFade, HandoffBehavior.SnapshotAndReplace);
+                }
+                else
+                {
+                    Opacity = 1;
+                }
+
+                _hideTimer.Start();
+            }
+            else
+            {
                 bool isTop = position.StartsWith("Top", StringComparison.OrdinalIgnoreCase);
                 double startOffsetY = isTop ? -8 : 8;
-                ToastTranslate.Y = startOffsetY;
+                ToastTranslate.Y = 0;
+                Opacity = 1;
 
                 if (!IsVisible)
                     Show();
@@ -333,32 +378,32 @@ namespace PreySense.Frontend.Views
                 };
                 fadeIn.Completed += (_, _) =>
                 {
-                    if (IsVisible)
+                    if (gen == _displayGeneration && IsVisible)
                         _hideTimer.Start();
                 };
                 BeginAnimation(OpacityProperty, fadeIn, HandoffBehavior.SnapshotAndReplace);
-            }
-            else
-            {
-                UpdateLayout();
-                PositionOnMainWindowMonitor(position);
-                Opacity = 1;
-                ToastTranslate.Y = 0;
-                _hideTimer.Start();
             }
         }
 
         private void OnHideTimerTick(object? sender, EventArgs e)
         {
             _hideTimer.Stop();
-            var fadeOut = new DoubleAnimation(Opacity, 0, FadeOutDuration)
+            int gen = _displayGeneration;
+            double startOpacity = Opacity;
+            Opacity = 0;
+            var fadeOut = new DoubleAnimation(startOpacity, 0, FadeOutDuration)
             {
                 EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
             };
             fadeOut.Completed += (_, _) =>
             {
+                if (gen != _displayGeneration)
+                    return;
                 if (Opacity <= 0.01)
+                {
+                    _activeToastGroup = null;
                     Hide();
+                }
             };
             BeginAnimation(OpacityProperty, fadeOut, HandoffBehavior.SnapshotAndReplace);
         }
