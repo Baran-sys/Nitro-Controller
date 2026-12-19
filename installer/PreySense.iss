@@ -3,7 +3,7 @@
 ; so pre-logon SYSTEM boot lighting operates with zero Local Privilege Escalation risk.
 
 #define MyAppName "PreySense"
-#define MyAppVersion "3.5.1"
+#define MyAppVersion "3.5.2"
 #define MyAppPublisher "Baran-sys"
 #define MyAppURL "https://github.com/Baran-sys/PreySense-Nitro"
 #define MyAppExeName "PreySense.exe"
