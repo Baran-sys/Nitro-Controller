@@ -53,7 +53,7 @@ public partial class DiagnosticsWindow : Window
         var confirmDialog = new CustomModalDialog
         {
             Owner = this,
-            Title = $"PreySense — {Services.LocalizationService.Translate("Direct-EC Safe Self-Test")}",
+            Title = $"Nitro-Controller — {Services.LocalizationService.Translate("Direct-EC Safe Self-Test")}",
             HeaderSubtitle = $" — {Services.LocalizationService.Translate("Direct-EC Safe Self-Test")}",
             Message = Services.LocalizationService.Format(
                 "Run the ~11-second {0} Stage 1+2 safe verification?\n\n• Stage 1: Read-only WMI↔MMIO cross-check (0 writes)\n• Step 1: Gentle low speed ({1}/{2}, ~3.5 s)\n• Step 2: Silent stop (0/{2}, ~4.5 s if CPU < 65°C)\n• Step 3: Guaranteed automatic restore to EC Auto\n\nFans are never commanded to Max and thermal abort guards are active.",

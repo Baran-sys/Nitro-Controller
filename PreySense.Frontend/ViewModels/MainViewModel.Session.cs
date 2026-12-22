@@ -44,6 +44,7 @@ namespace PreySense.Frontend.ViewModels
             SystemEvents.SessionEnding -= OnSessionEnding;
             try { _modernStandbyWatcher?.Dispose(); } catch { }
             _modernStandbyWatcher = null;
+            DisposeDisplayPowerWatcher();
             _sessionHooksAttached = false;
         }
 
@@ -118,6 +119,8 @@ namespace PreySense.Frontend.ViewModels
                 IsAcerServicesDebloated = cfg.General.AcerServicesDebloated;
                 IsTrayIconDisabled = cfg.General.DisableTrayIcon;
                 IsGlassEffectEnabled = cfg.General.GlassEffect;
+                SelectedGlassBackdropStyle = GlassBackdropModeToLabel(ThemeManager.ParseGlassBackdropMode(cfg.General.GlassBackdropStyle));
+                GlassOpacityPercent = ThemeManager.FixedGlassOpacityPercent;
                 IsLightTheme = cfg.General.LightTheme;
                 IsSmartBoostEnabled = cfg.General.SmartBoostEnabled;
                 IsFanDiagnosticsLogEnabled = cfg.General.FanDiagnosticsLogEnabled;
@@ -130,6 +133,13 @@ namespace PreySense.Frontend.ViewModels
                 Services.KeyboardHook.GlobalToggleShortcutEnabled = cfg.General.GlobalToggleShortcutEnabled;
                 IsLockKeyOsdEnabled = cfg.General.LockKeyOsdEnabled;
                 Services.KeyboardHook.LockKeyOsdEnabled = cfg.General.LockKeyOsdEnabled;
+                IsMediaFlyoutEnabled = cfg.General.MediaFlyoutEnabled;
+                IsMediaFlyoutAutoShowEnabled = cfg.General.MediaFlyoutAutoShowOnTrackChange;
+                if (App.MediaSession is not null)
+                {
+                    App.MediaSession.Enabled = cfg.General.MediaFlyoutEnabled;
+                    App.MediaSession.AutoShowOnTrackChange = cfg.General.MediaFlyoutAutoShowOnTrackChange;
+                }
                 SelectedModeToastPosition = ModeToastPositionToLabel(cfg.General.ModeToastPosition);
                 SelectedModeToastDuration = ModeToastDurationToLabel(cfg.General.ModeToastDurationMs);
                 IsAutoDowngradeOnPowerLossEnabled = cfg.Battery.AutoDowngradeOnPowerLoss;
@@ -137,8 +147,7 @@ namespace PreySense.Frontend.ViewModels
                 PreySense.Battery.KeepAwakeController.SetUserKeepAwake(IsKeepAwakeEnabled);
                 FanDiagnosticLogger.Shared.Enabled = IsFanDiagnosticsLogEnabled;
                 UpdateFanDemand();
-                SmartBoost.IsEnabled = IsSmartBoostEnabled;
-                UpdateSmartBoostDemand();
+                SyncSmartBoostEffectiveState();
 
                 _suppressPowerProfile = true;
                 if (cfg.Session.AcPowerMode is 0 or 1 or 4 or 5 or 6)
@@ -174,6 +183,8 @@ namespace PreySense.Frontend.ViewModels
                     cfg.General.AcerServicesDebloated = IsAcerServicesDebloated;
                     cfg.General.DisableTrayIcon = IsTrayIconDisabled;
                     cfg.General.GlassEffect = IsGlassEffectEnabled;
+                    cfg.General.GlassBackdropStyle = ThemeManager.FormatGlassBackdropMode(ThemeManager.ParseGlassBackdropMode(SelectedGlassBackdropStyle));
+                    cfg.General.GlassOpacityPercent = ThemeManager.FixedGlassOpacityPercent;
                     cfg.General.LightTheme = IsLightTheme;
                     cfg.General.SmartBoostEnabled = IsSmartBoostEnabled;
                     cfg.General.FanDiagnosticsLogEnabled = IsFanDiagnosticsLogEnabled;
@@ -184,6 +195,8 @@ namespace PreySense.Frontend.ViewModels
                     cfg.General.ModeToastPosition = ModeToastLabelToConfig(SelectedModeToastPosition);
                     cfg.General.ModeToastDurationMs = ModeToastDurationLabelToMs(SelectedModeToastDuration);
                     cfg.General.LockKeyOsdEnabled = IsLockKeyOsdEnabled;
+                    cfg.General.MediaFlyoutEnabled = IsMediaFlyoutEnabled;
+                    cfg.General.MediaFlyoutAutoShowOnTrackChange = IsMediaFlyoutAutoShowEnabled;
                     cfg.Session.AcPowerMode = ProfileManager.SourceProfileMode(AcPowerModeIndex);
                     cfg.Session.BatteryPowerMode = ProfileManager.BatterySourceProfileModeOrDefault(BatteryPowerModeIndex);
                     cfg.Battery.BatteryEnergySaver = IsBatteryEnergySaverEnabled;

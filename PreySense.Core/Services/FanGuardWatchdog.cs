@@ -231,15 +231,16 @@ public sealed class FanGuardHost : IDisposable
         TryWriteControlLineSync("BYE\n");
     }
 
-    private void CleanupChildLocked()
+    /// <summary>
+    /// Stops the watchdog child process cleanly without disposing the host,
+    /// allowing <see cref="TryStart"/> to relaunch it later if custom fan control resumes.
+    /// </summary>
+    public void Stop()
     {
-        try { _server?.Dispose(); } catch { }
-        _server = null;
-        try { _childProcess?.Dispose(); } catch { }
-        _childProcess = null;
+        StopChildCore(disposing: false);
     }
 
-    public void Dispose()
+    private void StopChildCore(bool disposing)
     {
         Task? loop;
         NamedPipeServerStream? server;
@@ -247,12 +248,13 @@ public sealed class FanGuardHost : IDisposable
         lock (_lifecycleLock)
         {
             if (_disposed) return;
-            _disposed = true;
+            if (disposing) _disposed = true;
             loop = _heartbeatTask;
             server = _server;
             cts = _cts;
             _heartbeatTask = null;
             _cts = null;
+            _respawnCount = 0;
         }
 
         // Cancel the heartbeat loop FIRST so PING can never interleave with BYE.
@@ -285,6 +287,19 @@ public sealed class FanGuardHost : IDisposable
         {
             CleanupChildLocked();
         }
+    }
+
+    private void CleanupChildLocked()
+    {
+        try { _server?.Dispose(); } catch { }
+        _server = null;
+        try { _childProcess?.Dispose(); } catch { }
+        _childProcess = null;
+    }
+
+    public void Dispose()
+    {
+        StopChildCore(disposing: true);
         try { _writeLock.Dispose(); } catch { }
     }
 }

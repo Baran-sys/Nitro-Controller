@@ -16,12 +16,15 @@ public sealed class SmartBoostController
 
     private int _currentTier;
     private int _recoveryCount;
+    private int _deepCoolCount;
+    private long? _escalationPendingSinceMs;
     private int? _lastAppliedMode;
     private bool _hasPrevSample;
     private int _prevTemp;
     private long _prevTimestampMs;
     private double _tempSlopePerSec;
     private int? _activeCpuLimitC;
+    private int _hist0, _hist1, _hist2, _histCount;
 
     public int? ActiveCpuThrottleLimitCelsius
     {
@@ -47,6 +50,14 @@ public sealed class SmartBoostController
     public int ModerateRecoverySamples { get; set; } = 4;
     public int EmergencyRecoverySamples { get; set; } = 3;
 
+    /// <summary>
+    /// Minimum continuous duration (seconds) temperature must remain above a tier threshold before escalating,
+    /// preventing brief 1-2s CPU spikes from tripping thermal mitigation or high-RPM fan floors.
+    /// Bypassed only at true critical emergency temperatures (&gt;= 95°C).
+    /// </summary>
+    public double EscalationSustainSeconds { get; set; } = 5.0;
+    public int ImmediateEscalationCpuCelsius { get; set; } = 95;
+
     public int CurrentTier
     {
         get { lock (_gate) { return _currentTier; } }
@@ -54,7 +65,7 @@ public sealed class SmartBoostController
 
     public bool IsThrottlingMitigated
     {
-        get { lock (_gate) { return _currentTier > 0; } }
+        get { lock (_gate) { return _currentTier > 0 || (_lastAppliedMode.HasValue && _lastAppliedMode.Value != BasePerfBoostMode); } }
     }
 
     public int CurrentAppliedBoostMode
@@ -78,9 +89,12 @@ public sealed class SmartBoostController
             BasePerfBoostMode = Math.Clamp(boostMode, 0, 6);
             _currentTier = 0;
             _recoveryCount = 0;
-            _lastAppliedMode = null;
+            _deepCoolCount = 0;
+            _escalationPendingSinceMs = null;
+            _lastAppliedMode = BasePerfBoostMode;
             _hasPrevSample = false;
             _tempSlopePerSec = 0;
+            _histCount = 0;
         }
     }
 
@@ -95,13 +109,17 @@ public sealed class SmartBoostController
             _activeCpuLimitC = cpuThrottleLimitC is >= 65 and <= 115 ? cpuThrottleLimitC : null;
             if (!IsEnabled || BasePerfBoostMode <= 0)
             {
-                if (_currentTier > 0)
+                int restore = Math.Clamp(BasePerfBoostMode, 0, 6);
+                bool wasMitigated = _currentTier > 0 || (_lastAppliedMode.HasValue && _lastAppliedMode.Value != restore);
+                if (wasMitigated)
                 {
-                    int restore = Math.Clamp(BasePerfBoostMode, 0, 6);
                     _currentTier = 0;
                     _recoveryCount = 0;
+                    _deepCoolCount = 0;
+                    _escalationPendingSinceMs = null;
                     _hasPrevSample = false;
                     _tempSlopePerSec = 0;
+                    _histCount = 0;
                     if (_lastAppliedMode != restore)
                     {
                         _lastAppliedMode = restore;
@@ -110,11 +128,17 @@ public sealed class SmartBoostController
                     }
                 }
             }
-            else if (cpuTemp is int temp && temp > 0)
+            else if (cpuTemp is int rawTemp && rawTemp > 0)
             {
+                int medianTemp = FanCurveFollower.PushMedian3(rawTemp, ref _hist0, ref _hist1, ref _hist2, ref _histCount);
+                int temp = rawTemp >= ImmediateEscalationCpuCelsius ? rawTemp : medianTemp;
+
                 UpdateThermalTrend(temp, nowMs);
 
-                double lookahead = temp >= PredictiveArmCelsius
+                int armTemp = _activeCpuLimitC is int lim
+                    ? Math.Clamp(lim - 12, 70, 88)
+                    : PredictiveArmCelsius;
+                double lookahead = temp >= armTemp
                     ? Math.Clamp(_tempSlopePerSec, 0.0, 15.0) * LookaheadSeconds
                     : 0.0;
                 double effectiveTemp = temp + lookahead;
@@ -122,46 +146,88 @@ public sealed class SmartBoostController
                 int desiredTier = ComputeDesiredTier(temp, effectiveTemp, _activeCpuLimitC);
                 if (desiredTier > _currentTier)
                 {
-                    int previousTier = _currentTier;
-                    _currentTier = desiredTier;
                     _recoveryCount = 0;
-                    int targetMode = ResolveTierBoostMode(_currentTier, BasePerfBoostMode);
-                    if (targetMode != (_lastAppliedMode ?? BasePerfBoostMode))
+                    _deepCoolCount = 0;
+                    bool immediateCritical = rawTemp >= ImmediateEscalationCpuCelsius;
+                    bool sustained = EscalationSustainSeconds <= 0;
+                    if (!immediateCritical && !sustained)
                     {
-                        _lastAppliedMode = targetMode;
-                        modeToApply = targetMode;
-                        logMessage = $"[SmartBoost] Escalated Tier {previousTier}->{_currentTier} (mode={targetMode}, T={temp}C, Teff={effectiveTemp:F1}C, dT/dt={_tempSlopePerSec:F1}C/s).";
+                        _escalationPendingSinceMs ??= nowMs;
+                        sustained = (nowMs - _escalationPendingSinceMs.Value) >= EscalationSustainSeconds * 1000.0;
+                    }
+
+                    if (immediateCritical || sustained)
+                    {
+                        int previousTier = _currentTier;
+                        _currentTier = desiredTier;
+                        _escalationPendingSinceMs = null;
+                        int targetMode = ResolveTierBoostMode(_currentTier, BasePerfBoostMode);
+                        if (targetMode != (_lastAppliedMode ?? BasePerfBoostMode))
+                        {
+                            _lastAppliedMode = targetMode;
+                            modeToApply = targetMode;
+                            logMessage = $"[SmartBoost] Escalated Tier {previousTier}->{_currentTier} (mode={targetMode}, T={temp}C, Teff={effectiveTemp:F1}C, dT/dt={_tempSlopePerSec:F1}C/s).";
+                        }
                     }
                 }
                 else if (_currentTier > 0 && desiredTier < _currentTier)
                 {
-                    var (recoveryTemp, requiredSamples) = RecoveryPolicyForTier(_currentTier, _activeCpuLimitC);
-                    if (temp <= recoveryTemp && _tempSlopePerSec <= 0.5)
+                    _escalationPendingSinceMs = null;
+                    var (softRecoveryTemp, _) = RecoveryPolicyForTier(1, _activeCpuLimitC);
+                    int deepCoolTemp = softRecoveryTemp - 8;
+                    if (temp <= deepCoolTemp)
                     {
-                        _recoveryCount++;
-                        if (_recoveryCount >= requiredSamples)
+                        _deepCoolCount++;
+                        if (_deepCoolCount >= 2)
                         {
                             int previousTier = _currentTier;
-                            _currentTier--;
+                            _currentTier = 0;
                             _recoveryCount = 0;
-                            int targetMode = ResolveTierBoostMode(_currentTier, BasePerfBoostMode);
+                            _deepCoolCount = 0;
+                            int targetMode = ResolveTierBoostMode(0, BasePerfBoostMode);
                             if (targetMode != (_lastAppliedMode ?? BasePerfBoostMode))
                             {
                                 _lastAppliedMode = targetMode;
                                 modeToApply = targetMode;
-                                logMessage = $"[SmartBoost] Recovered Tier {previousTier}->{_currentTier} (mode={targetMode}, T={temp}C).";
+                                logMessage = $"[SmartBoost] Fast-recovered Tier {previousTier}->0 (mode={targetMode}, T={temp}C).";
                             }
                         }
                     }
                     else
                     {
-                        _recoveryCount = 0;
+                        _deepCoolCount = 0;
+                        var (recoveryTemp, requiredSamples) = RecoveryPolicyForTier(_currentTier, _activeCpuLimitC);
+                        // Only require flat/falling slope near the recovery boundary; well below it, ignore 1-2C sensor jitter.
+                        bool slopeOk = temp <= recoveryTemp - 5 || _tempSlopePerSec <= 0.5;
+                        if (temp <= recoveryTemp && slopeOk)
+                        {
+                            _recoveryCount++;
+                            if (_recoveryCount >= requiredSamples)
+                            {
+                                int previousTier = _currentTier;
+                                _currentTier--;
+                                _recoveryCount = 0;
+                                int targetMode = ResolveTierBoostMode(_currentTier, BasePerfBoostMode);
+                                if (targetMode != (_lastAppliedMode ?? BasePerfBoostMode))
+                                {
+                                    _lastAppliedMode = targetMode;
+                                    modeToApply = targetMode;
+                                    logMessage = $"[SmartBoost] Recovered Tier {previousTier}->{_currentTier} (mode={targetMode}, T={temp}C).";
+                                }
+                            }
+                        }
+                        else
+                        {
+                            _recoveryCount = 0;
+                        }
                     }
                 }
                 else
                 {
                     // Inside hysteresis hold band for the current tier.
+                    _escalationPendingSinceMs = null;
                     _recoveryCount = 0;
+                    _deepCoolCount = 0;
                 }
             }
         }
@@ -173,24 +239,27 @@ public sealed class SmartBoostController
         }
     }
 
-    public void Reset()
+    public void Reset(bool forceRestore = false)
     {
         int? modeToApply = null;
         lock (_gate)
         {
-            if (_currentTier > 0)
+            int restore = Math.Clamp(BasePerfBoostMode, 0, 6);
+            bool needsRestore = forceRestore
+                || _currentTier > 0
+                || (_lastAppliedMode.HasValue && _lastAppliedMode.Value != restore);
+            _currentTier = 0;
+            if (needsRestore)
             {
-                int restore = Math.Clamp(BasePerfBoostMode, 0, 6);
-                _currentTier = 0;
-                if (_lastAppliedMode != restore)
-                {
-                    _lastAppliedMode = restore;
-                    modeToApply = restore;
-                }
+                _lastAppliedMode = restore;
+                modeToApply = restore;
             }
             _recoveryCount = 0;
+            _deepCoolCount = 0;
+            _escalationPendingSinceMs = null;
             _hasPrevSample = false;
             _tempSlopePerSec = 0;
+            _histCount = 0;
         }
 
         if (modeToApply.HasValue)
@@ -219,14 +288,31 @@ public sealed class SmartBoostController
         _hasPrevSample = true;
     }
 
+    private static (int Soft, int Moderate, int Emergency, int EmergencyPredictive) ResolveDynamicThresholds(int limit)
+    {
+        // When an external tool (e.g., ThrottleStop) lowers PROCHOT below 90C, keep a tighter band
+        // so SmartBoost does not prematurely throttle at 73C on an 80C PROCHOT cap.
+        if (limit < 90)
+        {
+            int softLow = Math.Clamp(limit - 4, 60, 105);
+            int moderateLow = Math.Clamp(limit - 2, softLow + 1, 108);
+            int emergencyLow = Math.Clamp(limit, moderateLow + 1, 110);
+            int emergencyPredLow = Math.Clamp(limit + 2, emergencyLow + 1, 112);
+            return (softLow, moderateLow, emergencyLow, emergencyPredLow);
+        }
+
+        int soft = Math.Clamp(limit - 7, 60, 105);
+        int moderate = Math.Clamp(limit - 4, soft + 1, 108);
+        int emergency = Math.Clamp(limit - 2, moderate + 1, 110);
+        int emergencyPredictive = Math.Clamp(limit, emergency + 1, 112);
+        return (soft, moderate, emergency, emergencyPredictive);
+    }
+
     private int ComputeDesiredTier(int temp, double effectiveTemp, int? cpuLimitC)
     {
         if (cpuLimitC is int limit)
         {
-            int soft = Math.Clamp(limit - 7, 60, 105);
-            int moderate = Math.Clamp(limit - 4, soft + 1, 108);
-            int emergency = Math.Clamp(limit - 2, moderate + 1, 110);
-            int emergencyPredictive = Math.Clamp(limit, emergency + 1, 112);
+            var (soft, moderate, emergency, emergencyPredictive) = ResolveDynamicThresholds(limit);
 
             if (temp >= emergency || effectiveTemp >= emergencyPredictive)
                 return 3;
@@ -250,9 +336,7 @@ public sealed class SmartBoostController
     {
         if (cpuLimitC is int limit)
         {
-            int soft = Math.Clamp(limit - 7, 60, 105);
-            int moderate = Math.Clamp(limit - 4, soft + 1, 108);
-            int emergency = Math.Clamp(limit - 2, moderate + 1, 110);
+            var (soft, moderate, emergency, _) = ResolveDynamicThresholds(limit);
             return tier switch
             {
                 3 => (emergency - 8, Math.Max(1, EmergencyRecoverySamples)),

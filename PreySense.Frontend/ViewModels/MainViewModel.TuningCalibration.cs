@@ -19,7 +19,11 @@ public partial class MainViewModel
         {
             _updatingTuningEnabled = true;
             try { IsHardwareTuningEnabled = enabled; }
-            finally { _updatingTuningEnabled = false; }
+            finally
+            {
+                _updatingTuningEnabled = false;
+                SyncSmartBoostEffectiveState();
+            }
         }
 
         if (_dispatcher == null || _dispatcher.CheckAccess())
@@ -330,7 +334,7 @@ public partial class MainViewModel
             {
                 SetTuningEnabledState(false);
                 try { TuningStore.Update(cfg => cfg.General.HardwareTuningEnabled = false); } catch { }
-                DiagnosticMessage = "Tuning stays off — PreySense is shutting down.";
+                DiagnosticMessage = "Tuning stays off — Nitro-Controller is shutting down.";
                 return;
             }
 

@@ -6,7 +6,7 @@
         xmlns:controls="clr-namespace:PreySense.Frontend.Controls"
         xmlns:services="clr-namespace:PreySense.Frontend.Services"
         mc:Ignorable="d"
-        Title="PreySense • Settings"
+        Title="Nitro-Controller • Settings"
         Width="455"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
@@ -156,14 +156,14 @@
                             </controls:SettingActionRow>
 
                             <controls:SettingSwitchRow Title="Run on Startup"
-                                                      ToolTip="Start PreySense automatically in the system tray when you sign in to Windows."
+                                                      ToolTip="Start Nitro-Controller automatically in the system tray when you sign in to Windows."
                                                       IsEnabled="{Binding CanChangeRunOnStartup}"
                                                       IsChecked="{Binding IsRunOnStartupEnabled, Mode=TwoWay}"
                                                       Command="{Binding ToggleRunOnStartupCommand}"/>
 
                             <controls:SettingDropdownRow x:Name="LanguageSelector"
                                                          Title="Language"
-                                                         ToolTip="Select the display language used across all PreySense windows."
+                                                         ToolTip="Select the display language used across all Nitro-Controller windows."
                                                          DropdownWidth="190"
                                                          SelectionChanged="LanguageSelector_SelectionChanged">
                                 <ComboBoxItem Content="English" Tag="en-US"/>
@@ -181,9 +181,17 @@
                                                       OffText="Dark"
                                                       SwitchWidth="92"/>
 
-                            <controls:SettingSwitchRow Title="Liquid Glass Effect"
-                                                      ToolTip="Enable Windows Acrylic translucent blur backdrop across PreySense windows."
+                            <controls:SettingSwitchRow Title="Blur"
+                                                      ToolTip="Enable Windows DWM translucent blur backdrop across all Nitro-Controller windows, dropdowns, tooltips, toasts, and tray menus."
                                                       IsChecked="{Binding IsGlassEffectEnabled, Mode=TwoWay}"/>
+
+                            <StackPanel Visibility="{Binding IsGlassEffectEnabled, Converter={StaticResource BoolToVis}}">
+                                <controls:SettingDropdownRow Title="Blur Style"
+                                                             ToolTip="Choose the Windows DWM blur material: Acrylic (frosted glass), Mica / Mica Alt (Win11 wallpaper tint), or Aero Blur (clear glass)."
+                                                             DropdownWidth="190"
+                                                             ItemsSource="{Binding AvailableGlassBackdropStyles}"
+                                                             SelectedItem="{Binding SelectedGlassBackdropStyle, Mode=TwoWay}"/>
+                            </StackPanel>
 
                             <controls:SettingSwitchRow Title="CPU Temp in Tray"
                                                       ToolTip="Display the live CPU temperature directly on the system tray icon."
@@ -411,7 +419,18 @@
                                                        Title="Lighting Settings"
                                                        ActionText="Open"
                                                        ToolTip="Configure mode-based lighting colors for keyboard and connected devices."
-                                                       Click="BtnOpenLightingModeSettings_Click"/>
+                                                       Click="BtnOpenLightingModeSettings_Click">
+                                <controls:SettingActionRow.Style>
+                                    <Style TargetType="controls:SettingActionRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingActionRow.Style>
+                            </controls:SettingActionRow>
 
                             <controls:SettingSwitchRow Title="Keyboard Backlight Off"
                                                       ToolTip="Quickly turn keyboard backlight completely off without erasing your saved colors."
@@ -431,7 +450,18 @@
                             <controls:SettingSwitchRow Title="Boot Sound"
                                                       ToolTip="Toggle Acer BIOS startup animation and boot sound on supported models."
                                                       IsChecked="{Binding IsBootSoundEnabled, Mode=OneWay}"
-                                                      Command="{Binding ToggleBootSoundCommand}"/>
+                                                      Command="{Binding ToggleBootSoundCommand}">
+                                <controls:SettingSwitchRow.Style>
+                                    <Style TargetType="controls:SettingSwitchRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBootSoundSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingSwitchRow.Style>
+                            </controls:SettingSwitchRow>
                         </StackPanel>
                     </Expander>
 
@@ -455,16 +485,35 @@
                                                       IsChecked="{Binding IsWinKeyLocked, Mode=TwoWay}"/>
 
                             <controls:SettingSwitchRow Title="Global Hotkey (Ctrl+Alt+P)"
-                                                      ToolTip="Allow toggling PreySense from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."
+                                                      ToolTip="Allow toggling Nitro-Controller from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."
                                                       IsChecked="{Binding IsGlobalHotkeyEnabled, Mode=TwoWay}"/>
 
                             <controls:SettingSwitchRow Title="Lock Key Indicators"
                                                       ToolTip="Show an on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled."
                                                       IsChecked="{Binding IsLockKeyOsdEnabled, Mode=TwoWay}"/>
 
+                            <controls:SettingSwitchRow Title="Media Player Flyout"
+                                                      ToolTip="Show a top-left frosted glass media player card when media keys are pressed."
+                                                      IsChecked="{Binding IsMediaFlyoutEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Auto-Show Media on Track Change"
+                                                      ToolTip="Automatically pop up the media flyout when a track changes on its own. When off, it only appears on media key presses."
+                                                      IsChecked="{Binding IsMediaFlyoutAutoShowEnabled, Mode=TwoWay}"/>
+
                             <controls:SettingSwitchRow Title="Mode Change Flash"
                                                       ToolTip="Briefly flash the keyboard in the selected power mode's color when switching modes."
-                                                      IsChecked="{Binding IsModeFlashEnabled, Mode=TwoWay}"/>
+                                                      IsChecked="{Binding IsModeFlashEnabled, Mode=TwoWay}">
+                                <controls:SettingSwitchRow.Style>
+                                    <Style TargetType="controls:SettingSwitchRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingSwitchRow.Style>
+                            </controls:SettingSwitchRow>
 
                             <controls:SettingDropdownRow Title="Mode Toast Position"
                                                          ToolTip="Choose where the power mode notification toast appears on screen, or turn it off."
@@ -556,7 +605,7 @@
                                                       IsChecked="{Binding IsAdaptiveIdlePollingEnabled, Mode=TwoWay}"/>
 
                             <controls:SettingSwitchRow Title="Disable Tray Icon"
-                                                      ToolTip="Hide the PreySense icon from the Windows notification area."
+                                                      ToolTip="Hide the Nitro-Controller icon from the Windows notification area."
                                                       IsChecked="{Binding IsTrayIconDisabled, Mode=TwoWay}"/>
 
                             <Grid Margin="4,8,4,2">
@@ -591,13 +640,13 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="PreySense" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock Text="Nitro-Controller" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Margin="8,0,0,0" Padding="5,1,5,1" VerticalAlignment="Center">
                                     <TextBlock Text="{x:Static services:UpdateCheckService.DisplayVersion}" FontSize="11" FontWeight="Bold" Foreground="White"/>
                                 </Border>
                             </StackPanel>
                             <Button Grid.Column="1" Content="Check for Updates"
-                                    ToolTip="Check GitHub releases for a newer version of PreySense."
+                                    ToolTip="Check GitHub releases for a newer version of Nitro-Controller."
                                     Command="{Binding CheckForUpdatesCommand}"
                                     Style="{StaticResource WindowFooterButtonStyle}"
                                     Height="26" Padding="12,0"/>

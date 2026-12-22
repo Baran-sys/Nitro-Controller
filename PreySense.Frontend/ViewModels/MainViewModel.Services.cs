@@ -233,19 +233,32 @@ namespace PreySense.Frontend.ViewModels
             _smartBoost ??= new(mode => SmartBoostWorker.Submit((mode, System.Threading.Volatile.Read(ref _smartBoostEpoch))));
         [ObservableProperty] private bool _isSmartBoostEnabled = true;
 
+        internal bool IsEffectiveSmartBoostEnabled => IsHardwareTuningEnabled && IsSmartBoostEnabled;
+
         internal void BumpSmartBoostEpoch() => System.Threading.Interlocked.Increment(ref _smartBoostEpoch);
+
+        internal void SyncSmartBoostEffectiveState()
+        {
+            bool enabled = IsEffectiveSmartBoostEnabled;
+            SmartBoost.IsEnabled = enabled;
+            UpdateSmartBoostDemand();
+            if (!enabled)
+            {
+                // Bump epoch first so any queued throttling step is dropped, then restore base mode on the fresh epoch.
+                BumpSmartBoostEpoch();
+                SmartBoost.Reset();
+            }
+        }
 
         internal void UpdateSmartBoostDemand()
         {
-            bool active = !_disposed && IsSmartBoostEnabled && SmartBoost.BasePerfBoostMode > 0;
+            bool active = !_disposed && IsEffectiveSmartBoostEnabled && SmartBoost.BasePerfBoostMode > 0;
             PreySense.Core.Services.TelemetryCoordinator.SetDemand(PreySense.Core.Services.TelemetryDemand.SmartBoost, active);
         }
 
         partial void OnIsSmartBoostEnabledChanged(bool value)
         {
-            SmartBoost.IsEnabled = value;
-            UpdateSmartBoostDemand();
-            if (!value) SmartBoost.Reset();
+            SyncSmartBoostEffectiveState();
             if (_disposed) return;
             try
             {
@@ -267,6 +280,8 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private bool _isWinKeyLocked = false;
         [ObservableProperty] private bool _isGlobalHotkeyEnabled = true;
         [ObservableProperty] private bool _isLockKeyOsdEnabled = true;
+        [ObservableProperty] private bool _isMediaFlyoutEnabled = true;
+        [ObservableProperty] private bool _isMediaFlyoutAutoShowEnabled = false;
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(OneTimeFullChargeActionText))]
         private bool _isOneTimeFullChargeActive = false;
@@ -306,6 +321,22 @@ namespace PreySense.Frontend.ViewModels
             Services.KeyboardHook.LockKeyOsdEnabled = value;
             if (_disposed || _isRestoringSession) return;
             try { PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.LockKeyOsdEnabled = value); } catch { }
+        }
+
+        partial void OnIsMediaFlyoutEnabledChanged(bool value)
+        {
+            if (App.MediaSession is not null)
+                App.MediaSession.Enabled = value;
+            if (_disposed || _isRestoringSession) return;
+            try { PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.MediaFlyoutEnabled = value); } catch { }
+        }
+
+        partial void OnIsMediaFlyoutAutoShowEnabledChanged(bool value)
+        {
+            if (App.MediaSession is not null)
+                App.MediaSession.AutoShowOnTrackChange = value;
+            if (_disposed || _isRestoringSession) return;
+            try { PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.MediaFlyoutAutoShowOnTrackChange = value); } catch { }
         }
 
         [RelayCommand]
@@ -486,7 +517,7 @@ namespace PreySense.Frontend.ViewModels
             }
             catch { }
             TrayCpuTempDisplayHandler?.Invoke(value);
-            DiagnosticMessage = value ? "Tray icon now shows live CPU temperature." : "Tray icon restored to PreySense logo.";
+            DiagnosticMessage = value ? "Tray icon now shows live CPU temperature." : "Tray icon restored to Nitro-Controller logo.";
         }
 
         partial void OnIsModeFlashEnabledChanged(bool value)
@@ -526,7 +557,7 @@ namespace PreySense.Frontend.ViewModels
                     var dialog = new Views.CustomModalDialog
                     {
                         Owner = mw,
-                        Title = $"PreySense — {LocalizationService.Translate("Disable Tray Icon")}",
+                        Title = $"Nitro-Controller — {LocalizationService.Translate("Disable Tray Icon")}",
                         HeaderSubtitle = $" — {LocalizationService.Translate("Disable Tray Icon")}",
                         Message = LocalizationService.Translate("Hiding the system tray icon removes the taskbar shortcut. You can still reopen PreySense using the Nitro/Predator hotkey or by launching PreySense.exe again.\n\nHide the tray icon?"),
                         ConfirmText = LocalizationService.Translate("Disable Tray Icon"),
@@ -598,7 +629,7 @@ namespace PreySense.Frontend.ViewModels
             {
                 var sfd = new Microsoft.Win32.SaveFileDialog
                 {
-                    Title = "Export PreySense Settings",
+                    Title = "Export Nitro-Controller Settings",
                     Filter = "JSON Files (*.json)|*.json",
                     FileName = "preysense_backup.json",
                     DefaultExt = ".json"
@@ -624,7 +655,7 @@ namespace PreySense.Frontend.ViewModels
             {
                 var sfd = new Microsoft.Win32.SaveFileDialog
                 {
-                    Title = "Export PreySense Diagnostic Bundle",
+                    Title = "Export Nitro-Controller Diagnostic Bundle",
                     Filter = "ZIP Archives (*.zip)|*.zip",
                     FileName = $"PreySense_Diagnostics_{DateTime.Now:yyyyMMdd_HHmmss}.zip",
                     DefaultExt = ".zip"
@@ -672,7 +703,7 @@ namespace PreySense.Frontend.ViewModels
             {
                 var ofd = new Microsoft.Win32.OpenFileDialog
                 {
-                    Title = "Import PreySense Settings",
+                    Title = "Import Nitro-Controller Settings",
                     Filter = "JSON Files (*.json)|*.json",
                     Multiselect = false
                 };
@@ -769,10 +800,12 @@ namespace PreySense.Frontend.ViewModels
             }
         }
 
+        [ObservableProperty] private bool _isBootSoundSupported = false;
+
         [RelayCommand]
         public async Task ToggleBootSoundAsync()
         {
-            if (_disposed) return;
+            if (_disposed || !IsBootSoundSupported) return;
             bool enabled = !IsBootSoundEnabled;
             try
             {

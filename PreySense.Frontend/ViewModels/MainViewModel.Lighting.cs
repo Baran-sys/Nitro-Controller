@@ -135,6 +135,9 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private bool _isKbdBacklightTimeoutEnabled = false;
         [NotifyPropertyChangedFor(nameof(KbdTimeoutDisplay))]
         [ObservableProperty] private int _kbdTimeoutSeconds = 30; // 0 = ON, 10..120
+        [ObservableProperty] private bool _isKbdTurnOffWithDisplayEnabled = false;
+        private volatile bool _isDisplayOffLightingSuppressed;
+        private PreySense.Core.Services.DisplayPowerWatcher? _displayPowerWatcher;
         public string KbdTimeoutDisplay => KbdTimeoutSeconds == 0
             ? LocalizationService.Translate("Off")
             : $"{KbdTimeoutSeconds}{LocalizationService.Translate("s")}";
@@ -291,6 +294,57 @@ namespace PreySense.Frontend.ViewModels
         {
             IsKbdBacklightTimeoutEnabled = value > 0;
             ScheduleKeyboardLightingCommit();
+        }
+
+        partial void OnIsKbdTurnOffWithDisplayEnabledChanged(bool value)
+        {
+            SyncDisplayPowerWatcher();
+            if (!value && _isDisplayOffLightingSuppressed)
+            {
+                _isDisplayOffLightingSuppressed = false;
+                _ = QueueLighting(LightingWork.Keyboard);
+            }
+            if (!_isLoadingLighting)
+                ScheduleKeyboardLightingCommit();
+        }
+
+        internal void SyncDisplayPowerWatcher()
+        {
+            if (_disposed || !IsKbdTurnOffWithDisplayEnabled)
+            {
+                DisposeDisplayPowerWatcher();
+                return;
+            }
+
+            if (_displayPowerWatcher is null)
+            {
+                _displayPowerWatcher = new PreySense.Core.Services.DisplayPowerWatcher(HandleDisplayPowerStateChanged);
+            }
+        }
+
+        internal void DisposeDisplayPowerWatcher()
+        {
+            try { _displayPowerWatcher?.Dispose(); } catch { }
+            _displayPowerWatcher = null;
+        }
+
+        internal void HandleDisplayPowerStateChanged(bool isDisplayOff)
+        {
+            if (_disposed || !IsRgbControlSupported)
+                return;
+
+            if (isDisplayOff)
+            {
+                if (!IsKbdTurnOffWithDisplayEnabled || _isDisplayOffLightingSuppressed)
+                    return;
+                _isDisplayOffLightingSuppressed = true;
+                _ = QueueLighting(LightingWork.Keyboard);
+            }
+            else if (_isDisplayOffLightingSuppressed)
+            {
+                _isDisplayOffLightingSuppressed = false;
+                _ = QueueLighting(LightingWork.Keyboard);
+            }
         }
 
         partial void OnRgbSpeedChanged(int value)
@@ -1045,6 +1099,8 @@ namespace PreySense.Frontend.ViewModels
                 _suppressKeyboardOffChanged = false;
                 RgbSpeed = SnapBrightness(kbd.Speed);
                 KbdTimeoutSeconds = Math.Clamp(kbd.BacklightTimeoutSeconds, 0, 120);
+                IsKbdTurnOffWithDisplayEnabled = kbd.TurnOffWithDisplay;
+                SyncDisplayPowerWatcher();
                 SelectedRgbZone = Math.Clamp(kbd.SelectedZone, 1, 4);
                 IsRgbSyncZonesEnabled = kbd.SyncZones;
                 _zoneHexColors[0] = NormalizeHex(kbd.Zone1ColorHex);

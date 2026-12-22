@@ -11,7 +11,28 @@ public static class ThemeManager
 {
     public static bool IsLightTheme { get; private set; }
     public static bool IsGlassEffectEnabled { get; private set; }
+    public static GlassBackdropMode GlassBackdropMode { get; private set; } = GlassBackdropMode.Acrylic;
+    public const int FixedGlassOpacityPercent = 5;
+    public static int GlassOpacityPercent { get; private set; } = FixedGlassOpacityPercent;
     private static bool _systemAccentHooked;
+
+    public static GlassBackdropMode ParseGlassBackdropMode(string? value) =>
+        value?.Trim() switch
+        {
+            "Mica" => GlassBackdropMode.Mica,
+            "MicaAlt" or "Mica Alt" => GlassBackdropMode.MicaAlt,
+            "BlurBehind" or "Blur" or "Aero Blur" => GlassBackdropMode.BlurBehind,
+            _ => GlassBackdropMode.Acrylic
+        };
+
+    public static string FormatGlassBackdropMode(GlassBackdropMode mode) =>
+        mode switch
+        {
+            GlassBackdropMode.Mica => "Mica",
+            GlassBackdropMode.MicaAlt => "MicaAlt",
+            GlassBackdropMode.BlurBehind => "BlurBehind",
+            _ => "Acrylic"
+        };
 
     private static readonly IReadOnlyDictionary<string, (Color Dark, Color Light)> Palette =
         new Dictionary<string, (Color, Color)>
@@ -57,15 +78,19 @@ public static class ThemeManager
     {
         var isLight = false;
         var glass = false;
+        var backdropMode = GlassBackdropMode.Acrylic;
         try
         {
             var gen = ConfigurationService.Instance.GetCurrent().General;
             isLight = gen.LightTheme;
             glass = gen.GlassEffect;
+            backdropMode = ParseGlassBackdropMode(gen.GlassBackdropStyle);
         }
         catch { }
 
         IsGlassEffectEnabled = glass;
+        GlassBackdropMode = backdropMode;
+        GlassOpacityPercent = FixedGlassOpacityPercent;
         EnsureSystemAccentHook();
         Apply(isLight, persist: false);
         return isLight;
@@ -187,6 +212,40 @@ public static class ThemeManager
         }
     }
 
+    public static void ApplyGlassBackdropMode(GlassBackdropMode mode, bool persist = true)
+    {
+        GlassBackdropMode = mode;
+        if (IsGlassEffectEnabled)
+            Apply(IsLightTheme, persist: false);
+
+        if (persist)
+        {
+            try
+            {
+                string serialized = FormatGlassBackdropMode(mode);
+                ConfigurationService.Instance.Update(cfg => cfg.General.GlassBackdropStyle = serialized);
+            }
+            catch { }
+        }
+    }
+
+    public static void ApplyGlassOpacityPercent(int opacityPercent, bool persist = true)
+    {
+        _ = opacityPercent;
+        GlassOpacityPercent = FixedGlassOpacityPercent;
+        if (IsGlassEffectEnabled)
+            Apply(IsLightTheme, persist: false);
+
+        if (persist)
+        {
+            try
+            {
+                ConfigurationService.Instance.Update(cfg => cfg.General.GlassOpacityPercent = FixedGlassOpacityPercent);
+            }
+            catch { }
+        }
+    }
+
     public static void Apply(bool isLight, bool persist = true)
     {
         IsLightTheme = isLight;
@@ -202,11 +261,20 @@ public static class ThemeManager
 
             if (IsGlassEffectEnabled)
             {
+                // Scale surface alpha proportionally to user's GlassOpacityPercent (default 35 -> scale 1.0).
+                double opacityScale = Math.Clamp(GlassOpacityPercent / 35.0, 0.25, 2.2);
+                byte ScaleAlpha(byte baseAlpha, byte min = 0x0A, byte max = 0xD8) =>
+                    (byte)Math.Clamp((int)Math.Round(baseAlpha * opacityScale), min, max);
+
                 // Deep dark obsidian smoked glass for Dark Mode; rich frosted translucent for Light Mode.
-                // Low opacity on the window background lets the DWM acrylic blur shine through strongly
+                // Low opacity on the window background lets the DWM blur shine through strongly
                 // without washing out into milky white/gray.
-                var glassWindowBg = isLight ? Parse("#20F5F6F8") : Parse("#00000000");
-                var glassCardBg = isLight ? Parse("#38FFFFFF") : Parse("#2208090C");
+                var glassWindowBg = isLight
+                    ? Color.FromArgb(ScaleAlpha(0x20, 0x08, 0x80), 0xF5, 0xF6, 0xF8)
+                    : Color.FromArgb(0x00, 0x00, 0x00, 0x00);
+                var glassCardBg = isLight
+                    ? Color.FromArgb(ScaleAlpha(0x38, 0x14, 0xA8), 0xFF, 0xFF, 0xFF)
+                    : Color.FromArgb(ScaleAlpha(0x22, 0x0C, 0x90), 0x08, 0x09, 0x0C);
 
                 Application.Current.Resources["WindowBgColor"] = glassWindowBg;
                 SetBrush("WindowBgBrush", glassWindowBg);
@@ -214,21 +282,7 @@ public static class ThemeManager
                 Application.Current.Resources["CardBgColor"] = glassCardBg;
                 SetBrush("CardBgBrush", glassCardBg);
 
-                Brush glassWindowBorder = isLight
-                    ? new LinearGradientBrush(
-                        new GradientStopCollection
-                        {
-                            new GradientStop(Color.FromArgb(90, 0, 0, 0), 0.0),
-                            new GradientStop(Color.FromArgb(30, 0, 0, 0), 1.0)
-                        },
-                        new Point(0, 0), new Point(0, 1))
-                    : new LinearGradientBrush(
-                        new GradientStopCollection
-                        {
-                            new GradientStop(Color.FromArgb(90, 255, 255, 255), 0.0), // Crisp glass rim on top
-                            new GradientStop(Color.FromArgb(25, 255, 255, 255), 1.0)  // Subtle lower edge reflection
-                        },
-                        new Point(0, 0), new Point(0, 1));
+                Brush glassWindowBorder = Brushes.Transparent;
 
                 // Polished smoked glass buttons with top specular sheen and dark crystal depth
                 Brush glassButtonRaised = isLight
@@ -313,24 +367,14 @@ public static class ThemeManager
                 Application.Current.Resources["BorderSecondColor"] = glassBorderSecond;
                 SetBrush("BorderSecondBrush", glassBorderSecond);
 
-                var glassPopupSurface = isLight ? Parse("#38F5F6F8") : Parse("#2408090C");
+                var glassPopupSurface = isLight
+                    ? Color.FromArgb(ScaleAlpha(0x38, 0x16, 0xA8), 0xF5, 0xF6, 0xF8)
+                    : Color.FromArgb(ScaleAlpha(0x24, 0x0E, 0x90), 0x08, 0x09, 0x0C);
                 var glassPopupItemHover = isLight ? Parse("#30000000") : Parse("#24FFFFFF");
                 var glassPopupItemSelected = isLight ? Parse("#450078D4") : Parse("#453AAEEF");
                 Brush glassToastSurface = isLight
-                    ? new LinearGradientBrush(
-                        new GradientStopCollection
-                        {
-                            new GradientStop(Color.FromArgb(228, 252, 253, 255), 0.0),
-                            new GradientStop(Color.FromArgb(212, 240, 243, 248), 1.0)
-                        },
-                        new Point(0, 0), new Point(0, 1))
-                    : new LinearGradientBrush(
-                        new GradientStopCollection
-                        {
-                            new GradientStop(Color.FromArgb(204, 24, 26, 34), 0.0),
-                            new GradientStop(Color.FromArgb(218, 14, 16, 22), 1.0)
-                        },
-                        new Point(0, 0), new Point(0, 1));
+                    ? new SolidColorBrush(Color.FromArgb(ScaleAlpha(0x28, 0x10, 0x70), 0xF5, 0xF6, 0xF8))
+                    : new SolidColorBrush(Color.FromArgb(ScaleAlpha(0x18, 0x08, 0x58), 0x10, 0x10, 0x14));
                 Brush glassToastBorder = isLight
                     ? new LinearGradientBrush(
                         new GradientStopCollection
@@ -392,6 +436,8 @@ public static class ThemeManager
 
             RefreshWindowsAccent();
             PopupGlassBackdrop.RefreshTheme();
+            Views.ModeToastWindow.RefreshTheme();
+            Views.MediaFlyoutWindow.RefreshTheme();
 
             foreach (Window window in Application.Current.Windows)
             {

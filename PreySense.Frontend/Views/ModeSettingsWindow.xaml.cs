@@ -603,7 +603,7 @@ namespace PreySense.Frontend.Views
             var confirmation = new CustomModalDialog
             {
                 Owner = this,
-                Title = "PreySense \u2022 Reset Mode",
+                Title = "Nitro-Controller \u2022 Reset Mode",
                 HeaderSubtitle = " \u2022 Reset Mode",
                 Message = Services.LocalizationService.Format("Reset {0} to factory power settings and apply them now?", modeName),
                 ConfirmText = "Reset & Apply",

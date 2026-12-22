@@ -480,6 +480,7 @@ namespace PreySense.Frontend.ViewModels
             NotifyConfirmedPowerMode(mode);
             if (!await ApplyCpuBoostForModeAsync(mode))
                 DiagnosticMessage = "Mode selected, but CPU boost failed.";
+            InvalidateFanOwnershipAfterFirmwareModeSwitch();
             await Task.Run(RestoreFanMode).ConfigureAwait(true);
             PersistSessionSettings();
             TriggerKeyboardModeFlash(mode);

@@ -7,6 +7,14 @@ using System.Windows.Shell;
 
 namespace PreySense.Frontend.Services;
 
+public enum GlassBackdropMode
+{
+    Acrylic = 0,
+    Mica = 1,
+    MicaAlt = 2,
+    BlurBehind = 3
+}
+
 /// <summary>
 /// Enables the Windows DWM drop shadow (and Win11 rounded corners) for borderless
 /// opaque windows. Replaces WPF <see cref="System.Windows.Media.Effects.DropShadowEffect"/>,
@@ -35,12 +43,18 @@ public static class WindowSystemShadow
         {
             window.SourceInitialized -= Window_SourceInitialized;
             window.IsVisibleChanged -= Window_IsVisibleChanged;
+            window.Activated -= Window_Activated;
+            window.Deactivated -= Window_Deactivated;
             WindowChrome.SetWindowChrome(window, null!);
             return;
         }
 
         window.IsVisibleChanged -= Window_IsVisibleChanged;
         window.IsVisibleChanged += Window_IsVisibleChanged;
+        window.Activated -= Window_Activated;
+        window.Activated += Window_Activated;
+        window.Deactivated -= Window_Deactivated;
+        window.Deactivated += Window_Deactivated;
 
         if (new WindowInteropHelper(window).Handle != IntPtr.Zero)
             ApplyBackdropCore(window, ThemeManager.IsGlassEffectEnabled, ThemeManager.IsLightTheme);
@@ -59,11 +73,113 @@ public static class WindowSystemShadow
     private static void Window_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         if (sender is Window window && e.NewValue is true && new WindowInteropHelper(window).Handle != IntPtr.Zero)
+        {
             window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
             {
                 if (window.IsVisible && new WindowInteropHelper(window).Handle != IntPtr.Zero)
                     ApplyDwmAttributesOnly(window, ThemeManager.IsGlassEffectEnabled, ThemeManager.IsLightTheme);
             });
+            ScheduleBorderSuppression(window);
+        }
+    }
+
+    private static void Window_Activated(object? sender, EventArgs e)
+    {
+        if (sender is Window window)
+            ScheduleBorderSuppression(window);
+    }
+
+    private static void Window_Deactivated(object? sender, EventArgs e)
+    {
+        if (sender is Window window)
+            ScheduleBorderSuppression(window);
+    }
+
+    /// <summary>
+    /// Re-asserts DWMWA_BORDER_COLOR = NONE immediately and after short settle windows (80ms / 250ms)
+    /// so Windows accent-border updates or external foreground hooks (e.g. Windhawk) do not leave a
+    /// colored 1px border around PreySense windows.
+    /// </summary>
+    private static void ScheduleBorderSuppression(Window window)
+    {
+        SuppressSystemBorder(window);
+        window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, () => SuppressSystemBorder(window));
+
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            int[] delaysMs = [16, 16, 20, 30, 60, 110];
+            foreach (int delay in delaysMs)
+            {
+                await System.Threading.Tasks.Task.Delay(delay).ConfigureAwait(false);
+                _ = window.Dispatcher.BeginInvoke(() => SuppressSystemBorder(window));
+            }
+        });
+    }
+
+    private static readonly DependencyProperty BorderHookAttachedProperty = DependencyProperty.RegisterAttached(
+        "BorderHookAttached",
+        typeof(bool),
+        typeof(WindowSystemShadow),
+        new PropertyMetadata(false));
+
+    private const int WmActivate = 0x0006;
+    private const int WmShowWindow = 0x0018;
+    private const int WmWindowPosChanged = 0x0047;
+    private const int WmDwmNcRenderingChanged = 0x031F;
+
+    public static void SuppressBorderNow(Window window)
+    {
+        if (window.AllowsTransparency || !GetEnable(window))
+            return;
+
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        EnsureBorderWndProcHook(window, hwnd);
+        ApplyNoBorderAndNoDwmTransition(hwnd);
+    }
+
+    private static void EnsureBorderWndProcHook(Window window, IntPtr hwnd)
+    {
+        if ((bool)window.GetValue(BorderHookAttachedProperty))
+            return;
+
+        var source = HwndSource.FromHwnd(hwnd);
+        if (source is null)
+            return;
+
+        source.AddHook(BorderSuppressionWndProc);
+        window.SetValue(BorderHookAttachedProperty, true);
+    }
+
+    private static IntPtr BorderSuppressionWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg is WmNcActivate or WmActivate or WmShowWindow or WmWindowPosChanging or WmWindowPosChanged or WmDwmNcRenderingChanged)
+        {
+            ApplyNoBorderAndNoDwmTransition(hwnd);
+        }
+        return IntPtr.Zero;
+    }
+
+    private static void ApplyNoBorderAndNoDwmTransition(IntPtr hwnd)
+    {
+        try
+        {
+            uint borderColor = DwmwaColorNone;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderColor, sizeof(uint));
+
+            int disableTransitions = 1;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled, ref disableTransitions, sizeof(int));
+        }
+        catch { }
+    }
+
+    private static void SuppressSystemBorder(Window window)
+    {
+        if (!window.IsVisible)
+            return;
+        SuppressBorderNow(window);
     }
 
     /// <summary>
@@ -74,11 +190,61 @@ public static class WindowSystemShadow
         currentStyle & ~(WsCaption | WsSysMenu | WsMaximizeBox);
 
     /// <summary>
-    /// Dynamically updates the DWM Acrylic blur backdrop and WindowChrome on an existing window.
+    /// Dynamically updates the DWM blur backdrop and WindowChrome on an existing window.
     /// </summary>
     public static void UpdateGlassEffect(Window window, bool glass, bool isLight)
     {
         ApplyBackdropCore(window, glass, isLight);
+    }
+
+    /// <summary>
+    /// Computes the ABGR (0xAABBGGRR) tint color for WCA_ACCENT_POLICY from theme and opacity percent (5-85).
+    /// </summary>
+    public static uint CalculateAccentGradientColor(bool isLight, int opacityPercent)
+    {
+        int clamped = Math.Clamp(opacityPercent, 5, 85);
+        byte alpha = (byte)Math.Clamp((int)Math.Round(clamped * 255.0 / 100.0), 0x0D, 0xD9);
+        // ABGR layout: 0xAABBGGRR
+        // Dark: deep obsidian #050608 (B=08, G=06, R=05)
+        // Light: frosted white #F4F6FA (B=FA, G=F6, R=F4)
+        uint bgr = isLight ? 0x00FAF6F4u : 0x00080605u;
+        return ((uint)alpha << 24) | bgr;
+    }
+
+    /// <summary>
+    /// Applies live DWM blur (Acrylic / BlurBehind), dark mode, and Win11 rounded corners
+    /// to any native HWND such as Win32 #32768 tray menus, ToolTips, or OSD toasts.
+    /// </summary>
+    public static void ApplyNativeMenuBackdrop(IntPtr hwnd, bool glass, bool isLight, GlassBackdropMode mode, int opacityPercent)
+    {
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        try
+        {
+            int darkMode = isLight ? 0 : 1;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref darkMode, sizeof(int));
+
+            int backdrop = DwmsbtNone;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
+
+            // Popups, Win32 menus, and transient overlays turn flat gray with DWMSBT_MAINWINDOW/TABBEDWINDOW
+            // when unfocused, so Mica/MicaAlt map to smooth Acrylic on transient menus.
+            GlassBackdropMode effectiveMode = mode == GlassBackdropMode.BlurBehind
+                ? GlassBackdropMode.BlurBehind
+                : GlassBackdropMode.Acrylic;
+            ApplyAccentPolicy(hwnd, glass, isLight, effectiveMode, opacityPercent);
+
+            int preference = DwmWcpRound;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref preference, sizeof(int));
+
+            uint borderColor = DwmwaColorNone;
+            _ = DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderColor, sizeof(uint));
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or COMException)
+        {
+            AppLogger.Error($"ApplyNativeMenuBackdrop skipped unsupported DWM call: {ex.Message}");
+        }
     }
 
     /// <summary>
@@ -87,6 +253,7 @@ public static class WindowSystemShadow
     public static void RefreshAfterRestore(Window window)
     {
         ApplyDwmAttributesOnly(window, ThemeManager.IsGlassEffectEnabled, ThemeManager.IsLightTheme);
+        ScheduleBorderSuppression(window);
     }
 
     /// <summary>
@@ -114,20 +281,7 @@ public static class WindowSystemShadow
                 : new Margins { Left = 0, Right = 0, Top = 0, Bottom = 1 };
             _ = DwmExtendFrameIntoClientArea(hwnd, ref margins);
 
-            int darkMode = isLight ? 0 : 1;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref darkMode, sizeof(int));
-
-            // Clear DWMSBT so Windows 11 does not turn unfocused popups flat gray, and apply live WCA Acrylic blur.
-            int backdrop = DwmsbtNone;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
-
-            ApplyAccentPolicy(hwnd, glass, isLight);
-
-            int preference = DwmWcpRound;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref preference, sizeof(int));
-
-            uint borderColor = DwmwaColorNone;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderColor, sizeof(uint));
+            ApplyNativeMenuBackdrop(hwnd, glass, isLight, ThemeManager.GlassBackdropMode, ThemeManager.GlassOpacityPercent);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or COMException)
         {
@@ -165,16 +319,39 @@ public static class WindowSystemShadow
         if (hwnd == IntPtr.Zero)
             return;
 
-        ApplyDwmAttributesOnly(window, glass, isLight);
-
-        // Strip WS_CAPTION, WS_SYSMENU, and WS_MAXIMIZEBOX so Windows DWM never renders native caption buttons
-        // (close, minimize, maximize) in either normal or liquid glass mode, leaving PreySense's custom XAML header exclusively.
+        // Strip WS_CAPTION, WS_SYSMENU, WS_MAXIMIZEBOX, and WS_THICKFRAME BEFORE applying DWM attributes
+        // so SetWindowPos(SWP_FRAMECHANGED) does not reset DWMWA_BORDER_COLOR or Acrylic state.
+        // Note: WS_POPUP (bit 31) is deferred until after WPF WindowChromeWorker._ApplyNewCustomChrome()
+        // completes, because WPF's internal _ModifyStyle calls IntPtr.ToInt32() on GWL_STYLE which
+        // throws OverflowException on 64-bit if bit 31 is already set during SourceInitialized.
         nint style = GetWindowLongPtr(hwnd, GwlStyle);
-        nint desiredStyle = CalculateWindowStyle(style);
+        nint desiredStyle = CalculateWindowStyle(style) & ~WsThickFrame;
         if (desiredStyle != style)
         {
             _ = SetWindowLongPtr(hwnd, GwlStyle, desiredStyle);
             _ = SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
+        }
+
+        ApplyDwmAttributesOnly(window, glass, isLight);
+        window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => ApplyFramelessPopupStyle(window));
+    }
+
+    private static void ApplyFramelessPopupStyle(Window window)
+    {
+        if (window.AllowsTransparency || !GetEnable(window))
+            return;
+
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        nint style = GetWindowLongPtr(hwnd, GwlStyle);
+        nint desiredStyle = (CalculateWindowStyle(style) & ~WsThickFrame) | WsPopup;
+        if (desiredStyle != style)
+        {
+            _ = SetWindowLongPtr(hwnd, GwlStyle, desiredStyle);
+            _ = SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpFrameChanged);
+            ApplyNoBorderAndNoDwmTransition(hwnd);
         }
     }
 
@@ -204,24 +381,38 @@ public static class WindowSystemShadow
             int darkMode = isLight ? 0 : 1;
             _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref darkMode, sizeof(int));
 
-            // Disable DWMSBT_TRANSIENTWINDOW (which turns flat gray when unfocused)
-            // and use WCA_ACCENT_POLICY (ACCENT_ENABLE_ACRYLICBLURBEHIND) with deep dark tint like the Win11 Start Menu.
-            int backdrop = DwmsbtNone;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
+            GlassBackdropMode mode = ThemeManager.GlassBackdropMode;
+            int opacityPercent = ThemeManager.GlassOpacityPercent;
 
-            ApplyAccentPolicy(hwnd, glass, isLight);
+            if (glass && mode is GlassBackdropMode.Mica or GlassBackdropMode.MicaAlt)
+            {
+                // Disable legacy WCA accent so Win11 DWM Mica / Mica Alt takes over cleanly.
+                ApplyAccentPolicy(hwnd, glass: false, isLight, mode, opacityPercent);
+                int backdrop = mode == GlassBackdropMode.Mica ? DwmsbtMainWindow : DwmsbtTabbedWindow;
+                int hr = DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
+                if (hr != 0)
+                {
+                    // Fallback to Acrylic on Windows 10 or older Win11 builds where DWMSBT is unsupported.
+                    int none = DwmsbtNone;
+                    _ = DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref none, sizeof(int));
+                    ApplyAccentPolicy(hwnd, glass: true, isLight, GlassBackdropMode.Acrylic, opacityPercent);
+                }
+            }
+            else
+            {
+                int backdrop = DwmsbtNone;
+                _ = DwmSetWindowAttribute(hwnd, DwmwaSystemBackdropType, ref backdrop, sizeof(int));
+                ApplyAccentPolicy(hwnd, glass, isLight, mode, opacityPercent);
+            }
 
             // Win11: round the HWND like a normal app window (~8px). Ignored on older OS builds.
             int preference = DwmWcpRound;
             _ = DwmSetWindowAttribute(hwnd, DwmwaWindowCornerPreference, ref preference, sizeof(int));
 
-            // Hide the system 1px border (same look as matching border to window background).
-            uint borderColor = DwmwaColorNone;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaBorderColor, ref borderColor, sizeof(uint));
-
-            // Ensure native Windows DWM open/close transitions are explicitly enabled.
-            int disableTransitions = 0;
-            _ = DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled, ref disableTransitions, sizeof(int));
+            // Hide the system 1px border and disable native DWM open/close transition frames
+            // (which otherwise flash the Windows accent border during custom FluentWindowAnimator transitions).
+            EnsureBorderWndProcHook(window, hwnd);
+            ApplyNoBorderAndNoDwmTransition(hwnd);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or COMException)
         {
@@ -229,15 +420,18 @@ public static class WindowSystemShadow
         }
     }
 
-    private static void ApplyAccentPolicy(IntPtr hwnd, bool glass, bool isLight)
+    private static void ApplyAccentPolicy(IntPtr hwnd, bool glass, bool isLight, GlassBackdropMode mode, int opacityPercent)
     {
-        // ABGR color format: 0xAABBGGRR
-        // Dark: pure deep obsidian (#050608) at ~33% opacity (0x55) so live acrylic blur shines through clearly without turning gray.
-        // Light: frosted white (#F4F6FA) at ~40% opacity (0x66).
-        uint abgrTint = isLight ? 0x66FAF6F4u : 0x55080605u;
+        uint abgrTint = CalculateAccentGradientColor(isLight, opacityPercent);
+        int accentState = !glass
+            ? AccentDisabled
+            : mode == GlassBackdropMode.BlurBehind
+                ? AccentEnableBlurBehind
+                : AccentEnableAcrylicBlurBehind;
+
         var accent = new AccentPolicy
         {
-            AccentState = glass ? AccentEnableAcrylicBlurBehind : AccentDisabled,
+            AccentState = accentState,
             AccentFlags = glass ? 2 : 0,
             GradientColor = glass ? unchecked((int)abgrTint) : 0,
             AnimationId = 0
@@ -368,8 +562,11 @@ public static class WindowSystemShadow
     private const uint DwmwaColorNone = 0xFFFFFFFE;
     private const int DwmwaSystemBackdropType = 38;
     private const int DwmsbtNone = 1;
+    private const int DwmsbtMainWindow = 2;
+    private const int DwmsbtTabbedWindow = 4;
     private const int WcaAccentPolicy = 19;
     private const int AccentDisabled = 0;
+    private const int AccentEnableBlurBehind = 3;
     private const int AccentEnableAcrylicBlurBehind = 4;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -395,6 +592,8 @@ public static class WindowSystemShadow
     private const int GwlStyle = -16;
     public const nint WsCaption = 0x00C00000;
     public const nint WsSysMenu = 0x00080000;
+    public const nint WsThickFrame = 0x00040000;
+    public const nint WsPopup = unchecked((int)0x80000000);
     public const nint WsMinimizeBox = 0x00020000;
     public const nint WsMaximizeBox = 0x00010000;
     private const uint SwpNoSize = 0x0001;

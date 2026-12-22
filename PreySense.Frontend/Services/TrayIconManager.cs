@@ -80,6 +80,38 @@ namespace PreySense.Frontend.Services
         private const int SM_CXSMICON = 49;
         private const int SM_CYSMICON = 50;
 
+        private const uint EVENT_OBJECT_SHOW = 0x8002;
+        private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
+        private const int OBJID_WINDOW = 0;
+
+        private delegate void WinEventDelegate(
+            IntPtr hWinEventHook,
+            uint eventType,
+            IntPtr hwnd,
+            int idObject,
+            int idChild,
+            uint dwEventThread,
+            uint dwmsEventTime);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SetWinEventHook(
+            uint eventMin,
+            uint eventMax,
+            IntPtr hmodWinEventProc,
+            WinEventDelegate lpfnWinEventProc,
+            uint idProcess,
+            uint idThread,
+            uint dwFlags);
+
+        [DllImport("user32.dll")]
+        private static extern bool UnhookWinEvent(IntPtr hWinEventHook);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
         [DllImport("user32.dll")]
         private static extern int GetSystemMetrics(int nIndex);
 
@@ -235,7 +267,7 @@ namespace PreySense.Frontend.Services
         private readonly Action _onOpen;
         private readonly Action _onQuit;
         private TrayMenuCallbacks? _menuCallbacks;
-        private string _liveTooltip = "PreySense";
+        private string _liveTooltip = "Nitro-Controller";
         private readonly uint _taskbarCreatedMsg;
         private NOTIFYICONDATA _nid;
         private IntPtr _hIcon = IntPtr.Zero;
@@ -271,7 +303,7 @@ namespace PreySense.Frontend.Services
                 uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP,
                 uCallbackMessage = WM_TRAY_CALLBACK,
                 hIcon = _hIcon,
-                szTip = "PreySense"
+                szTip = "Nitro-Controller"
             };
 
             if (_isVisible)
@@ -292,7 +324,7 @@ namespace PreySense.Frontend.Services
 
         public void UpdateLiveTooltip(string? modeName, int? cpuTempC, int? gpuTempC, int? cpuRpm)
         {
-            var parts = new System.Collections.Generic.List<string>(5) { "PreySense" };
+            var parts = new System.Collections.Generic.List<string>(5) { "Nitro-Controller" };
             if (!string.IsNullOrWhiteSpace(modeName)) parts.Add(modeName);
             if (cpuTempC is >= 0 and <= 125) parts.Add($"CPU {cpuTempC}°C");
             if (gpuTempC is > 0 and <= 125) parts.Add($"GPU {gpuTempC}°C");
@@ -366,8 +398,8 @@ namespace PreySense.Frontend.Services
             _lastRenderedCpuTemp = temp;
 
             _nid.hIcon = newIcon;
-            _nid.szTip = string.IsNullOrWhiteSpace(_liveTooltip) || _liveTooltip == "PreySense"
-                ? $"PreySense • CPU {temp}°C"
+            _nid.szTip = string.IsNullOrWhiteSpace(_liveTooltip) || _liveTooltip == "Nitro-Controller"
+                ? $"Nitro-Controller • CPU {temp}°C"
                 : _liveTooltip;
             _nid.uFlags = NIF_ICON | NIF_TIP;
             Shell_NotifyIcon(NIM_MODIFY, ref _nid);
@@ -384,7 +416,7 @@ namespace PreySense.Frontend.Services
             if (_isCreated)
             {
                 _nid.hIcon = _hIcon;
-                _nid.szTip = "PreySense";
+                _nid.szTip = "Nitro-Controller";
                 _nid.uFlags = NIF_ICON | NIF_TIP;
                 Shell_NotifyIcon(NIM_MODIFY, ref _nid);
                 _nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
@@ -586,7 +618,7 @@ namespace PreySense.Frontend.Services
             TrayMenuSnapshot? state = null;
             try { state = callbacks?.GetState?.Invoke(); } catch { }
 
-            AppendMenu(hMenu, MF_STRING, (UIntPtr)CMD_OPEN, "PreySense");
+            AppendMenu(hMenu, MF_STRING, (UIntPtr)CMD_OPEN, "Nitro-Controller");
             AppendMenu(hMenu, MF_SEPARATOR, UIntPtr.Zero, string.Empty);
 
             IntPtr hFanSubMenu = IntPtr.Zero;
@@ -646,10 +678,49 @@ namespace PreySense.Frontend.Services
                 SetMenuItemInfo(hMenu, CMD_OPEN, false, ref menuItem);
             }
 
-            uint cmd = TrackPopupMenuEx(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, hwnd, IntPtr.Zero);
-            DestroyMenu(hMenu); // Automatically destroys attached submenus.
-            if (menuBitmap != IntPtr.Zero) DeleteObject(menuBitmap);
-            PostMessage(hwnd, 0 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero);
+            uint cmd;
+            IntPtr menuHook = IntPtr.Zero;
+            WinEventDelegate? menuHookProc = null;
+            if (ThemeManager.IsGlassEffectEnabled)
+            {
+                bool isLight = ThemeManager.IsLightTheme;
+                GlassBackdropMode mode = ThemeManager.GlassBackdropMode;
+                int opacity = ThemeManager.GlassOpacityPercent;
+                menuHookProc = (_, _, menuHwnd, idObject, _, _, _) =>
+                {
+                    if (idObject != OBJID_WINDOW || menuHwnd == IntPtr.Zero)
+                        return;
+
+                    var className = new System.Text.StringBuilder(32);
+                    if (GetClassName(menuHwnd, className, className.Capacity) > 0 &&
+                        string.Equals(className.ToString(), "#32768", StringComparison.Ordinal))
+                    {
+                        WindowSystemShadow.ApplyNativeMenuBackdrop(menuHwnd, glass: true, isLight, mode, opacity);
+                    }
+                };
+                menuHook = SetWinEventHook(
+                    EVENT_OBJECT_SHOW,
+                    EVENT_OBJECT_SHOW,
+                    IntPtr.Zero,
+                    menuHookProc,
+                    (uint)Environment.ProcessId,
+                    GetCurrentThreadId(),
+                    WINEVENT_OUTOFCONTEXT);
+            }
+
+            try
+            {
+                cmd = TrackPopupMenuEx(hMenu, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, hwnd, IntPtr.Zero);
+            }
+            finally
+            {
+                if (menuHook != IntPtr.Zero)
+                    UnhookWinEvent(menuHook);
+                GC.KeepAlive(menuHookProc);
+                DestroyMenu(hMenu); // Automatically destroys attached submenus.
+                if (menuBitmap != IntPtr.Zero) DeleteObject(menuBitmap);
+                PostMessage(hwnd, 0 /* WM_NULL */, IntPtr.Zero, IntPtr.Zero);
+            }
 
             if (cmd == CMD_OPEN) _onOpen?.Invoke();
             else if (cmd == CMD_QUIT) _onQuit?.Invoke();

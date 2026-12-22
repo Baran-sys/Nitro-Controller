@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Window Style="{DynamicResource AppWindowRenderingStyle}" x:Class="PreySense.Frontend.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:vm="clr-namespace:PreySense.Frontend.ViewModels" xmlns:controls="clr-namespace:PreySense.Frontend.Controls" xmlns:local="clr-namespace:PreySense.Frontend" Title="PreySense" Icon="appicon.ico" Width="455" SizeToContent="Height" WindowStartupLocation="CenterScreen" Foreground="{DynamicResource TextPrimaryBrush}" FontFamily="{StaticResource AppFontFamily}" ResizeMode="NoResize" ShowInTaskbar="False">
+<Window Style="{DynamicResource AppWindowRenderingStyle}" x:Class="PreySense.Frontend.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:d="http://schemas.microsoft.com/expression/blend/2008" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:vm="clr-namespace:PreySense.Frontend.ViewModels" xmlns:controls="clr-namespace:PreySense.Frontend.Controls" xmlns:local="clr-namespace:PreySense.Frontend" Title="Nitro-Controller" Icon="appicon.ico" Width="455" SizeToContent="Height" WindowStartupLocation="CenterScreen" Foreground="{DynamicResource TextPrimaryBrush}" FontFamily="{StaticResource AppFontFamily}" ResizeMode="NoResize" ShowInTaskbar="False">
   <Border Style="{DynamicResource AppWindowShellStyle}">
     <Grid>
       <Grid.RowDefinitions>
@@ -462,7 +462,7 @@
             </StackPanel>
           </Button>
           <Button AutomationProperties.AutomationId="BtnNavQuit" Style="{StaticResource WindowFooterButtonStyle}" Click="QuitButton_Click"
-                  ToolTip="Close PreySense completely and restore default GPU clocks.">
+                  ToolTip="Close Nitro-Controller completely and restore default GPU clocks.">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
               <controls:ThemedIcon Source="pack://application:,,,/PreySense;component/Resources/icons8-quit-32.png" Width="14" Height="14" Margin="0,0,5,0" VerticalAlignment="Center" />
               <TextBlock Text="Quit" FontSize="{DynamicResource FontSizeBody}" VerticalAlignment="Center" />

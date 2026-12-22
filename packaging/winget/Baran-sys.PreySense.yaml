@@ -1,11 +1,11 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
 PackageIdentifier: Baran-sys.PreySense
-PackageVersion: 3.5.2
+PackageVersion: 3.6.0
 PackageLocale: en-US
 Publisher: Baran-sys
 PublisherUrl: https://github.com/Baran-sys/PreySense-Nitro
 PublisherSupportUrl: https://github.com/Baran-sys/PreySense-Nitro/issues
-PackageName: PreySense
+PackageName: Nitro-Controller
 PackageUrl: https://github.com/Baran-sys/PreySense-Nitro
 License: MIT
 LicenseUrl: https://github.com/Baran-sys/PreySense-Nitro/blob/main/LICENSE
@@ -20,7 +20,7 @@ Tags:
 Installers:
   - Architecture: x64
     InstallerType: portable
-    InstallerUrl: https://github.com/Baran-sys/PreySense-Nitro/releases/download/v3.5.2/PreySense.exe
+    InstallerUrl: https://github.com/Baran-sys/PreySense-Nitro/releases/download/v3.6.0/PreySense.exe
     InstallerSha256: REPLACE_WITH_RELEASE_SHA256
     Commands:
       - preysense

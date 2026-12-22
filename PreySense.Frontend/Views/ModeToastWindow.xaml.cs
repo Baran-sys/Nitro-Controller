@@ -14,10 +14,20 @@ namespace PreySense.Frontend.Views
         private const int WsExTransparent = 0x00000020;
         private const int WsExToolWindow = 0x00000080;
         private const int WsExNoActivate = 0x08000000;
+        private const uint SwpNoMove = 0x0002;
+        private const uint SwpNoSize = 0x0001;
+        private const uint SwpNoActivate = 0x0010;
+        private const uint SwpShowWindow = 0x0040;
+        private static readonly IntPtr HwndTopmost = new(-1);
         private const uint MonitorDefaultToNearest = 2;
-        private const double BottomOffsetPhysicalPixels = 50;
+        private const double PillCornerRadiusDips = 16.0;
+        private const double NativeOsdBottomInsetDips = 72.0;
+        private const double TaskbarTopGapDips = 8.0;
+        private const double WorkAreaBottomGapDips = 16.0;
+        private const double HiddenTaskbarBottomGapDips = 20.0;
+        private const double TaskbarVisibleMinHeightDips = 20.0;
         private const double EdgeOffsetPhysicalPixels = 14;
-        private const double AccentTrackReferenceWidth = 152.0;
+        private const double AccentTrackReferenceWidth = 110.0;
 
         private const string InfoIconPath =
             "M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z";
@@ -43,16 +53,18 @@ namespace PreySense.Frontend.Views
             "Off"
         };
 
-        private static readonly Duration FadeInDuration = new(TimeSpan.FromMilliseconds(150));
-        private static readonly Duration SlideInDuration = new(TimeSpan.FromMilliseconds(175));
         private static readonly Duration BarAnimDuration = new(TimeSpan.FromMilliseconds(180));
-        private static readonly Duration FadeOutDuration = new(TimeSpan.FromMilliseconds(220));
         private static ModeToastWindow? _currentToast;
         private static string? _lastNoticeMessage;
         private static long _lastNoticeTicks;
 
+        private static readonly TimeSpan IdleReleaseDelay = TimeSpan.FromSeconds(45);
         private readonly DispatcherTimer _hideTimer;
+        private readonly DispatcherTimer _idleReleaseTimer;
+        private readonly Services.OsdCompositionBackdrop _compositionBackdrop = new();
         private bool _isShuttingDown;
+        private bool _isHiding;
+        private bool _lastIsTop;
         private string? _activeToastGroup;
         private int _displayGeneration;
 
@@ -61,6 +73,67 @@ namespace PreySense.Frontend.Views
             InitializeComponent();
             _hideTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1800) };
             _hideTimer.Tick += OnHideTimerTick;
+            _idleReleaseTimer = new DispatcherTimer { Interval = IdleReleaseDelay };
+            _idleReleaseTimer.Tick += OnIdleReleaseTimerTick;
+        }
+
+        internal static void RefreshTheme()
+        {
+            _currentToast?.SyncGlassBackdrop();
+        }
+
+        private Services.OsdCompositionBackdrop? ActiveBackdrop =>
+            Services.ThemeManager.IsGlassEffectEnabled ? _compositionBackdrop : null;
+
+        private void ApplySurfaceAppearance()
+        {
+            bool isLight = Services.ThemeManager.IsLightTheme;
+            if (Services.ThemeManager.IsGlassEffectEnabled)
+            {
+                ToastBorder.Background = Brushes.Transparent;
+                ToastBorder.BorderBrush = isLight
+                    ? new SolidColorBrush(Color.FromArgb(0x22, 0x00, 0x00, 0x00))
+                    : new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF));
+            }
+            else
+            {
+                // Solid WinUI 3 flyout pill surface when Blur is disabled.
+                ToastBorder.Background = isLight
+                    ? new SolidColorBrush(Color.FromRgb(0xF9, 0xF9, 0xF9))
+                    : new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x2C));
+                ToastBorder.BorderBrush = isLight
+                    ? new SolidColorBrush(Color.FromArgb(0x24, 0x00, 0x00, 0x00))
+                    : new SolidColorBrush(Color.FromArgb(0x24, 0xFF, 0xFF, 0xFF));
+                _compositionBackdrop.Hide();
+            }
+        }
+
+        private void SyncGlassBackdrop()
+        {
+            ApplySurfaceAppearance();
+            if (!Services.ThemeManager.IsGlassEffectEnabled)
+                return;
+
+            if (!IsVisible || ActualWidth <= 0 || ActualHeight <= 0)
+                return;
+
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle == IntPtr.Zero)
+                return;
+
+            uint dpi = GetDpiForWindow(handle);
+            double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+            int physX = (int)Math.Round(Left * scale);
+            int physY = (int)Math.Round(Top * scale);
+            int physW = Math.Max(1, (int)Math.Round(ActualWidth * scale));
+            int physH = Math.Max(1, (int)Math.Round(ActualHeight * scale));
+            float radiusPx = (float)(PillCornerRadiusDips * scale);
+
+            _compositionBackdrop.ShowAt(
+                physX, physY, physW, physH,
+                radiusPx,
+                Services.ThemeManager.IsLightTheme,
+                overlayHwnd: handle);
         }
 
         public static void ShowConfirmedMode(byte mode, string modeName)
@@ -207,16 +280,17 @@ namespace PreySense.Frontend.Views
                     ? Services.LocalizationService.Translate("Off")
                     : $"{clamped}%";
                 _currentToast.Display(
-                    label,
+                    string.Empty,
                     KeyboardBrightnessIconPath,
                     iconBrushKey: "IconForegroundBrush",
                     barBrushKey: "WindowsAccentBrush",
                     toastGroup: "keyboard-brightness",
                     position: position,
                     durationMs: durationMs,
-                    stateText: stateText,
+                    stateText: null,
                     stateIsActive: clamped > 0,
-                    barFillRatio: clamped / 100.0);
+                    barFillRatio: clamped / 100.0,
+                    compactBarOnly: true);
             });
         }
 
@@ -236,6 +310,7 @@ namespace PreySense.Frontend.Views
 
             _currentToast._isShuttingDown = true;
             _currentToast._hideTimer.Stop();
+            _currentToast._idleReleaseTimer.Stop();
             _currentToast.Close();
             _currentToast = null;
         }
@@ -244,14 +319,18 @@ namespace PreySense.Frontend.Views
         {
             base.OnSourceInitialized(e);
             var handle = new WindowInteropHelper(this).Handle;
-            int styles = GetWindowLong(handle, GwlExStyle);
-            SetWindowLong(handle, GwlExStyle, styles | WsExTransparent | WsExToolWindow | WsExNoActivate);
+            int exStyles = GetWindowLong(handle, GwlExStyle);
+            SetWindowLong(handle, GwlExStyle, exStyles | WsExTransparent | WsExToolWindow | WsExNoActivate);
         }
 
         protected override void OnClosed(EventArgs e)
         {
+            Services.FluentWindowAnimator.Cancel(ToastBorder);
             _hideTimer.Stop();
             _hideTimer.Tick -= OnHideTimerTick;
+            _idleReleaseTimer.Stop();
+            _idleReleaseTimer.Tick -= OnIdleReleaseTimerTick;
+            _compositionBackdrop.Dispose();
             if (!_isShuttingDown && ReferenceEquals(_currentToast, this))
                 _currentToast = null;
             base.OnClosed(e);
@@ -267,15 +346,16 @@ namespace PreySense.Frontend.Views
             int durationMs = 1800,
             string? stateText = null,
             bool stateIsActive = true,
-            double? barFillRatio = null)
+            double? barFillRatio = null,
+            bool compactBarOnly = false)
         {
             int gen = ++_displayGeneration;
 
             // Capture live animated values BEFORE calling BeginAnimation(..., null), which
-            // otherwise reverts Opacity/Width back to their local values.
-            bool currentlyVisible = IsVisible && Opacity > 0.05;
+            // otherwise reverts Width back to its local value.
+            bool currentlyVisible = IsVisible && !_isHiding;
+            _isHiding = false;
             bool updateInPlace = currentlyVisible && string.Equals(_activeToastGroup, toastGroup, StringComparison.Ordinal);
-            double currentOpacity = currentlyVisible ? Opacity : 0.0;
             double currentBarWidth = 0.0;
             if (updateInPlace && AccentTrackContainer.Visibility == Visibility.Visible)
             {
@@ -285,35 +365,49 @@ namespace PreySense.Frontend.Views
             }
 
             _hideTimer.Stop();
+            _idleReleaseTimer.Stop();
             _hideTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(durationMs, 800, 5000));
             _activeToastGroup = toastGroup;
-
-            BeginAnimation(OpacityProperty, null);
-            ToastTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+            Services.FluentWindowAnimator.Cancel(ToastBorder);
             AccentFillBar.BeginAnimation(WidthProperty, null);
 
             ModeLabel.Text = modeName;
             IconPathShape.Data = Geometry.Parse(iconPath);
             IconPathShape.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, iconBrushKey);
-            IconPathShape.Opacity = stateText is null || stateIsActive ? 1.0 : 0.55;
+            IconPathShape.Opacity = (compactBarOnly || stateText is not null) && !stateIsActive ? 0.45 : 1.0;
 
-            if (!string.IsNullOrWhiteSpace(stateText))
+            if (compactBarOnly)
             {
-                StateLabel.Text = stateText;
-                StateLabel.Visibility = Visibility.Visible;
-                StateLabel.SetResourceReference(
-                    TextBlock.ForegroundProperty,
-                    stateIsActive ? "WindowsAccentBrush" : "TextSecondaryBrush");
+                ToastBorder.Width = 174;
+                ToastBorder.Height = 48;
+                TextRowGrid.Visibility = Visibility.Collapsed;
+                StateLabel.Text = string.Empty;
+                StateLabel.Visibility = Visibility.Collapsed;
             }
             else
             {
-                StateLabel.Text = string.Empty;
-                StateLabel.Visibility = Visibility.Collapsed;
+                ToastBorder.Width = double.NaN;
+                ToastBorder.Height = double.NaN;
+                TextRowGrid.Visibility = Visibility.Visible;
+                if (!string.IsNullOrWhiteSpace(stateText))
+                {
+                    StateLabel.Text = stateText;
+                    StateLabel.Visibility = Visibility.Visible;
+                    StateLabel.SetResourceReference(
+                        TextBlock.ForegroundProperty,
+                        stateIsActive ? "WindowsAccentBrush" : "TextSecondaryBrush");
+                }
+                else
+                {
+                    StateLabel.Text = string.Empty;
+                    StateLabel.Visibility = Visibility.Collapsed;
+                }
             }
 
             if (barFillRatio is double ratio)
             {
                 AccentTrackContainer.Visibility = Visibility.Visible;
+                AccentTrackContainer.Margin = compactBarOnly ? new Thickness(0) : new Thickness(0, 6, 0, 0);
                 AccentTrackContainer.Width = AccentTrackReferenceWidth;
                 AccentFillBar.SetResourceReference(Border.BackgroundProperty, barBrushKey);
                 double targetWidth = Math.Clamp(ratio, 0.0, 1.0) * AccentTrackReferenceWidth;
@@ -331,86 +425,109 @@ namespace PreySense.Frontend.Views
                 AccentFillBar.Width = 0;
             }
 
+            _lastIsTop = position.StartsWith("Top", StringComparison.OrdinalIgnoreCase);
+
             if (updateInPlace)
             {
-                ToastTranslate.Y = 0;
+                if (WindowState != WindowState.Normal)
+                    WindowState = WindowState.Normal;
                 UpdateLayout();
                 PositionOnMainWindowMonitor(position);
-
-                if (currentOpacity < 0.98)
-                {
-                    Opacity = 1;
-                    var recoverFade = new DoubleAnimation(currentOpacity, 1, new Duration(TimeSpan.FromMilliseconds(90)))
-                    {
-                        EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                    };
-                    BeginAnimation(OpacityProperty, recoverFade, HandoffBehavior.SnapshotAndReplace);
-                }
-                else
-                {
-                    Opacity = 1;
-                }
-
+                EnsureTopmostAboveDesktop();
+                SyncGlassBackdrop();
+                Services.FluentWindowAnimator.ResetOverlayToRest(ToastBorder, ActiveBackdrop);
                 _hideTimer.Start();
             }
             else
             {
-                bool isTop = position.StartsWith("Top", StringComparison.OrdinalIgnoreCase);
-                double startOffsetY = isTop ? -8 : 8;
-                ToastTranslate.Y = 0;
-                Opacity = 1;
+                double startOffsetY = _lastIsTop ? -10.0 : 10.0;
+                if (WindowState != WindowState.Normal)
+                    WindowState = WindowState.Normal;
+                ToastBorder.Opacity = 0;
 
                 if (!IsVisible)
                     Show();
 
                 UpdateLayout();
                 PositionOnMainWindowMonitor(position);
+                EnsureTopmostAboveDesktop();
+                SyncGlassBackdrop();
 
-                var slideIn = new DoubleAnimation(startOffsetY, 0, SlideInDuration)
-                {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                };
-                ToastTranslate.BeginAnimation(TranslateTransform.YProperty, slideIn, HandoffBehavior.SnapshotAndReplace);
+                var handle = new WindowInteropHelper(this).Handle;
+                uint dpi = handle != IntPtr.Zero ? GetDpiForWindow(handle) : 96;
+                double scale = dpi > 0 ? dpi / 96.0 : 1.0;
 
-                var fadeIn = new DoubleAnimation(0, 1, FadeInDuration)
-                {
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                };
-                fadeIn.Completed += (_, _) =>
-                {
-                    if (gen == _displayGeneration && IsVisible)
-                        _hideTimer.Start();
-                };
-                BeginAnimation(OpacityProperty, fadeIn, HandoffBehavior.SnapshotAndReplace);
+                Services.FluentWindowAnimator.AnimateOverlayEnter(
+                    ToastBorder,
+                    ActiveBackdrop,
+                    scale,
+                    fromOffsetXDips: 0.0,
+                    fromOffsetYDips: startOffsetY,
+                    fromScale: 0.96,
+                    durationMs: 195,
+                    onCompleted: () =>
+                    {
+                        if (gen == _displayGeneration && IsVisible && !_isHiding)
+                            _hideTimer.Start();
+                    });
             }
         }
 
         private void OnHideTimerTick(object? sender, EventArgs e)
         {
             _hideTimer.Stop();
+            if (_isHiding)
+                return;
+            _isHiding = true;
             int gen = _displayGeneration;
-            double startOpacity = Opacity;
-            Opacity = 0;
-            var fadeOut = new DoubleAnimation(startOpacity, 0, FadeOutDuration)
-            {
-                EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseIn }
-            };
-            fadeOut.Completed += (_, _) =>
-            {
-                if (gen != _displayGeneration)
-                    return;
-                if (Opacity <= 0.01)
+
+            var handle = new WindowInteropHelper(this).Handle;
+            uint dpi = handle != IntPtr.Zero ? GetDpiForWindow(handle) : 96;
+            double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+
+            Services.FluentWindowAnimator.AnimateOverlayExit(
+                ToastBorder,
+                ActiveBackdrop,
+                scale,
+                toOffsetXDips: 0.0,
+                toOffsetYDips: _lastIsTop ? -8.0 : 8.0,
+                toScale: 0.965,
+                durationMs: 160,
+                onCompleted: () =>
                 {
+                    if (gen != _displayGeneration)
+                        return;
+                    _isHiding = false;
                     _activeToastGroup = null;
+                    _compositionBackdrop.Hide();
                     Hide();
-                }
-            };
-            BeginAnimation(OpacityProperty, fadeOut, HandoffBehavior.SnapshotAndReplace);
+                    _idleReleaseTimer.Stop();
+                    _idleReleaseTimer.Start();
+                });
+        }
+
+        private void OnIdleReleaseTimerTick(object? sender, EventArgs e)
+        {
+            _idleReleaseTimer.Stop();
+            if (_isShuttingDown || IsVisible || _isHiding)
+                return;
+
+            Close();
+            Services.MemoryOptimizer.ScheduleBackgroundTrim(delayMs: 300, aggressiveWorkingSetTrim: false);
+        }
+
+        private void EnsureTopmostAboveDesktop()
+        {
+            var handle = new WindowInteropHelper(this).Handle;
+            if (handle != IntPtr.Zero)
+                _ = SetWindowPos(handle, HwndTopmost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpNoActivate | SwpShowWindow);
         }
 
         private void PositionOnMainWindowMonitor(string position = "BottomCenter")
         {
-            nint targetHandle = App.Current?.MainWindow is Window mainWindow
+            nint targetHandle = App.Current?.MainWindow is Window mainWindow &&
+                                mainWindow.IsVisible &&
+                                mainWindow.WindowState != WindowState.Minimized
                 ? new WindowInteropHelper(mainWindow).Handle
                 : nint.Zero;
             if (targetHandle == nint.Zero)
@@ -423,13 +540,50 @@ namespace PreySense.Frontend.Views
 
             uint dpi = GetDpiForWindow(targetHandle);
             double scale = dpi > 0 ? dpi / 96.0 : 1.0;
+            double monitorLeft = monitorInfo.Monitor.Left / scale;
+            double monitorTop = monitorInfo.Monitor.Top / scale;
+            double monitorRight = monitorInfo.Monitor.Right / scale;
+            double monitorBottom = monitorInfo.Monitor.Bottom / scale;
             double workLeft = monitorInfo.WorkArea.Left / scale;
             double workTop = monitorInfo.WorkArea.Top / scale;
             double workRight = monitorInfo.WorkArea.Right / scale;
             double workBottom = monitorInfo.WorkArea.Bottom / scale;
             double workWidth = workRight - workLeft;
             double edgeMargin = EdgeOffsetPhysicalPixels / scale;
-            double bottomMargin = BottomOffsetPhysicalPixels / scale;
+
+            // Dynamically match Windows 11 native OSD vertical position:
+            // - Taskbar visible/open -> sit above the taskbar (standard or Windhawk floating).
+            // - Taskbar auto-hidden/closed -> drop cleanly near the bottom edge (~20 DIPs).
+            bool taskbarVisibleAtBottom = false;
+            double trayTop = monitorBottom;
+            nint trayHwnd = FindWindow("Shell_TrayWnd", null);
+            if (trayHwnd != nint.Zero && IsWindowVisible(trayHwnd) && GetWindowRect(trayHwnd, out NativeRect trayRect))
+            {
+                double rectLeft = trayRect.Left / scale;
+                double rectRight = trayRect.Right / scale;
+                double rectTop = trayRect.Top / scale;
+                double visibleTaskbarHeight = monitorBottom - rectTop;
+                if (rectRight > monitorLeft && rectLeft < monitorRight &&
+                    rectTop > monitorTop + 100 && visibleTaskbarHeight >= TaskbarVisibleMinHeightDips)
+                {
+                    taskbarVisibleAtBottom = true;
+                    trayTop = rectTop;
+                }
+            }
+
+            bool workAreaReservedAtBottom = (monitorBottom - workBottom) >= TaskbarVisibleMinHeightDips;
+            double targetPillBottom;
+            if (taskbarVisibleAtBottom || workAreaReservedAtBottom)
+            {
+                targetPillBottom = Math.Min(workBottom - WorkAreaBottomGapDips, monitorBottom - NativeOsdBottomInsetDips);
+                if (taskbarVisibleAtBottom)
+                    targetPillBottom = Math.Min(targetPillBottom, trayTop - TaskbarTopGapDips);
+            }
+            else
+            {
+                targetPillBottom = monitorBottom - HiddenTaskbarBottomGapDips;
+            }
+            double visibleBottomOffset = ToastBorder.Margin.Bottom;
 
             switch (NormalizePosition(position))
             {
@@ -443,11 +597,11 @@ namespace PreySense.Frontend.Views
                     break;
                 case "BottomRight":
                     Left = workRight - ActualWidth - edgeMargin;
-                    Top = workBottom - ActualHeight - edgeMargin;
+                    Top = targetPillBottom - (ActualHeight - visibleBottomOffset);
                     break;
                 default: // BottomCenter
                     Left = workLeft + ((workWidth - ActualWidth) / 2.0);
-                    Top = workBottom - ActualHeight - bottomMargin;
+                    Top = targetPillBottom - (ActualHeight - visibleBottomOffset);
                     break;
             }
         }
@@ -486,6 +640,17 @@ namespace PreySense.Frontend.Views
         [DllImport("user32.dll")]
         private static extern int SetWindowLong(nint windowHandle, int index, int newLong);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern nint FindWindow(string className, string? windowName);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool IsWindowVisible(nint hWnd);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetWindowRect(nint hWnd, out NativeRect lpRect);
+
         [DllImport("user32.dll")]
         private static extern nint MonitorFromWindow(nint windowHandle, uint flags);
 
@@ -495,5 +660,16 @@ namespace PreySense.Frontend.Views
 
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(nint windowHandle);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetWindowPos(
+            IntPtr hWnd,
+            IntPtr hWndInsertAfter,
+            int x,
+            int y,
+            int cx,
+            int cy,
+            uint uFlags);
     }
 }

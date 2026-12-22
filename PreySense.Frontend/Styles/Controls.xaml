@@ -16,8 +16,8 @@
   <!-- Window chrome shadow comes from DWM (WindowSystemShadow); no WPF DropShadowEffect. -->
   <Style x:Key="AppWindowShellStyle" TargetType="{x:Type Border}">
     <Setter Property="Background" Value="{DynamicResource WindowBgBrush}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource WindowBorderBrush}" />
-    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Margin" Value="0" />
     <Setter Property="SnapsToDevicePixels" Value="True" />
@@ -235,7 +235,8 @@
     <Setter Property="FontSize" Value="{DynamicResource FontSizeControl}" />
     <Setter Property="Padding" Value="10,7" />
     <Setter Property="MaxWidth" Value="290" />
-    <Setter Property="HasDropShadow" Value="True" />
+    <Setter Property="HasDropShadow" Value="False" />
+    <Setter Property="services:PopupGlassBackdrop.Enable" Value="True" />
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type ToolTip}">

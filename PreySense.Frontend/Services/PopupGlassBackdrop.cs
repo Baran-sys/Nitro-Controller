@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
@@ -64,6 +65,14 @@ public static class PopupGlassBackdrop
 
     private static void OnEnableChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
+        if (d is ToolTip toolTip)
+        {
+            toolTip.Opened -= ToolTip_Opened;
+            if (e.NewValue is true)
+                toolTip.Opened += ToolTip_Opened;
+            return;
+        }
+
         if (d is not Popup popup)
             return;
 
@@ -137,6 +146,28 @@ public static class PopupGlassBackdrop
         {
             host.Effect = saved;
         }
+    }
+
+    private static void ToolTip_Opened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToolTip toolTip)
+            return;
+
+        ApplyToolTipBackdrop(toolTip);
+        toolTip.Dispatcher.BeginInvoke(() => ApplyToolTipBackdrop(toolTip), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private static void ApplyToolTipBackdrop(ToolTip toolTip)
+    {
+        if (PresentationSource.FromVisual(toolTip) is not HwndSource source || source.IsDisposed || source.Handle == IntPtr.Zero)
+            return;
+
+        WindowSystemShadow.ApplyNativeMenuBackdrop(
+            source.Handle,
+            ThemeManager.IsGlassEffectEnabled,
+            ThemeManager.IsLightTheme,
+            ThemeManager.GlassBackdropMode,
+            ThemeManager.GlassOpacityPercent);
     }
 
     private static void ApplyAcrylic(Popup popup)

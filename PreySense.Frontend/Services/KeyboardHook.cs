@@ -24,6 +24,10 @@ namespace PreySense.Frontend.Services
         private const uint VK_P = 0x50;
         private const uint VK_NUMLOCK = 0x90;
         private const uint VK_SCROLL = 0x91;
+        private const uint VK_MEDIA_NEXT_TRACK = 0xB0;
+        private const uint VK_MEDIA_PREV_TRACK = 0xB1;
+        private const uint VK_MEDIA_STOP = 0xB2;
+        private const uint VK_MEDIA_PLAY_PAUSE = 0xB3;
 
         public static volatile bool WinKeyLocked;
         public static volatile bool GlobalToggleShortcutEnabled = true;
@@ -43,6 +47,7 @@ namespace PreySense.Frontend.Services
         private readonly Action? _onModeKeyPressed;
         private readonly Action<int>? _onBrightnessDelta;
         private readonly Action<int>? _onLockKeyToggled;
+        private readonly Action? _onMediaKeyPressed;
         private readonly LowLevelKeyboardProc _proc;
         private IntPtr _hookId = IntPtr.Zero;
         private Thread? _hookThread;
@@ -64,7 +69,8 @@ namespace PreySense.Frontend.Services
             Action? onPredatorRPressed = null,
             Action? onModeKeyPressed = null,
             Action<int>? onBrightnessDelta = null,
-            Action<int>? onLockKeyToggled = null)
+            Action<int>? onLockKeyToggled = null,
+            Action? onMediaKeyPressed = null)
         {
             _onPredatorSensePressed = onPredatorSensePressed ?? throw new ArgumentNullException(nameof(onPredatorSensePressed));
             _onPredatorNumberPressed = onPredatorNumberPressed;
@@ -72,6 +78,7 @@ namespace PreySense.Frontend.Services
             _onModeKeyPressed = onModeKeyPressed;
             _onBrightnessDelta = onBrightnessDelta;
             _onLockKeyToggled = onLockKeyToggled;
+            _onMediaKeyPressed = onMediaKeyPressed;
             _proc = HookCallback;
             _hookThread = new Thread(HookThreadMain)
             {
@@ -210,6 +217,13 @@ namespace PreySense.Frontend.Services
                         hookStruct.vkCode is VK_CAPITAL or VK_NUMLOCK or VK_SCROLL or VK_INSERT)
                     {
                         HandleLockKeyEvent(hookStruct.vkCode, isKeyDown, isKeyUp);
+                    }
+
+                    // Media keys (Next/Prev/Stop/Play-Pause) — never swallows keys, wakes SMTC media flyout immediately.
+                    if (isKeyDown && _onMediaKeyPressed != null &&
+                        hookStruct.vkCode is VK_MEDIA_NEXT_TRACK or VK_MEDIA_PREV_TRACK or VK_MEDIA_STOP or VK_MEDIA_PLAY_PAUSE)
+                    {
+                        SafeInvoke(_onMediaKeyPressed);
                     }
 
                     // Configurable fallback global shortcut: Ctrl+Alt+P toggles PreySense on any keyboard.

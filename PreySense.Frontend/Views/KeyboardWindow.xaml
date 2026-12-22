@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:controls="clr-namespace:PreySense.Frontend.Controls"
         mc:Ignorable="d"
-        Title="PreySense • Lighting"
+        Title="Nitro-Controller • Lighting"
         Width="500"
         SizeToContent="Height"
         MaxHeight="900"
@@ -167,6 +167,11 @@
                         <Slider Minimum="0" Maximum="120" SmallChange="10" LargeChange="30" IsSnapToTickEnabled="True" TickFrequency="10"
                                 Value="{Binding KbdTimeoutSeconds, Mode=TwoWay, Delay=150}"
                                 Style="{StaticResource ReferenceBatterySliderStyle}"/>
+                        <Separator Margin="0,10,0,6"/>
+                        <controls:SettingSwitchRow Title="Turn Off With Display"
+                                                   Description="Turn off keyboard lighting when the display turns off and restore it when the screen wakes."
+                                                   ToolTip="Turn off keyboard lighting when the display turns off and restore it when the screen wakes."
+                                                   IsChecked="{Binding IsKbdTurnOffWithDisplayEnabled, Mode=TwoWay}"/>
                     </StackPanel>
                 </Border>
 

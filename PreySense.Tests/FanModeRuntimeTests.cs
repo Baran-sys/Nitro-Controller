@@ -301,7 +301,10 @@ public class FanModeRuntimeTests
 
         long nowMs = 1000;
         vm.FanTickMs = () => nowMs;
-        var smartBoost = new SmartBoostController(_ => { }, () => nowMs);
+        var smartBoost = new SmartBoostController(_ => { }, () => nowMs)
+        {
+            EscalationSustainSeconds = 0
+        };
         smartBoost.SetBaseMode(2);
         smartBoost.ProcessTelemetry(88, nowMs); // Tier 2 (ModerateThrottleCelsius = 88)
         Assert.IsGreaterThanOrEqualTo(2, smartBoost.CurrentTier);
@@ -316,15 +319,16 @@ public class FanModeRuntimeTests
             RampDownSeconds = 0,
             HysteresisCelsius = 2,
             MinRpmFloor = 1800,
-            CpuPoints = [new(40, 1800), new(60, 2500), new(90, 5800)],
+            CpuPoints = [new(40, 1800), new(60, 2500), new(90, 3200)],
             GpuPoints = [new(40, 1800), new(60, 2500), new(90, 5800)]
         });
 
-        // SmartBoost Tier >= 2 enforces >= 4500 RPM floor on CPU while keeping GPU at 2500 RPM.
-        var baseTelemetry = hardware.GetCurrentTelemetry() with { CpuTemp = 60, GpuTemp = 60, CpuRpm = 4500, GpuRpm = 2500 };
+        // SmartBoost Tier >= 2 enforces scaled CPU floor (~70% of 6200 = 4340 RPM in Balanced) while CPU is hot (>= 92C)
+        // and does not falsely force high RPM at cool 60C.
+        var baseTelemetry = hardware.GetCurrentTelemetry() with { CpuTemp = 92, GpuTemp = 60, CpuRpm = 4340, GpuRpm = 2500 };
         Run(vm, "ProcessFanCurves", baseTelemetry);
         var follower = (FanCurveFollower)typeof(MainViewModel).GetField("_fanFollower", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(vm)!;
-        Assert.IsGreaterThanOrEqualTo(4500.0, follower.LastTargetCpuRpm);
+        Assert.IsGreaterThanOrEqualTo(4300.0, follower.LastTargetCpuRpm);
         Assert.AreEqual(2500.0, follower.LastTargetGpuRpm, 1.0);
         Assert.IsGreaterThan(vm.AppliedGpuFanPercent!.Value, vm.AppliedCpuFanPercent!.Value);
 

@@ -226,10 +226,10 @@ namespace PreySense.Tests
             Assert.AreEqual((nint)0, calculated & PreySense.Frontend.Services.WindowSystemShadow.WsSysMenu);
             Assert.AreEqual((nint)0, calculated & PreySense.Frontend.Services.WindowSystemShadow.WsMaximizeBox);
 
-            // Source check: DwmwaTransitionsForcedDisabled must be set to 0 (transitions enabled)
+            // Source check: DwmwaTransitionsForcedDisabled must be set to 1 so custom Fluent animations don't clash with DWM transitions
             string root = GetSolutionRoot();
             string shadowCs = File.ReadAllText(Path.Combine(root, "PreySense.Frontend", "Services", "WindowSystemShadow.cs"));
-            Assert.Contains("int disableTransitions = 0;", shadowCs);
+            Assert.Contains("int disableTransitions = 1;", shadowCs);
             Assert.Contains("DwmSetWindowAttribute(hwnd, DwmwaTransitionsForcedDisabled, ref disableTransitions", shadowCs);
             Assert.Contains("UseAeroCaptionButtons = false", shadowCs);
             Assert.Contains("CaptionHeight = 0", shadowCs);

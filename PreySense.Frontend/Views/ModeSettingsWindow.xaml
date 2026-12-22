@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:controls="clr-namespace:PreySense.Frontend.Controls"
         mc:Ignorable="d"
-        Title="PreySense &#x2022; Tuning"
+        Title="Nitro-Controller &#x2022; Tuning"
         Width="455"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
@@ -32,7 +32,7 @@
             <Border Grid.Row="1" Style="{StaticResource OriginalSectionPanelStyle}" Margin="14,8,14,0">
                 <StackPanel>
                     <controls:SettingSwitchRow Title="Enable Tuning"
-                        ToolTip="Allow PreySense to override CPU/GPU power limits, boost mode, PROCHOT, and GPU clock offsets."
+                        ToolTip="Allow Nitro-Controller to override CPU/GPU power limits, boost mode, PROCHOT, and GPU clock offsets."
                         IsChecked="{Binding IsHardwareTuningEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                     <Separator/>
                     <StackPanel IsEnabled="{Binding IsHardwareTuningEnabled}">
@@ -115,7 +115,7 @@
                                 <controls:SettingDropdownRow x:Name="DropdownCpuBoost" Title="CPU Boost" DropdownMinWidth="220"
                                     ToolTip="Controls Windows processor performance boost policy for the selected power mode."/>
                                 <controls:SettingSwitchRow Title="Smart Boost"
-                                    ToolTip="Dynamically steps down CPU boost when package temperature reaches 90°C and raises fan floor to prevent thermal throttling."
+                                    ToolTip="Dynamically steps down CPU boost after sustained high temperature near your thermal limit and scales fan floor by power mode, restoring your selected boost mode once cooled."
                                     IsChecked="{Binding IsSmartBoostEnabled, Mode=TwoWay}"/>
                             </StackPanel>
                         </Border>

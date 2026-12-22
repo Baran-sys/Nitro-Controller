@@ -251,6 +251,7 @@ public partial class MainViewModel
             }
             catch (Exception ex) { DiagnosticMessage = $"Could not save tuning setting: {ex.Message}"; }
             ResetAllTuningEditorsToFactory();
+            SyncSmartBoostEffectiveState();
             DiagnosticMessage = "Tuning disabled.";
             return;
         }
@@ -330,7 +331,7 @@ public partial class MainViewModel
         CancelPendingModeSwitch();
         if (!await TryEnterModeSwitchGateAsync())
         {
-            DiagnosticMessage = "Tuning stays off — PreySense is shutting down.";
+            DiagnosticMessage = "Tuning stays off — Nitro-Controller is shutting down.";
             return false;
         }
         IsBusy = true;

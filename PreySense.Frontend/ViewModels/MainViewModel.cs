@@ -266,6 +266,8 @@ namespace PreySense.Frontend.ViewModels
             _lightingWorker = new(ApplyLightingRequest, MergeLightingRequests);
             _isLightTheme = ThemeManager.LoadAndApply();
             _isGlassEffectEnabled = ThemeManager.IsGlassEffectEnabled;
+            _selectedGlassBackdropStyle = GlassBackdropModeToLabel(ThemeManager.GlassBackdropMode);
+            _glassOpacityPercent = ThemeManager.GlassOpacityPercent;
             AttachSessionLifecycleHooks();
 
             _dispatcher = Dispatcher.CurrentDispatcher;
@@ -379,18 +381,40 @@ namespace PreySense.Frontend.ViewModels
 
         private void InitializeMockHardwareDiscovery()
         {
+            bool ddsUnsupported = false;
             try
             {
-                if (_hw.IsDdsAvailable && _hw.IsDdsSupported() && _hw.GetDdsStatus() is { IsSupported: true } status)
+                if (_hw.IsDdsAvailable && _hw.IsDdsSupported())
                 {
-                    ApplyDdsStatus(status);
-                    GpuMuxModeName = GetGpuModeName(ActiveGpuMuxMode);
-                    NotifyGpuSelectionsChanged();
+                    var status = _hw.GetDdsStatus();
+                    if (status is { IsSupported: true })
+                    {
+                        ApplyDdsStatus(status);
+                        GpuMuxModeName = GetGpuModeName(ActiveGpuMuxMode);
+                        NotifyGpuSelectionsChanged();
+                    }
+                    else if (status is { IsSupported: false })
+                    {
+                        ddsUnsupported = true;
+                    }
+                }
+                else
+                {
+                    ddsUnsupported = true;
                 }
             }
             catch { }
+            SetDdsConfirmedUnsupported(ddsUnsupported);
             try { IsBiosDiscreteGpuActive = _hw.IsBiosDiscreteGpuActive; } catch { }
             try { IsFirmwareGpuMuxSupported = _hw.GetGpuMuxMode() is 0 or 1 or 2; } catch { }
+            try
+            {
+                IsBootSoundEnabled = _hw.GetBootSound();
+                IsBootSoundSupported = true;
+            }
+            catch { IsBootSoundSupported = false; }
+            try { SetUsbChargingSupported(_hw.GetUsbChargingLevel() >= 0); }
+            catch { SetUsbChargingSupported(false); }
             InitializeRefreshRates();
         }
 
@@ -401,11 +425,14 @@ namespace PreySense.Frontend.ViewModels
             {
                 int? liveDdsMode = null;
                 DdsStatus? liveDdsStatus = null;
+                bool ddsUnsupported = false;
                 bool? biosDiscrete = null;
                 bool? firmwareMuxSupported = null;
                 bool? igpuOnly = null;
                 System.Collections.Generic.List<int>? rates = null;
                 int refreshRate = 0;
+                bool? bootSoundEnabled = null;
+                bool? usbChargingSupported = null;
                 try
                 {
                     if (_hw.IsDdsAvailable && _hw.IsDdsSupported())
@@ -414,6 +441,12 @@ namespace PreySense.Frontend.ViewModels
                         liveDdsStatus = status;
                         if (status is { IsSupported: true })
                             liveDdsMode = status.IsAutomatic ? 1 : status.ActiveMux == DdsActiveMux.dGPU ? 2 : 0;
+                        else if (status is { IsSupported: false })
+                            ddsUnsupported = true;
+                    }
+                    else
+                    {
+                        ddsUnsupported = true;
                     }
                 }
                 catch { }
@@ -426,7 +459,9 @@ namespace PreySense.Frontend.ViewModels
                     refreshRate = _hw.GetDisplayRefreshRate();
                 }
                 catch { }
-                return (liveDdsMode, liveDdsStatus, biosDiscrete, firmwareMuxSupported, igpuOnly, rates, refreshRate);
+                try { bootSoundEnabled = _hw.GetBootSound(); } catch { }
+                try { usbChargingSupported = _hw.GetUsbChargingLevel() >= 0; } catch { usbChargingSupported = false; }
+                return (liveDdsMode, liveDdsStatus, ddsUnsupported, biosDiscrete, firmwareMuxSupported, igpuOnly, rates, refreshRate, bootSoundEnabled, usbChargingSupported);
             });
 
             if (_disposed) return;
@@ -449,10 +484,22 @@ namespace PreySense.Frontend.ViewModels
                     GpuMuxModeName = "iGPU Only";
                     NotifyGpuSelectionsChanged();
                 }
+                SetDdsConfirmedUnsupported(result.ddsUnsupported && !IsGpuIgpuOnlyActive && !IsBiosDiscreteGpuActive);
                 ApplyDdsStatus(result.liveDdsStatus);
                 ApplyRefreshRateOptions(result.rates, result.refreshRate);
+                IsBootSoundSupported = result.bootSoundEnabled.HasValue;
+                if (result.bootSoundEnabled.HasValue)
+                    IsBootSoundEnabled = result.bootSoundEnabled.Value;
+                if (result.usbChargingSupported.HasValue)
+                    SetUsbChargingSupported(result.usbChargingSupported.Value);
+                RefreshAttachedMonitors();
             });
 
+            if (_disposed) return;
+            _ = Task.Run(RefreshLcdOverdriveState);
+            _ = RefreshDtsStateAsync();
+            if (ActiveGpuMuxMode < 0 && !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && !_isDdsConfirmedUnsupported)
+                _ = RecoverBootGpuDiscoveryAsync();
         }
 
         private void OnPowerModeChanged(object? sender, byte mode)
@@ -547,7 +594,7 @@ namespace PreySense.Frontend.ViewModels
 
         private void OnSmartBoostTelemetry(TelemetrySnapshot snapshot)
         {
-            if (_disposed || !snapshot.IsValid)
+            if (_disposed || !snapshot.IsValid || !IsEffectiveSmartBoostEnabled)
                 return;
 
             var limits = _hw.GetThermalLimits();
@@ -557,7 +604,7 @@ namespace PreySense.Frontend.ViewModels
             lock (_fanControlGate)
             {
                 shouldDriveAutoAntiThrottle = !_fanSnapshotsSubscribed
-                    && IsSmartBoostEnabled
+                    && IsEffectiveSmartBoostEnabled
                     && _runningFanProfile?.ControlMode == FanControlMode.Auto;
             }
             if (shouldDriveAutoAntiThrottle)

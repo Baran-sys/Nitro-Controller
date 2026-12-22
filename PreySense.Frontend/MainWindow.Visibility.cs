@@ -9,41 +9,107 @@ namespace PreySense.Frontend;
 
 public partial class MainWindow
 {
+    private static readonly TimeSpan HiddenToolWindowCleanupDelay = TimeSpan.FromSeconds(60);
+    private DispatcherTimer? _hiddenToolWindowCleanupTimer;
+
+    private void CancelHiddenToolWindowCleanup()
+    {
+        _hiddenToolWindowCleanupTimer?.Stop();
+    }
+
+    private void ScheduleHiddenToolWindowCleanup(long hideRevision)
+    {
+        if (_isExplicitExit || _toolWindows.Count == 0)
+            return;
+
+        if (_hiddenToolWindowCleanupTimer is null)
+        {
+            _hiddenToolWindowCleanupTimer = new DispatcherTimer { Interval = HiddenToolWindowCleanupDelay };
+            _hiddenToolWindowCleanupTimer.Tick += (_, _) =>
+            {
+                _hiddenToolWindowCleanupTimer?.Stop();
+                ReleaseHiddenToolWindowsIfStillHidden();
+            };
+        }
+
+        _hiddenToolWindowCleanupTimer.Stop();
+        if (_visibilitySession.IsHidden && _visibilitySession.Revision == hideRevision)
+            _hiddenToolWindowCleanupTimer.Start();
+    }
+
+    private void ReleaseHiddenToolWindowsIfStillHidden()
+    {
+        if (_isExplicitExit || !_visibilitySession.IsHidden || IsVisible || _toolWindows.Count == 0)
+            return;
+
+        Window[] hiddenTools = _toolWindows.Values.ToArray();
+        _visibilitySession.ClearHiddenWindows();
+        bool closedAny = false;
+        foreach (Window tool in hiddenTools)
+        {
+            try
+            {
+                if (!tool.IsVisible)
+                {
+                    tool.Close();
+                    closedAny = true;
+                }
+            }
+            catch (InvalidOperationException) { }
+        }
+
+        if (closedAny)
+            Services.MemoryOptimizer.ScheduleBackgroundTrim(delayMs: 300, aggressiveWorkingSetTrim: false);
+    }
+
     public void ShowAndRestore()
     {
         RunOnUi(() =>
         {
             if (_isExplicitExit) return;
+            CancelHiddenToolWindowCleanup();
             long revision = _visibilitySession.BeginRestore();
             try
             {
+                Services.FluentWindowAnimator.Cancel(this);
                 ShowInTaskbar = true;
                 Topmost = true;
                 if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
                 bool wasHidden = !IsVisible;
                 if (wasHidden)
                 {
-                    Opacity = 0;
+                    Services.FluentWindowAnimator.PrepareWindowEnter(this, fromOffsetYDips: 14.0, fromScale: 0.975);
+                    Services.WindowSystemShadow.SuppressBorderNow(this);
                     Show();
-                    BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(135))
-                    {
-                        EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut }
-                    });
+                    Services.WindowSystemShadow.SuppressBorderNow(this);
+                    Services.FluentWindowAnimator.AnimateWindowEnter(this, fromOffsetYDips: 14.0, fromScale: 0.975, durationMs: 205);
                     _ = Services.UpdateCheckService.TryPromptPendingUpdateAsync();
+                }
+                else if (Content is FrameworkElement root && root.Opacity < 0.99)
+                {
+                    Services.FluentWindowAnimator.AnimateWindowEnter(this, fromOffsetYDips: 10.0, fromScale: 0.985, durationMs: 165);
                 }
                 foreach (Window window in _visibilitySession.HiddenWindows)
                 {
                     try
                     {
+                        Services.FluentWindowAnimator.Cancel(window);
                         if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
                         window.Topmost = true;
-                        if (!window.IsVisible) window.Show();
+                        if (!window.IsVisible)
+                        {
+                            Services.FluentWindowAnimator.PrepareWindowEnter(window, fromOffsetYDips: 12.0, fromScale: 0.98);
+                            Services.WindowSystemShadow.SuppressBorderNow(window);
+                            window.Show();
+                            Services.WindowSystemShadow.SuppressBorderNow(window);
+                            Services.FluentWindowAnimator.AnimateWindowEnter(window, fromOffsetYDips: 12.0, fromScale: 0.98, durationMs: 195);
+                        }
                     }
                     catch (InvalidOperationException) { /* Window closed while hidden. */ }
                 }
                 var preferred = _visibilitySession.PreferredWindow;
                 var visibleWindows = Application.Current.Windows.Cast<Window>()
-                    .Where(window => window is not Views.ModeToastWindow && window.IsVisible && window.IsEnabled).ToArray();
+                    .Where(window => window is not Views.ModeToastWindow and not Views.MediaFlyoutWindow && window.IsVisible && window.IsEnabled).ToArray();
                 Window target = preferred is { IsVisible: true, IsEnabled: true }
                     ? preferred
                     : visibleWindows.LastOrDefault(window => window.IsActive)
@@ -100,7 +166,7 @@ public partial class MainWindow
     private static void SetApplicationTopmost(bool topmost)
     {
         foreach (Window window in Application.Current.Windows.Cast<Window>().ToArray())
-            if (window is not Views.ModeToastWindow && (!topmost || window.IsVisible))
+            if (window is not Views.ModeToastWindow and not Views.MediaFlyoutWindow && (!topmost || window.IsVisible))
                 window.Topmost = topmost;
     }
 
@@ -109,27 +175,46 @@ public partial class MainWindow
         RunOnUi(() =>
         {
             var visibleWindows = Application.Current.Windows.Cast<Window>()
-                .Where(window => window is not Views.ModeToastWindow && window.IsVisible).ToArray();
+                .Where(window => window is not Views.ModeToastWindow and not Views.MediaFlyoutWindow && window.IsVisible).ToArray();
             Window? activeWindow = visibleWindows.LastOrDefault(window => window.IsActive)
                 ?? (visibleWindows.Contains(_lastActiveWindow) ? _lastActiveWindow : null)
                 ?? visibleWindows.OrderBy(OwnerDepth).LastOrDefault();
             SetApplicationTopmost(false);
             if (!_visibilitySession.BeginHide(visibleWindows.Where(window => window != this), activeWindow)) return;
+            long hideRevision = _visibilitySession.Revision;
             // Snapshot first: hiding owned windows changes WPF's window/activation state.
+            // Keep ShowInTaskbar unchanged until AFTER the exit animation hides the window
+            // (toggling ShowInTaskbar on a visible WPF window triggers WM_STYLECHANGED flicker).
             foreach (Window window in visibleWindows.Where(window => window != this).OrderByDescending(OwnerDepth))
             {
                 try
                 {
-                    window.ShowInTaskbar = false;
-                    window.Hide();
+                    Window captured = window;
+                    Services.FluentWindowAnimator.AnimateWindowExit(captured, () =>
+                    {
+                        try
+                        {
+                            if (_visibilitySession.Revision == hideRevision && captured.IsVisible)
+                            {
+                                captured.Hide();
+                                captured.ShowInTaskbar = false;
+                            }
+                        }
+                        catch (InvalidOperationException) { }
+                    }, toOffsetYDips: 10.0, toScale: 0.98, durationMs: 140);
                 }
                 catch (InvalidOperationException) { /* Window closed during this hide cycle. */ }
             }
-            foreach (Window toast in Application.Current.Windows.OfType<Views.ModeToastWindow>().ToArray())
-                if (toast.IsVisible) toast.Hide();
-            ShowInTaskbar = false;
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-            Hide();
+            Services.FluentWindowAnimator.AnimateWindowExit(this, () =>
+            {
+                if (_visibilitySession.Revision == hideRevision && IsVisible)
+                {
+                    Hide();
+                    ShowInTaskbar = false;
+                    ScheduleHiddenToolWindowCleanup(hideRevision);
+                }
+            }, toOffsetYDips: 10.0, toScale: 0.98, durationMs: 145);
         });
     }
 

@@ -10,7 +10,7 @@ namespace PreySense.Frontend.Controls
 {
     public partial class WindowTitleBar : UserControl
     {
-        public const string Brand = "PreySense";
+        public const string Brand = "Nitro-Controller";
 
         private bool _isDragging;
         private POINT _dragStartCursor;

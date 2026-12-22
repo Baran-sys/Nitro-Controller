@@ -44,13 +44,64 @@ namespace PreySense.Gpu
 
         private enum GpuState { Active, Asleep, Off }
 
+        // After confirming the dGPU has no attached display and no active user client,
+        // stay completely silent (zero NVAPI/NVML calls) long enough for NVIDIA RTD3
+        // to step down from P4/P8 into D3cold instead of resetting its idle timer every tick.
+        private const long Rtd3SleepBackoffMs = 12_000;
+        private long _rtd3BackoffUntilMs;
+
+        private bool IsInRtd3SleepBackoff()
+        {
+            long until = System.Threading.Volatile.Read(ref _rtd3BackoffUntilMs);
+            if (until == 0) return false;
+            if (PreySense.Helpers.DeviceHelper.HasActiveDisplayOnVendor("VEN_10DE"))
+            {
+                System.Threading.Volatile.Write(ref _rtd3BackoffUntilMs, 0);
+                return false;
+            }
+            if (Environment.TickCount64 < until)
+                return true;
+            System.Threading.Volatile.Write(ref _rtd3BackoffUntilMs, 0);
+            return false;
+        }
+
+        private void ClearRtd3SleepBackoff() => System.Threading.Volatile.Write(ref _rtd3BackoffUntilMs, 0);
+
+        private void EnterRtd3SleepBackoff()
+            => System.Threading.Volatile.Write(ref _rtd3BackoffUntilMs, Environment.TickCount64 + Rtd3SleepBackoffMs);
+
+        /// <summary>
+        /// Evaluates whether the dGPU has a real consumer (attached display or user process)
+        /// without keeping an idle P0/P4/P8 GPU pinned awake via repeated NVAPI/NVML polling.
+        /// </summary>
+        private bool IsGpuConsumedOrStartRtd3Backoff()
+        {
+            if (PreySense.Helpers.DeviceHelper.HasActiveDisplayOnVendor("VEN_10DE"))
+            {
+                ClearRtd3SleepBackoff();
+                return true;
+            }
+            if (HasUserGpuClient())
+            {
+                ClearRtd3SleepBackoff();
+                return true;
+            }
+            NvmlHelper.Shutdown();
+            EnterRtd3SleepBackoff();
+            return false;
+        }
+
 
         private GpuState GetGpuState() => GetGpuState(out _);
 
         private GpuState GetGpuState(out PerformanceStateId perfState)
         {
             perfState = PerformanceStateId.Undefined;
-            if (!IsNvidiaPnpAwake()) return GpuState.Asleep;
+            if (!IsNvidiaPnpAwake())
+            {
+                ClearRtd3SleepBackoff();
+                return GpuState.Asleep;
+            }
             var gpu = EnsureInternalGpuAwake();
             if (gpu is null) return GpuState.Off;
             try
@@ -67,17 +118,29 @@ namespace PreySense.Gpu
         }
 
         /// <summary>
-        /// True when something other than this process is using the discrete GPU.
-        /// A powered-off or idle GPU is left in D3/RTD3: NVML is released and not opened.
+        /// True when something other than this process is using the discrete GPU
+        /// (or an active display is directly driven by it).
+        /// A powered-off or unconsumed GPU is left in D3/RTD3: NVML is released and not opened.
         /// </summary>
         public bool IsDiscreteGpuInUse()
         {
-            bool inUse = GetGpuState(out var perfState) == GpuState.Active
-                && (!IsIdlePerformanceState(perfState) || HasUserGpuClient());
-            if (!inUse)
+            if (!IsNvidiaPnpAwake())
+            {
+                ClearRtd3SleepBackoff();
                 NvmlHelper.Shutdown();
-
-            return inUse;
+                return false;
+            }
+            if (IsInRtd3SleepBackoff())
+            {
+                NvmlHelper.Shutdown();
+                return false;
+            }
+            if (GetGpuState(out _) != GpuState.Active)
+            {
+                NvmlHelper.Shutdown();
+                return false;
+            }
+            return IsGpuConsumedOrStartRtd3Backoff();
         }
 
         private static bool IsIdlePerformanceState(PerformanceStateId state)
@@ -114,13 +177,18 @@ namespace PreySense.Gpu
 
         public int? ReadCurrentTemperature(bool log = false)
         {
-            if (PreySense.Helpers.DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") != 1) return null;
-            if (GetGpuState(out var perfState) != GpuState.Active) return null;
-            if (IsIdlePerformanceState(perfState) && !HasUserGpuClient())
+            if (PreySense.Helpers.DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") != 1)
+            {
+                ClearRtd3SleepBackoff();
+                return null;
+            }
+            if (IsInRtd3SleepBackoff())
             {
                 NvmlHelper.Shutdown();
                 return null;
             }
+            if (GetGpuState(out _) != GpuState.Active) return null;
+            if (!IsGpuConsumedOrStartRtd3Backoff()) return null;
             return ReadAwakeTemperature(log);
         }
 
@@ -272,22 +340,26 @@ namespace PreySense.Gpu
             if (!Wants(TelemetryMetrics.Gpu)) return default;
             if (PreySense.Helpers.DeviceHelper.GetDisplayDevicePowerState("VEN_10DE") != 1)
             {
+                ClearRtd3SleepBackoff();
+                NvmlHelper.Shutdown();
+                return default;
+            }
+            if (IsInRtd3SleepBackoff())
+            {
                 NvmlHelper.Shutdown();
                 return default;
             }
             if (!Wants(TelemetryMetrics.GpuPower | TelemetryMetrics.GpuMemory | TelemetryMetrics.GpuMemoryClock | TelemetryMetrics.GpuHotspot | TelemetryMetrics.GpuThrottleReasons | TelemetryMetrics.GpuPowerLimit))
                 NvmlHelper.Shutdown();
-            if (GetGpuState(out var performanceState) != GpuState.Active)
+            if (GetGpuState(out _) != GpuState.Active)
             {
                 NvmlHelper.Shutdown();
                 return default;
             }
-            // Idle P-state with no other client: skip all sensor reads and release NVML so RTD3 can sleep.
-            if (IsIdlePerformanceState(performanceState) && !HasUserGpuClient())
-            {
-                NvmlHelper.Shutdown();
+            // No attached NVIDIA display and no active user GPU client (even if transiently at P0/P4):
+            // release NVML and back off NVAPI calls so NVIDIA RTD3 can transition to D3cold.
+            if (!IsGpuConsumedOrStartRtd3Backoff())
                 return default;
-            }
             FlushPendingTuningIfAwake();
             var temperature = Wants(TelemetryMetrics.GpuTemperature) ? ReadAwakeTemperature() : null;
             if ((requested & ~TelemetryMetrics.GpuTemperature) == 0)

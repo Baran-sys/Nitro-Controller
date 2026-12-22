@@ -159,7 +159,10 @@ public class AntiThrottleAndSafetyTests
     {
         long nowMs = 1000;
         var applied = new List<int>();
-        var sb = new SmartBoostController(m => applied.Add(m), () => nowMs);
+        var sb = new SmartBoostController(m => applied.Add(m), () => nowMs)
+        {
+            EscalationSustainSeconds = 0
+        };
         sb.SetBaseMode(2); // Aggressive
 
         // At 100C limit, soft=93C, moderate=96C, emergency=98C: 84C should NOT cut boost yet.
@@ -168,10 +171,15 @@ public class AntiThrottleAndSafetyTests
         Assert.AreEqual(100, sb.ActiveCpuThrottleLimitCelsius);
 
         // At 92C limit (8C TCC offset), soft=85C, moderate=88C, emergency=90C
+        // Feed two samples so 3-sample median filter confirms 85C (not a single-sample spike).
+        nowMs += 1000;
+        sb.ProcessTelemetry(85, nowMs, cpuThrottleLimitC: 92);
         nowMs += 1000;
         sb.ProcessTelemetry(85, nowMs, cpuThrottleLimitC: 92);
         Assert.AreEqual(1, sb.CurrentTier);
 
+        nowMs += 1000;
+        sb.ProcessTelemetry(90, nowMs, cpuThrottleLimitC: 92);
         nowMs += 1000;
         sb.ProcessTelemetry(90, nowMs, cpuThrottleLimitC: 92);
         Assert.AreEqual(3, sb.CurrentTier);

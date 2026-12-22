@@ -19,6 +19,35 @@ public class PopupGlassBackdropTests
     }
 
     [TestMethod]
+    public void GlassBackdropMode_ParsesAndFormatsSupportedStyles()
+    {
+        Assert.AreEqual(GlassBackdropMode.Acrylic, ThemeManager.ParseGlassBackdropMode("Acrylic"));
+        Assert.AreEqual(GlassBackdropMode.Mica, ThemeManager.ParseGlassBackdropMode("Mica"));
+        Assert.AreEqual(GlassBackdropMode.MicaAlt, ThemeManager.ParseGlassBackdropMode("Mica Alt"));
+        Assert.AreEqual(GlassBackdropMode.MicaAlt, ThemeManager.ParseGlassBackdropMode("MicaAlt"));
+        Assert.AreEqual(GlassBackdropMode.BlurBehind, ThemeManager.ParseGlassBackdropMode("Aero Blur"));
+        Assert.AreEqual(GlassBackdropMode.BlurBehind, ThemeManager.ParseGlassBackdropMode("BlurBehind"));
+        Assert.AreEqual(GlassBackdropMode.Acrylic, ThemeManager.ParseGlassBackdropMode("unknown"));
+
+        Assert.AreEqual("MicaAlt", ThemeManager.FormatGlassBackdropMode(GlassBackdropMode.MicaAlt));
+        Assert.AreEqual("BlurBehind", ThemeManager.FormatGlassBackdropMode(GlassBackdropMode.BlurBehind));
+    }
+
+    [TestMethod]
+    public void CalculateAccentGradientColor_ClampsOpacityAndUsesThemeTint()
+    {
+        uint lowDark = WindowSystemShadow.CalculateAccentGradientColor(isLight: false, opacityPercent: 0);
+        uint midDark = WindowSystemShadow.CalculateAccentGradientColor(isLight: false, opacityPercent: 35);
+        uint highLight = WindowSystemShadow.CalculateAccentGradientColor(isLight: true, opacityPercent: 100);
+
+        Assert.AreEqual(0x00080605u, lowDark & 0x00FFFFFFu);
+        Assert.AreEqual(0x00FAF6F4u, highLight & 0x00FFFFFFu);
+        Assert.IsGreaterThanOrEqualTo(0x0Du, lowDark >> 24);
+        Assert.IsGreaterThan(lowDark >> 24, midDark >> 24);
+        Assert.IsLessThanOrEqualTo(0xD9u, highLight >> 24);
+    }
+
+    [TestMethod]
     public void ExistingClosedPopup_UsesTheNewGlassSettingBeforeItsFirstOpening()
     {
         Exception? failure = null;

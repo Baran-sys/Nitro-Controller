@@ -292,11 +292,8 @@ public static class DtsTrueHarmonyController
                     try
                     {
                         mode.Name(out string name);
-                        if (TryParseModeName(name, out string candidate, out _)
-                            && KnownPresets.Any(p => string.Equals(p.Key, candidate, StringComparison.OrdinalIgnoreCase)))
-                        {
+                        if (TryParseModeName(name, out string candidate, out _) && candidate.Length > 0)
                             discovered.Add(candidate);
-                        }
                     }
                     finally { Marshal.ReleaseComObject(mode); }
                 }
@@ -310,6 +307,11 @@ public static class DtsTrueHarmonyController
         var ordered = KnownPresets
             .Where(p => discovered.Contains(p.Key))
             .ToList();
+        foreach (string extra in discovered.OrderBy(k => k, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!ordered.Any(p => string.Equals(p.Key, extra, StringComparison.OrdinalIgnoreCase)))
+                ordered.Add(new DtsPresetOption(extra, LabelFor(extra)));
+        }
 
         string? epGuid = ExtractGuid(registryPath);
         bool isDefault = epGuid is not null && defaultGuid is not null

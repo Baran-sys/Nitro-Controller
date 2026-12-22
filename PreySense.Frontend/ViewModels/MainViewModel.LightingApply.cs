@@ -51,12 +51,13 @@ public partial class MainViewModel
                 string live = AverageZoneHexColor();
                 selected = z1 = z2 = z3 = z4 = live;
             }
-            if (idleOff || IsKeyboardLightingOff)
+            if (idleOff || IsKeyboardLightingOff || _isDisplayOffLightingSuppressed)
                 brightness = 0;
 
             return new(new()
             {
                 Brightness = brightness, Speed = RgbSpeed, BacklightTimeoutSeconds = KbdTimeoutSeconds,
+                TurnOffWithDisplay = IsKbdTurnOffWithDisplayEnabled,
                 SelectedColorHex = selected, SelectedZone = SelectedRgbZone, SyncZones = IsRgbSyncZonesEnabled,
                 Zone1ColorHex = z1, Zone2ColorHex = z2, Zone3ColorHex = z3, Zone4ColorHex = z4,
                 Zone1Brightness = ZoneBrightnessArray[0], Zone2Brightness = ZoneBrightnessArray[1],
@@ -91,7 +92,8 @@ public partial class MainViewModel
         bool keyboardMode = keyboard.EffectTag.Equals("MODE", StringComparison.OrdinalIgnoreCase)
             || keyboard.EffectTag.Equals("HW:Mode", StringComparison.OrdinalIgnoreCase);
         var sharedLighting = ConfigurationService.Instance.GetCurrent().Lighting;
-        byte brightness = keyboard.IsOff
+        bool displayOff = _isDisplayOffLightingSuppressed;
+        byte brightness = (keyboard.IsOff || displayOff)
             ? (byte)0
             : (byte)Math.Clamp(keyboardMode ? sharedLighting.ModeBrightness : keyboard.Brightness, 0, 100);
         bool fullKeyboard = request.Work.HasFlag(LightingWork.Keyboard);
@@ -99,7 +101,7 @@ public partial class MainViewModel
         {
             bool isMode = keyboard.EffectTag.Equals("MODE", StringComparison.OrdinalIgnoreCase)
                 || keyboard.EffectTag.Equals("HW:Mode", StringComparison.OrdinalIgnoreCase);
-            bool dynamic = !isMode && keyboard.EffectTag.StartsWith("DYN:", StringComparison.Ordinal);
+            bool dynamic = !isMode && !displayOff && keyboard.EffectTag.StartsWith("DYN:", StringComparison.Ordinal);
             if (_hw is ProductionHardwareService prod)
             {
                 var engine = prod.LightingEngine;

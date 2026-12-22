@@ -21,7 +21,7 @@ public class LocalizationTests
             {
                 if (attribute.Name.LocalName is not ("Title" or "Text" or "Content" or "Header" or "ToolTip" or "Description" or "ActionText" or "LeftText" or "RightText" or "Subtitle")) continue;
                 string value = attribute.Value;
-                if (value.StartsWith('{') || value.StartsWith("PreySense") || !System.Text.RegularExpressions.Regex.IsMatch(value, "[a-zA-Z]{2}")) continue;
+                if (value.StartsWith('{') || value.StartsWith("Nitro-Controller") || value.StartsWith("PreySense") || !System.Text.RegularExpressions.Regex.IsMatch(value, "[a-zA-Z]{2}")) continue;
                 if (value is "CPU" or "GPU" or "N/A" or "MHz" or "RPM" or "W" or "V" or "GB" or "MT/s") continue;
                 labels.Add(value);
             }
@@ -57,7 +57,7 @@ public class LocalizationTests
         {
             LocalizationService.SetLanguage("en-US", persist: false);
             Assert.AreEqual("Quit", LocalizationService.Translate("Quit"));
-            Assert.AreEqual("PreySense • Lighting", LocalizationService.Translate("PreySense • Lighting"));
+            Assert.AreEqual("Nitro-Controller • Lighting", LocalizationService.Translate("Nitro-Controller • Lighting"));
             Assert.AreEqual(0, LocalizationService.LanguageIndex);
 
             LocalizationService.SetLanguage("zh-CN", persist: false);
@@ -66,7 +66,7 @@ public class LocalizationTests
             Assert.AreEqual("混合", LocalizationService.Translate("Hybrid"));
             Assert.AreEqual("关闭", LocalizationService.Translate("Off"));
             Assert.AreEqual("无", LocalizationService.Translate("None"));
-            Assert.AreEqual("PreySense • 灯光", LocalizationService.Translate("PreySense • Lighting"));
+            Assert.AreEqual("Nitro-Controller • 灯光", LocalizationService.Translate("Nitro-Controller • Lighting"));
             Assert.AreEqual(" • 硬件显示切换", LocalizationService.Translate(" • Hardware Display MUX"));
             Assert.AreEqual("正在读取节能…", LocalizationService.Format("Reading {0}...", LocalizationService.Translate("Eco")));
             Assert.AreEqual(1, LocalizationService.LanguageIndex);
@@ -86,13 +86,13 @@ public class LocalizationTests
             LocalizationService.SetLanguage("fr-FR", persist: false);
             Assert.AreEqual("Quitter", LocalizationService.Translate("Quit"));
             Assert.AreEqual("Limite de batterie", LocalizationService.Translate("Battery Limit"));
-            Assert.AreEqual("PreySense • Éclairage", LocalizationService.Translate("PreySense • Lighting"));
+            Assert.AreEqual("Nitro-Controller • Éclairage", LocalizationService.Translate("Nitro-Controller • Lighting"));
             Assert.AreEqual(4, LocalizationService.LanguageIndex);
 
             LocalizationService.SetLanguage("tr-TR", persist: false);
             Assert.AreEqual("Çıkış", LocalizationService.Translate("Quit"));
             Assert.AreEqual("Pil Şarj Sınırı", LocalizationService.Translate("Battery Limit"));
-            Assert.AreEqual("PreySense • Aydınlatma", LocalizationService.Translate("PreySense • Lighting"));
+            Assert.AreEqual("Nitro-Controller • Aydınlatma", LocalizationService.Translate("Nitro-Controller • Lighting"));
             Assert.AreEqual("Türkçe", LocalizationService.Translate("Turkish"));
             Assert.AreEqual(5, LocalizationService.LanguageIndex);
 

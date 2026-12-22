@@ -62,26 +62,40 @@ namespace PreySense.Frontend.ViewModels
 
         internal void RefreshLcdOverdriveState()
         {
+            bool supported = false;
+            bool enabled = false;
             try
             {
-                bool supported = _hw.TryGetLcdOverdrive(out bool enabled);
+                supported = _hw.TryGetLcdOverdrive(out enabled);
                 if (supported)
                 {
                     var saved = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().Display.LcdOverdriveEnabled;
                     if (saved.HasValue && saved.Value != enabled && _hw.SetLcdOverdrive(saved.Value))
                         enabled = saved.Value;
                 }
-                _updatingLcdOverdrive = true;
-                IsLcdOverdriveSupported = supported;
-                IsLcdOverdriveEnabled = supported && enabled;
             }
             catch
             {
-                _updatingLcdOverdrive = true;
-                IsLcdOverdriveSupported = false;
-                IsLcdOverdriveEnabled = false;
+                supported = false;
+                enabled = false;
             }
-            finally { _updatingLcdOverdrive = false; }
+
+            void Apply()
+            {
+                if (_disposed) return;
+                _updatingLcdOverdrive = true;
+                try
+                {
+                    IsLcdOverdriveSupported = supported;
+                    IsLcdOverdriveEnabled = supported && enabled;
+                }
+                finally { _updatingLcdOverdrive = false; }
+            }
+
+            if (_dispatcher == null || _dispatcher.CheckAccess())
+                Apply();
+            else
+                _ = _dispatcher.BeginInvoke(Apply);
         }
 
         partial void OnIsLcdOverdriveEnabledChanged(bool value)
@@ -285,10 +299,23 @@ namespace PreySense.Frontend.ViewModels
                 try { nvidiaDisabled = _hw.IsDiscreteGpuDisabled; } catch { }
 
                 DdsStatus? dds = null;
-                if (nvidiaDisabled != true && !biosDiscrete && _hw.IsDdsAvailable && _hw.IsDdsSupported())
+                bool ddsUnsupported = false;
+                if (nvidiaDisabled != true && !biosDiscrete)
                 {
-                    try { dds = _hw.GetDdsStatus(); }
-                    catch (Exception ex) { AppLogger.Error($"GPU display status read failed: {ex.Message}"); }
+                    if (_hw.IsDdsAvailable && _hw.IsDdsSupported())
+                    {
+                        try
+                        {
+                            dds = _hw.GetDdsStatus();
+                            if (dds is { IsSupported: false })
+                                ddsUnsupported = true;
+                        }
+                        catch (Exception ex) { AppLogger.Error($"GPU display status read failed: {ex.Message}"); }
+                    }
+                    else
+                    {
+                        ddsUnsupported = true;
+                    }
                 }
 
                 System.Collections.Generic.List<int>? supportedRates = null;
@@ -303,7 +330,7 @@ namespace PreySense.Frontend.ViewModels
                     AppLogger.Error($"Display refresh rate read failed: {ex.Message}");
                 }
 
-                return (biosDiscrete, nvidiaDisabled, dds, supportedRates, currentRate);
+                return (biosDiscrete, nvidiaDisabled, dds, ddsUnsupported, supportedRates, currentRate);
             });
 
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -321,7 +348,7 @@ namespace PreySense.Frontend.ViewModels
         }
 
         private void ApplyDisplayAndDdsState(
-            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
+            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, bool ddsUnsupported, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
             int revision)
         {
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -333,6 +360,8 @@ namespace PreySense.Frontend.ViewModels
                 IsGpuIgpuOnlyActive = result.nvidiaDisabled.Value && !result.biosDiscrete;
             if (IsBiosDiscreteGpuActive)
                 GpuMuxModeName = "dGPU Only";
+            if (!result.biosDiscrete && result.nvidiaDisabled != true)
+                SetDdsConfirmedUnsupported(result.ddsUnsupported);
             else if (IsGpuIgpuOnlyActive)
                 GpuMuxModeName = "iGPU Only";
 

@@ -38,6 +38,12 @@ internal sealed class WindowVisibilitySession<TWindow> where TWindow : class
         IsRestoring = false;
     }
 
+    public void ClearHiddenWindows()
+    {
+        HiddenWindows = Array.Empty<TWindow>();
+        PreferredWindow = null;
+    }
+
     public void RecordForeground(bool? applicationForeground)
     {
         if (!IsHidden && applicationForeground == true) _hasHadForeground = true;

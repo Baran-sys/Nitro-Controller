@@ -1,165 +1,124 @@
-# PreySense
+# PreySense-Nitro (Nitro-Controller)
 
-PreySense is a high-performance, lightweight hardware management and telemetry suite designed specifically for Acer Predator and Nitro series gaming laptops. It completely replaces heavy OEM background software with a modern, responsive user interface, deeper low-level hardware control, calibrated custom fan curves, zero-dependency deployment, and universal compatibility across both Intel Core and AMD Ryzen architectures.
+**Nitro-Controller** (repository: `PreySense-Nitro`) is a lightweight, open-source hardware control, thermal tuning, RGB lighting, and telemetry suite built specifically for **Acer Nitro** and **Acer Predator** gaming laptops. It completely replaces heavy OEM software (NitroSense / PredatorSense) with a native Windows 11 Fluent interface, Direct-EC silent fan control, intelligent thermal protection, zero-bloat background efficiency, and universal Intel Core & AMD Ryzen support.
 
-Verified across Acer Predator Helios (PH16, PH18, PHN16, PHN16S) and Acer Nitro (Nitro 5 AN515, Nitro 16 AN16, Nitro 17 AN17, Nitro V 15 ANV15, Nitro V 16 ANV16-41).
+Verified across Acer Nitro (`AN515`, `AN16`, `AN17`, `ANV15`, `ANV16-41`) and Acer Predator Helios (`PH16`, `PH18`, `PHN16`, `PHN16S`).
 
 <p align="center">
-  <img src="pics/Dashboard-v2.png" alt="PreySense Dashboard" width="450">
+  <img src="pics/Dashboard-v2.png" alt="Nitro-Controller Dashboard" width="450">
 </p>
+
+---
+
+## What's New in v3.6.0
+
+- **Rebranded to Nitro-Controller**: Unified in-app branding across all windows, tray menus, dialogs, and localization while preserving full backward compatibility with existing configs, tasks, and auto-updates.
+- **SmartBoost v3.6 Thermal Guard**: Completely overhauled dynamic CPU boost & thermal protection with a **5-second sustain window** (anti-spike), **3-sample median temperature filter**, **external PROCHOT (`< 90°C` / ThrottleStop) awareness**, **power-mode-scaled fan floor** (no more 4500 RPM blasts in Quiet mode), **jitter-tolerant fast recovery**, and guaranteed boost-mode restoration.
+- **Zero-CPU "Turn Off With Display" Keyboard Lighting**: Event-driven `powrprof.dll` (`GUID_CONSOLE_DISPLAY_STATE`) watcher turns off keyboard RGB/backlight the instant your screen turns off and restores your exact saved brightness & effects when it wakes — with **0% CPU polling**.
+- **Native Windows 11 Blur & Solid WinUI 3 OSD Suite**:
+  - Toggleable **Blur** (`Acrylic`, `Mica`, `Mica Alt`, `Aero Blur`) with a clean, fixed 5% smoked-glass tint — and automatic crisp **WinUI 3 solid surfaces** for toasts and flyouts when Blur is off.
+  - Top-left **Media Player Flyout** (SMTC integration for Spotify, browsers, etc.) with optional auto-show on track change, plus native **Mode Switch**, **Lock-Key**, and **Brightness** OSD toasts.
+- **Dynamic Hardware Feature Detection & DTS:X Ultra**: Zero hardcoded capabilities — automatically probes LCD Overdrive, attached monitors, **DTS:X Ultra / TrueHarmony** (including dynamic endpoint `APO4-*` presets), BIOS Boot Sound, USB Power-Off Charging, and NVIDIA DDS/MUX support at runtime.
+- **Ultra-Low Background RAM & CPU Footprint**: On-demand `FanGuard` watchdog (runs only when Direct-EC manual override is active), sleeping SMTC media watcher when disabled, automatic 45s/60s idle release for popups and hidden tool windows, plus passive boot GPU/MUX discovery recovery and EC fan cache invalidation after firmware mode switches.
 
 ---
 
 ## Key Features
 
-### Universal Hardware Architecture (Intel Core & AMD Ryzen)
-- Supports Intel Core (10th–14th Gen, Core Ultra) and AMD Ryzen mobile processors for WMI/EC telemetry, performance modes, fan curves, and CPU boost policies.
-- Uses the official Microsoft-signed, anti-cheat-safe **PawnIO** driver (with one-click installer prompt) for Intel MSR / MCHBAR PL1/PL2 power limits, PROCHOT offset (`MSR 0x1A2`), and CPU package telemetry, plus native Windows Kernel Power Information (`CallNtPowerInformation`) fallback.
-- On supported Compal ENE 8051 Acer ECs (e.g. Nitro 5 AN515-58 EC 2.12 and offline-verified Stage-0 candidates), optional **Direct-EC PWM** control unlocks smooth 60/80/100-step fan curves and true 0 RPM silent idle with hardware thermal fail-safes and an out-of-process `FanGuard` watchdog.
-- **Note on AMD CPU Power Limits**: AMD Ryzen laptops currently support Acer EC modes, fan curves, CPU boost policies, and AMD SMU power limit integration via PawnIO where supported by the platform.
-- **PROCHOT Offset (Intel Core Thermal Floor)**: Fine-grained temperature target adjustment via MSR 0x1A2 (`MSR_TEMPERATURE_TARGET`), automatically hidden on locked or unsupported processors.
+### Direct-EC Smooth Fan Control, Calibration & Silent Idle
+- **Compal Direct-EC PWM Control**: Bypasses coarse WMI 10% gears and the 3000 RPM kick-zone on supported Compal ENE 8051 Acer ECs (e.g. Nitro 5 AN515-58), unlocking smooth N-step PWM curves, **sub-2000 RPM quiet operation**, and true **0 RPM Silent Idle** with thermal fail-safes and an on-demand out-of-process `FanGuard` watchdog.
+- **Bi-Directional Fan Calibration & Monotone Cubic Splines**: Automated RPM-to-duty probing (`FanCalibrationService`) paired with oscillation-free monotone cubic spline curves (30°C–100°C), slew-rate limiting, and PI anti-hunt tracking.
+- **Acoustic Fan Balancing (Cross-Cooling)**: Asymmetrically assists cooling across shared heatpipes with a 200 RPM anti-beat offset for quieter acoustics.
+- **Automatic EC Latch & Firmware Cache Sync**: Cleanly releases EC overrides (`SetFanBehavior(0)`) and invalidates cached fan state whenever EC reloads ROM tables after a performance mode switch.
 
-### Intelligent Fan Curve Control, Calibration & Silent Idle
-- **Sub-2000 RPM & Silent Idle Support**: Lowers fan operating boundaries down to 1800 RPM and supports 0 RPM Silent Idle on compatible Acer EC firmware, breaking free from fixed 2400+ RPM manufacturer minimums.
-- **Bi-Directional Fan Calibration Engine**: Automated hardware probing (`FanCalibrationService`) that maps physical RPM response curves across 0% to 100% duty cycles for exact acoustic prediction.
-- **Monotone Cubic Spline Interpolation**: Advanced mathematical spline model (`MonotoneCubicInterpolator`) ensuring smooth, oscillation-free transitions between curve control points from 30 deg C to 100 deg C.
-- **Dynamic Slew-Rate Limiting & PI Anti-Hunt Tracking**: Eliminates rapid fan revving and acoustic pulsing during transient thermal spikes.
-- **Automatic Acer EC Latch Release (`SetFanBehavior(0)`)**: Cleanly resets hardware override states when transitioning between Manual Max, Custom curves, and Auto modes.
-- **Background Curve Follower**: Maintains custom thermal and acoustic profiles even when minimized to the Windows system tray.
-
-### Advanced GPU Architecture & Dynamic Display Switching
+### Universal Hardware Tuning & SmartBoost Thermal Guard
 <p align="center">
-  <img src="pics/Power-Limits.png" alt="PreySense GPU and Power Limit Tuning" width="450">
+  <img src="pics/Power-Limits.png" alt="Nitro-Controller GPU and Power Limit Tuning" width="450">
 </p>
-- **Full Display MUX Mode Suite**:
-  - **Auto (Dynamic Display Switch / DDS)**: Intelligently switches the display between integrated and discrete GPUs based on active 3D workloads without rebooting.
-  - **Hybrid (Optimus)**: Desktop and everyday applications run on the power-efficient integrated GPU, waking the discrete NVIDIA GPU only for heavy 3D rendering.
-  - **Advanced Optimus**: Direct display connection to the discrete NVIDIA GPU on the fly without system restart for ultra-low latency and peak frame rates.
-  - **dGPU Only**: Hardware BIOS MUX switch exclusively directing the internal display to the NVIDIA discrete GPU (requires system restart). Protected by an automatic hardware/driver capability guard so unsupported laptops cannot trigger a black-screen boot state.
-  - **iGPU Only**: Completely disables the discrete GPU in Windows to maximize battery life on the go.
-- **Lazy NVAPI GPU Clock & Memory Offset Tuning**: Applies GPU core/VRAM clock offsets and frequency ceilings on demand without waking the discrete GPU from D3cold sleep when opening settings or switching modes; pending offsets flush automatically as soon as an active 3D workload wakes the GPU.
-- **Universal GPU Frequency Ceiling & Wattage Lock**: Locks maximum GPU boost clocks via NVIDIA NVML APIs to cap peak power consumption on laptops lacking OEM platform power registers.
-- **Platform Power Limit Tuning (ERM4)**: Direct PL1/PL2 and cross-load power adjustments on supported Predator laptops.
 
-### Game Mode & Per-Game Tuning Profiles
-- **Automatic Game Launch Detection**: Monitors running game processes (`GameLaunchWatcher`) and automatically applies per-game performance modes, CPU boost policies, GPU clock targets, fan curves, and keyboard lighting profiles.
-- **Automatic Session Restore**: Restores your baseline desktop power, thermal, and lighting configuration cleanly when a game exits.
+- **Intel Core & AMD Ryzen Support**: Full WMI/EC telemetry, performance modes, fan curves, and CPU boost policies across Intel Core (10th–14th Gen, Core Ultra) and AMD Ryzen mobile CPUs.
+- **PawnIO Driver Integration**: Uses the official Microsoft-signed, anti-cheat-safe **PawnIO** driver (with one-click installer prompt) for Intel MSR / MCHBAR PL1/PL2 power limits, **PROCHOT Offset (`MSR 0x1A2`)**, AMD SMU power limits where supported, and native Windows `CallNtPowerInformation` fallback.
+- **SmartBoost Thermal Guard**: Monitors filtered CPU temperature and steps down turbo boost only after sustained thermal pressure near your active thermal/PROCHOT limit, scaling cooling politely by power mode (Quiet / Balanced / Performance / Turbo) and cleanly restoring your boost mode once cooled.
 
-### Smart Boost Dynamic Throttle Prevention
-- Real-time thermal surveillance engine monitoring CPU core temperatures at 1 Hz.
-- Dynamically steps down aggressive turbo boost modes (`PERFBOOSTMODE`) when core temperatures approach critical thresholds, averting severe thermal throttling spikes.
-- Restores maximum boost performance smoothly once operating temperatures stabilize within a safe hysteresis window.
-- Consolidated directly into the Tuning view for streamlined power and cooling management.
-
-### Platform Power, Battery & System Maintenance
-<p align="center">
-  <img src="pics/Platform-Settings.png" alt="PreySense Platform Settings" width="450">
-</p>
-- **Acer OEM Services Debloater**: Stops and disables unnecessary Acer background services (`AcerCareCenter`, `PredatorSenseService`, `AcerAgent`) to reclaim system memory and CPU cycles.
-- **Battery Health Limiter**: Hardware-level 80% charge limit enforcement on AC power to preserve lithium-ion battery longevity.
-- **Auto Display Refresh Rate**: Dynamically drops internal panel refresh rate to 60 Hz on battery power and restores high refresh rates (144 Hz / 165 Hz / 240 Hz) on AC.
-- **USB Power-Off Charging**: Configure power delivery to external devices via USB ports while the laptop is powered down.
-
-### Liquid Glass Aesthetic & Native Windows 11 Integration
-- **Live Windows 11 Acrylic Blur**: Real-time DWM Acrylic blur backdrop powered by `SetWindowCompositionAttribute` (`WCA_ACCENT_POLICY` with `ACCENT_ENABLE_ACRYLICBLURBEHIND` and `DwmExtendFrameIntoClientArea`), keeping deep obsidian translucent blur active even when unfocused without washing out to flat gray.
-- **Smoked Translucent Glass UI**: Translucent glass cards, popups, and buttons with subtle specular highlights that let background blur shine through cleanly.
-- **Native DWM Drop Shadow & Rounded Corners**: Borderless window styling with native Windows 11 corner rounding and drop shadows without native title bar button artifacts.
-- **Native Window Transitions**: Preserves smooth Windows open, minimize, and restore animations.
-- **Dark & Light Obsidian Themes**: High-contrast typography and color schemes tailored for both dark and light desktop environments.
-- **JSON Configuration Backup**: One-click import, export, and verification of user profiles and fan curves.
-
-### Multi-Language Localization & Interactive Tooltips
-- Comprehensive multi-language support:
-  - English (`en-US`)
-  - Turkish (`tr-TR`)
-  - Simplified Chinese (`zh-CN`)
-  - Hindi (`hi-IN`)
-  - Spanish (`es-ES`)
-  - French (`fr-FR`)
-- **Interactive Hover Tooltips**: Informative tooltips across all buttons, dropdowns, sliders, and toggles explaining the technical function and impact of every setting.
-
-### In-Game Overlay & Diagnostics
-<p align="center">
-  <img src="pics/Overlay.png" alt="PreySense In-Game Overlay" width="450">
-</p>
-<p align="center">
-  <img src="pics/Metrics.png" alt="PreySense Telemetry Metrics" width="450">
-</p>
-- Lightweight Win32 / DWM layered borderless HUD overlay (anti-cheat safe — no DLL injection or Direct3D hooking; works best in Borderless Windowed mode).
-- Real-time monitoring of CPU/GPU temperatures, clocks, fan speeds, power draw, VRAM utilization, ETW FPS, **1% / 0.1% low FPS**, and live frametime graphs.
-- Expanded 576px wide configuration view with responsive 4-column layout for clean slot selection.
-
-### Hotkeys & Headless CLI
-- **Nitro / Predator Sense Key** (or configurable global hotkey): Show / hide PreySense.
-- **Nitro/Predator + `1`–`5`**: Switch directly to supported performance modes (Eco / Quiet / Balanced / Performance / Turbo).
-- **Nitro/Predator + `R`**: Toggle the on-screen HUD overlay.
-- **Headless CLI**: `PreySense.exe --mode <quiet|balanced|performance|turbo|eco>`, `--fan <auto|max>`, `--battery-limit <80|100>`, `--minimized`, `--apply-lighting`.
+### Advanced GPU MUX, Lazy NVAPI Clocks & Per-Game Profiles
+- **Complete Display MUX Suite**: Supports **Auto (NVIDIA DDS)**, **Hybrid (Optimus)**, **Advanced Optimus**, **dGPU Only** (with hardware capability guard against black-screen boots), and **iGPU Only** — plus automatic passive boot recovery if GPU/MUX state settles late after startup.
+- **Lazy NVAPI Clock & Memory Offsets**: Applies core/VRAM offsets and NVML frequency ceilings on demand without waking the discrete GPU from D3cold sleep.
+- **Per-Game Tuning (`GameLaunchWatcher`)**: Auto-scans Steam, Epic Games, GOG, and Xbox games; automatically switches performance mode, CPU boost, GPU limits, fan profile, Win-Key Lock, and keyboard lighting on launch and restores everything on exit.
 
 ### RGB Keyboard & Lighting Control
 <p align="center">
-  <img src="pics/Lighting.png" alt="PreySense RGB Keyboard Lighting" width="450">
+  <img src="pics/Lighting.png" alt="Nitro-Controller RGB Keyboard Lighting" width="450">
 </p>
-- Multi-zone RGB keyboard customization across Acer EC, HID, and OEM USB lighting transports with static colors, breathing, wave, zoom, and neon effects.
-- Per-mode keyboard color profiles, lighting direction controls, dynamic bar sync, and lid logo / chassis light bar controls on supported Predator models.
+
+- Multi-zone RGB keyboard customization across Acer EC, HID, and OEM USB transports with Static, Breathing, Wave, Zoom, Neon, and per-mode color profiles.
+- **Turn Off With Display**: Instantly turns off keyboard lighting when the display sleeps and restores it on wake with zero CPU usage.
+- Lid logo & chassis light bar controls on supported Predator models.
+
+### Platform Power, Audio & System Maintenance
+<p align="center">
+  <img src="pics/Platform-Settings.png" alt="Nitro-Controller Platform Settings" width="450">
+</p>
+
+- **DTS:X Ultra & TrueHarmony Audio**: Dynamic preset discovery and switching (including `APO4-*` endpoint presets) when supported by your audio stack.
+- **Battery Health Limiter & One-Time 100% Charge**: Hardware 80% charge cap on AC with a one-click travel override that automatically re-enables 80% once full or unplugged.
+- **Auto Display Refresh Rate & LCD Overdrive**: Drops panel refresh rate to 60 Hz on battery and restores high refresh rates on AC; toggles LCD Overdrive on supported panels.
+- **Acer OEM Services Debloater**: Disables heavy OEM background services (`AcerCareCenter`, `PredatorSenseService`, `AcerAgent`) to reclaim RAM and CPU.
+- **USB Power-Off Charging, Boot Sound & JSON Backup**: Dynamic capability detection plus one-click settings & sanitized diagnostic bundle export.
+
+### Anti-Cheat-Safe In-Game HUD Overlay & OSD
+<p align="center">
+  <img src="pics/Overlay.png" alt="Nitro-Controller In-Game Overlay" width="450">
+</p>
+<p align="center">
+  <img src="pics/Metrics.png" alt="Nitro-Controller Telemetry Metrics" width="450">
+</p>
+
+- Lightweight Win32 / DWM layered borderless HUD (no DLL injection or Direct3D hooking — 100% anti-cheat safe).
+- Real-time CPU/GPU temperatures, clocks, fan RPM, wattage, VRAM, ETW FPS, **1% / 0.1% lows**, and frametime graph.
+- **Hotkeys & Headless CLI**:
+  - **Nitro / Predator Key** or global `Ctrl+Alt+P`: Show / hide Nitro-Controller.
+  - **Nitro/Predator + `1`–`5`**: Switch performance modes.
+  - **Nitro/Predator + `R`**: Toggle HUD overlay.
+  - **CLI**: `PreySense.exe --mode <quiet|balanced|performance|turbo|eco>`, `--fan <auto|max>`, `--battery-limit <80|100>`, `--minimized`, `--apply-lighting`.
+
+### Multi-Language Support
+Full UI and tooltip localization in 6 languages: **English (`en-US`)**, **Türkçe (`tr-TR`)**, **简体中文 (`zh-CN`)**, **हिन्दी (`hi-IN`)**, **Español (`es-ES`)**, and **Français (`fr-FR`)**.
 
 ---
 
 ## Architecture
 
-PreySense is built on .NET 10 and C# 13, structured into clean, decoupled modules:
-
-- **PreySense.Core**: Hardware abstraction layer, Acer WMI EC communications, NVML/NVAPI GPU controls, native Windows power telemetry, Smart Boost engine, bi-directional fan calibration, and monotone cubic mathematical solvers.
-- **PreySense.Frontend**: Modern WPF interface featuring CommunityToolkit MVVM, real-time Acrylic/Mica backdrops, reactive data bindings, full multi-language localization, and interactive tooltips.
-- **PreySense.Overlay**: Lightweight Win32/DWM layered borderless HUD renderer with ETW FPS, 1%/0.1% lows, and frametime graph.
-- **PreySense.Tests**: Automated MSTest suite verifying mathematical solvers, config serialization, WMI/EC/HID/USB lighting schemas, updater/watchdog safety, localization dictionaries, and hardware safety bounds.
+Built on **.NET 10** and **C# 13**:
+- **`PreySense.Core`**: Hardware abstraction layer, Acer WMI & Compal Direct-EC controllers, NVML/NVAPI GPU control, PawnIO MSR/SMU telemetry, SmartBoost engine, `DisplayPowerWatcher`, `FanGuardWatchdog`, fan calibration, and monotone cubic solvers.
+- **`PreySense.Frontend`**: Modern WPF UI with CommunityToolkit MVVM, Windows 11 DWM Acrylic/Mica/Aero blur & WinUI 3 solid fallback, native OSD toasts & SMTC media flyout, and 6-language localization.
+- **`PreySense.Overlay`**: Lightweight Win32/DWM layered borderless HUD with ETW FPS and frametime graph.
+- **`PreySense.Tests`**: Automated MSTest suite covering thermal/fan/SmartBoost safety bounds, WMI/Direct-EC protocols, GPU MUX, config serialization, localization completeness, and release packaging.
 
 ---
 
 ## Requirements
 
-- Windows 10 (21H2+) or Windows 11 (22H2+ recommended for Acrylic effects) 64-bit.
-- Acer Predator or Acer Nitro laptop.
-- NVIDIA GeForce GTX / RTX laptop GPU (for GPU features).
-- Administrator privileges (required for WMI and EC hardware access).
-- No external runtime installations required (packaged as a self-contained single-file executable).
+- Windows 10 (21H2+) or Windows 11 (22H2+ recommended for Acrylic/Mica blur) 64-bit.
+- Acer Nitro or Acer Predator laptop.
+- Administrator privileges (required for WMI/EC hardware access).
+- Zero external runtime dependencies (distributed as a self-contained single-file executable, plus a lightweight framework-dependent build).
 
 ---
 
-## Building from Source
+## Building & Testing from Source
 
-To compile PreySense locally, install the .NET 10 SDK:
+Install the **.NET 10 SDK**, then run:
 
 ```powershell
+# Build self-contained single-file executable (outputs to dist\PreySense.exe)
 powershell -NoProfile -ExecutionPolicy Bypass -File .github\publish.ps1
-```
 
-The self-contained, single-file binary will be generated at:
-```
-publish\PreySense.exe
-```
-
----
-
-## Running Automated Tests
-
-Execute the full automated test suite:
-
-```powershell
-dotnet test PreySense.Tests\PreySense.Tests.csproj
+# Run the full automated test suite
+dotnet test PreySense.Tests\PreySense.Tests.csproj -c Release
 ```
 
 ---
 
-## Upstream Attribution and Credits
+## Attribution & License
 
-PreySense originated as a community fork of reverse-engineered PredatorSense tooling. Over 95% of the codebase has since been redesigned and rewritten from the ground up to establish an enterprise-grade .NET 10 modular architecture.
-
-We gratefully acknowledge:
-- The Acer Community and hardware reverse-engineering contributors for documenting Acer WMI and EC registers.
-- The open-source hardware monitoring ecosystem (LibreHardwareMonitor, NVAPIWrapper) for hardware documentation and low-level protocol research.
-
----
-
-## License
-
-PreySense is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+`PreySense-Nitro (Nitro-Controller)` originated from community Acer Predator/Nitro WMI & EC tooling and has been extensively rewritten into a modern .NET 10 architecture. Licensed under the **MIT License** — see [LICENSE](LICENSE).

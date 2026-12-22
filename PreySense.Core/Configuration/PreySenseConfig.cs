@@ -78,6 +78,12 @@ namespace PreySense.Core.Configuration
         /// <summary>Whether liquid glass (DWM acrylic blur) effect is enabled on application windows.</summary>
         public bool GlassEffect { get; set; } = false;
 
+        /// <summary>DWM blur backdrop style when GlassEffect is enabled: Acrylic, Mica, MicaAlt, or BlurBehind.</summary>
+        public string GlassBackdropStyle { get; set; } = "Acrylic";
+
+        /// <summary>Tint opacity percentage (5-85) for the translucent glass backdrop.</summary>
+        public int GlassOpacityPercent { get; set; } = 35;
+
         /// <summary>Whether dynamic CPU thermal throttle prevention (Smart Boost) is enabled.</summary>
         public bool SmartBoostEnabled { get; set; } = true;
 
@@ -116,6 +122,12 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Show a WinUI 3 on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled.</summary>
         public bool LockKeyOsdEnabled { get; set; } = true;
+
+        /// <summary>Show a top-left frosted glass media player flyout when media keys are pressed.</summary>
+        public bool MediaFlyoutEnabled { get; set; } = true;
+
+        /// <summary>Automatically show the media player flyout when a track or playback state changes on its own (default off).</summary>
+        public bool MediaFlyoutAutoShowOnTrackChange { get; set; } = false;
     }
 
     public sealed class DisplayConfig
@@ -670,6 +682,7 @@ namespace PreySense.Core.Configuration
         public int Brightness { get; set; } = 100;
         public int Speed { get; set; } = 50;
         public int BacklightTimeoutSeconds { get; set; } = 30;
+        public bool TurnOffWithDisplay { get; set; } = false;
         public string SelectedColorHex { get; set; } = "#00AEC7";
         public int SelectedZone { get; set; } = 1;
         public bool SyncZones { get; set; } = false;

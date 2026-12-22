@@ -373,9 +373,9 @@ namespace PreySense.Frontend.Services
                         var dialog = new Views.CustomModalDialog
                         {
                             Owner = Application.Current.MainWindow,
-                            Title = "PreySense",
+                            Title = "Nitro-Controller",
                             HeaderSubtitle = LocalizationService.Translate(" — Update Check"),
-                            Message = LocalizationService.Translate("PreySense could not connect to GitHub. Please check your internet connection."),
+                            Message = LocalizationService.Translate("Nitro-Controller could not connect to GitHub. Please check your internet connection."),
                             ConfirmText = LocalizationService.Translate("OK"),
                             ShowCancelButton = false
                         };
@@ -398,13 +398,13 @@ namespace PreySense.Frontend.Services
                     return false;
 
                 string msg = info.CanAutoInstall
-                    ? LocalizationService.Format("Version {0} of PreySense is available (SHA-256 verified update ready).", info.LatestTag)
-                    : LocalizationService.Format("Version {0} of PreySense is available. Open GitHub Releases to download manually.", info.LatestTag);
+                    ? LocalizationService.Format("Version {0} of Nitro-Controller is available (SHA-256 verified update ready).", info.LatestTag)
+                    : LocalizationService.Format("Version {0} of Nitro-Controller is available. Open GitHub Releases to download manually.", info.LatestTag);
 
                 var dialog = new Views.CustomModalDialog
                 {
                     Owner = mw,
-                    Title = $"PreySense — {LocalizationService.Translate("Update Available")}",
+                    Title = $"Nitro-Controller — {LocalizationService.Translate("Update Available")}",
                     HeaderSubtitle = $" — {LocalizationService.Translate("Update Available")}",
                     Message = msg,
                     ConfirmText = LocalizationService.Translate(info.CanAutoInstall ? "Update Now" : "Download"),
@@ -437,9 +437,9 @@ namespace PreySense.Frontend.Services
                     var dlg = new Views.CustomModalDialog
                     {
                         Owner = Application.Current?.MainWindow,
-                        Title = $"PreySense — {LocalizationService.Translate("Downloading Update")}",
+                        Title = $"Nitro-Controller — {LocalizationService.Translate("Downloading Update")}",
                         HeaderSubtitle = $" — {LocalizationService.Translate("Downloading Update")}",
-                        Message = LocalizationService.Format("Downloading PreySense {0}...", info.LatestTag),
+                        Message = LocalizationService.Format("Downloading Nitro-Controller {0}...", info.LatestTag),
                         CancelText = LocalizationService.Translate("Cancel"),
                         ShowConfirmButton = false,
                         ShowCancelButton = true,
@@ -580,9 +580,9 @@ namespace PreySense.Frontend.Services
                 var dialog = new Views.CustomModalDialog
                 {
                     Owner = Application.Current.MainWindow,
-                    Title = "PreySense",
+                    Title = "Nitro-Controller",
                     HeaderSubtitle = LocalizationService.Translate(" — Update Check"),
-                    Message = LocalizationService.Format("PreySense is up to date (v{0}).", CurrentVersion),
+                    Message = LocalizationService.Format("Nitro-Controller is up to date (v{0}).", CurrentVersion),
                     ConfirmText = LocalizationService.Translate("OK"),
                     ShowCancelButton = false
                 };

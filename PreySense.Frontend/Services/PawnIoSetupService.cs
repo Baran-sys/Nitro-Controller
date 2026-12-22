@@ -151,10 +151,10 @@ public static class PawnIoSetupService
             var dialog = new Views.CustomModalDialog
             {
                 Owner = owner,
-                Title = $"PreySense — {LocalizationService.Translate("PawnIO Driver Required")}",
+                Title = $"Nitro-Controller — {LocalizationService.Translate("PawnIO Driver Required")}",
                 HeaderSubtitle = $" — {LocalizationService.Translate("PawnIO Driver Required")}",
                 Message = LocalizationService.Translate(
-                    "PawnIO is not installed on this PC. PreySense uses the official Microsoft-signed, anti-cheat-safe PawnIO driver for CPU telemetry, power limits (PL1/PL2), and PROCHOT control.\n\nWould you like to download and install PawnIO now?"),
+                    "PawnIO is not installed on this PC. Nitro-Controller uses the official Microsoft-signed, anti-cheat-safe PawnIO driver for CPU telemetry, power limits (PL1/PL2), and PROCHOT control.\n\nWould you like to download and install PawnIO now?"),
                 ConfirmText = LocalizationService.Translate("Install PawnIO"),
                 CancelText = LocalizationService.Translate("Continue Without"),
                 ShowCancelButton = true
@@ -211,7 +211,7 @@ public static class PawnIoSetupService
                 var dlg = new Views.CustomModalDialog
                 {
                     Owner = Application.Current?.MainWindow,
-                    Title = $"PreySense — {LocalizationService.Translate("Installing PawnIO")}",
+                    Title = $"Nitro-Controller — {LocalizationService.Translate("Installing PawnIO")}",
                     HeaderSubtitle = $" — {LocalizationService.Translate("Installing PawnIO")}",
                     Message = LocalizationService.Translate("Downloading official PawnIO installer..."),
                     CancelText = LocalizationService.Translate("Cancel"),

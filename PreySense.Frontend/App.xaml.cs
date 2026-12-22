@@ -22,7 +22,38 @@ namespace PreySense.Frontend
         private static int _hardwareShutdownDone;
         private nint _direct3D11Module;
         private PreySense.Core.Services.FanGuardHost? _fanGuardHost;
+        private readonly object _fanGuardSync = new();
+        private volatile bool _fanGuardDesired;
         private ViewModels.MainViewModel? _mainViewModel;
+        internal static Services.MediaSessionService? MediaSession { get; private set; }
+
+        private void SyncFanGuardState(bool needed)
+        {
+            _fanGuardDesired = needed;
+            _ = Task.Run(() =>
+            {
+                lock (_fanGuardSync)
+                {
+                    var host = _fanGuardHost;
+                    if (host is null || _exiting)
+                        return;
+
+                    if (_fanGuardDesired)
+                    {
+                        if (!host.IsRunning)
+                            host.TryStart();
+                    }
+                    else
+                    {
+                        if (host.IsRunning)
+                        {
+                            host.Stop();
+                            AppLogger.Log("[FanGuard] Stopped watchdog child (fans returned to Auto).");
+                        }
+                    }
+                }
+            });
+        }
 
         internal void NotifySleepState(bool enteringSleep)
         {
@@ -80,7 +111,11 @@ namespace PreySense.Frontend
             if (fromUiThread)
             {
                 try { Views.ModeToastWindow.Shutdown(); } catch { }
+                try { Views.MediaFlyoutWindow.Shutdown(); } catch { }
             }
+
+            try { MediaSession?.Dispose(); } catch { }
+            MediaSession = null;
 
             try { PreySense.Battery.KeepAwakeController.ReleaseAll(); } catch { }
             try { _fanGuardHost?.Dispose(); } catch { }
@@ -96,7 +131,7 @@ namespace PreySense.Frontend
         {
             if (e.Key != System.Windows.Input.Key.Escape || sender is not Window window)
                 return;
-            if (window is Views.ModeToastWindow)
+            if (window is Views.ModeToastWindow or Views.MediaFlyoutWindow)
                 return;
             if (window is Views.CustomModalDialog modal && !modal.AllowClose)
                 return;
@@ -263,7 +298,7 @@ namespace PreySense.Frontend
             if (_failureReported) return;
             _failureReported = true;
             string report = Services.StartupDiagnostics.CreateReport(exception);
-            try { MessageBox.Show(report, "PreySense could not start", MessageBoxButton.OK, MessageBoxImage.Error); }
+            try { MessageBox.Show(report, "Nitro-Controller could not start", MessageBoxButton.OK, MessageBoxImage.Error); }
             catch { /* Logging must still work when Windows cannot display a dialog. */ }
         }
 
@@ -294,6 +329,52 @@ namespace PreySense.Frontend
             if (TryHandleHeadlessCli(e.Args))
             {
                 Shutdown(0);
+                return;
+            }
+
+            int testMediaIdx = Array.FindIndex(e.Args, a => string.Equals(a, "--test-media", StringComparison.OrdinalIgnoreCase));
+            if (testMediaIdx >= 0)
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                Services.LocalizationService.Initialize();
+                Services.ThemeManager.LoadAndApply();
+                Services.ThemeManager.RefreshWindowsAccent();
+                var svc = new Services.MediaSessionService();
+                Views.MediaFlyoutWindow.AttachService(svc);
+                svc.Start();
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(350);
+                    var snap = svc.GetCurrentSnapshotNow()
+                        ?? new Services.MediaSnapshot("Spotify.exe", "Spotify", null, "1% Battery Girl", "Sān-Z", false, true, true, null, 0, 1);
+                    Views.MediaFlyoutWindow.ShowSnapshot(snap, 4500);
+                });
+                var exitTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(4500) };
+                exitTimer.Tick += (_, _) =>
+                {
+                    exitTimer.Stop();
+                    Views.MediaFlyoutWindow.Shutdown();
+                    svc.Dispose();
+                    Shutdown(0);
+                };
+                exitTimer.Start();
+                return;
+            }
+
+            int testOsdIdx = Array.FindIndex(e.Args, a => string.Equals(a, "--test-osd", StringComparison.OrdinalIgnoreCase));
+            if (testOsdIdx >= 0)
+            {
+                int percent = 50;
+                if (testOsdIdx + 1 < e.Args.Length && int.TryParse(e.Args[testOsdIdx + 1], out int parsed))
+                    percent = Math.Clamp(parsed, 0, 100);
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                Services.LocalizationService.Initialize();
+                Services.ThemeManager.LoadAndApply();
+                Services.ThemeManager.RefreshWindowsAccent();
+                Views.ModeToastWindow.ShowKeyboardBrightness(percent);
+                var exitTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(3500) };
+                exitTimer.Tick += (_, _) => { exitTimer.Stop(); Views.ModeToastWindow.Shutdown(); Shutdown(0); };
+                exitTimer.Start();
                 return;
             }
 
@@ -384,9 +465,42 @@ namespace PreySense.Frontend
             var mainWindow = new MainWindow();
             MainWindow = mainWindow;
             _mainViewModel = mainWindow.DataContext as ViewModels.MainViewModel;
+
+            // Prepare out-of-process FanGuard watchdog (started on-demand only when custom/manual fan override is active).
+            _fanGuardHost = new PreySense.Core.Services.FanGuardHost();
+            if (_mainViewModel is not null)
+                _mainViewModel.FanGuardDemandHandler = SyncFanGuardState;
+
             // Hidden launches must initialize without waiting for WPF Loaded.
             _mainViewModel?.NotifyApplicationReady();
+            if (_mainViewModel is { RequiresFanGuard: true })
+                SyncFanGuardState(true);
+
             Services.OverlayBridge.StartIfNeeded();
+
+            // Start Windows SMTC media watcher only when enabled (on-demand when toggled on in Settings).
+            try
+            {
+                var generalCfg = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().General;
+                var mediaSvc = new Services.MediaSessionService
+                {
+                    AutoShowOnTrackChange = generalCfg.MediaFlyoutAutoShowOnTrackChange
+                };
+                mediaSvc.MediaChanged += snapshot =>
+                {
+                    if (PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.MediaFlyoutEnabled)
+                        Views.MediaFlyoutWindow.ShowSnapshot(snapshot);
+                };
+                Views.MediaFlyoutWindow.AttachService(mediaSvc);
+                MediaSession = mediaSvc;
+                mediaSvc.Enabled = generalCfg.MediaFlyoutEnabled;
+                if (mediaSvc.Enabled)
+                    mediaSvc.Start();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"MediaSessionService startup failed: {ex.Message}");
+            }
 
             // Background update check scheduled after startup
             _ = Task.Run(async () =>
@@ -400,10 +514,6 @@ namespace PreySense.Frontend
             });
 
             Services.MemoryOptimizer.SchedulePostStartupOptimization();
-
-            // Start out-of-process FanGuard watchdog so abnormal crashes restore EC fans to Auto within 5s.
-            _fanGuardHost = new PreySense.Core.Services.FanGuardHost();
-            _fanGuardHost.TryStart();
 
             if (startMinimized)
             {

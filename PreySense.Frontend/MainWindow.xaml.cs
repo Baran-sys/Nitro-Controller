@@ -194,7 +194,8 @@ namespace PreySense.Frontend
                                 mvm.HandleFnBrightness(delta, "Keyboard");
                         });
                     },
-                    onLockKeyToggled: HandleLockKeyToggled);
+                    onLockKeyToggled: HandleLockKeyToggled,
+                    onMediaKeyPressed: () => App.MediaSession?.NotifyMediaKeyPressed());
             }
             catch { }
 
@@ -207,6 +208,7 @@ namespace PreySense.Frontend
 
             Closed += (s, e) =>
             {
+                CancelHiddenToolWindowCleanup();
                 _windowActivityEvents?.Dispose();
                 _windowActivityEvents = null;
                 _hidArrivalWatcher?.Dispose();
@@ -366,7 +368,14 @@ namespace PreySense.Frontend
                 };
             }
             window.Topmost = true;
-            if (!window.IsVisible) window.Show();
+            if (!window.IsVisible)
+            {
+                Services.FluentWindowAnimator.PrepareWindowEnter(window, fromOffsetYDips: 12.0, fromScale: 0.98);
+                Services.WindowSystemShadow.SuppressBorderNow(window);
+                window.Show();
+                Services.WindowSystemShadow.SuppressBorderNow(window);
+                Services.FluentWindowAnimator.AnimateWindowEnter(window, fromOffsetYDips: 12.0, fromScale: 0.98, durationMs: 195);
+            }
             ForceToForeground(window);
         }
 

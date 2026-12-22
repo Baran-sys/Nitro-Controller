@@ -104,8 +104,14 @@ public partial class MainViewModel
             var applied = ExecuteDriverTuning(plan.Apply);
             if (!applied.Success) return applied;
         }
-        if (plan.CpuBoost is int boost && !(CpuBoostWriter ?? PowerLimitController.SetCpuBoost)(boost))
-            return new(false, "Could not apply CPU boost.");
+        if (plan.CpuBoost is int boost)
+        {
+            BumpSmartBoostEpoch();
+            SmartBoost.SetBaseMode(boost);
+            UpdateSmartBoostDemand();
+            if (!(CpuBoostWriter ?? PowerLimitController.SetCpuBoost)(boost))
+                return new(false, "Could not apply CPU boost.");
+        }
         return new(true, "Applied and read back successfully.");
     }
 

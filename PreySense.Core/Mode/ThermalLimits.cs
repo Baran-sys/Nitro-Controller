@@ -29,13 +29,14 @@ public static class AntiThrottlePolicy
     public static double ComputeCpuBoostFraction(int cpuTempC, int cpuLimitC)
     {
         int limit = Math.Clamp(cpuLimitC, 65, 115);
-        int start = limit - 12;
-        int full = limit - 6;
+        // Tighter band when an external tool lowers PROCHOT below 90C (e.g. 80C ThrottleStop cap).
+        int start = limit < 90 ? limit - 5 : limit - 12;
+        int full = limit < 90 ? limit : limit - 6;
         if (cpuTempC <= start)
             return 0.0;
         if (cpuTempC >= full)
             return 1.0;
-        return (cpuTempC - start) / 6.0;
+        return (cpuTempC - start) / (double)Math.Max(1, full - start);
     }
 
     public static double ComputeGpuBoostFraction(int gpuTempC, int gpuLimitC)

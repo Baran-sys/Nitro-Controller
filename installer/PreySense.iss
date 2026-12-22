@@ -2,8 +2,8 @@
 ; Installs PreySense into Program Files with Admin/SYSTEM ACL protection
 ; so pre-logon SYSTEM boot lighting operates with zero Local Privilege Escalation risk.
 
-#define MyAppName "PreySense"
-#define MyAppVersion "3.5.2"
+#define MyAppName "Nitro-Controller"
+#define MyAppVersion "3.6.0"
 #define MyAppPublisher "Baran-sys"
 #define MyAppURL "https://github.com/Baran-sys/PreySense-Nitro"
 #define MyAppExeName "PreySense.exe"

@@ -118,8 +118,20 @@ namespace PreySense.Frontend.ViewModels
         [NotifyPropertyChangedFor(nameof(GpuModeTileColumns))]
         private bool _isFirmwareGpuMuxSupported;
 
-        public bool ShowDdsGpuTiles => !IsBiosDiscreteGpuActive;
-        public bool ShowIgpuOnlyTile => ShowDdsGpuTiles && !IsGpuNvidiaOnlyActive;
+        private bool _isDdsConfirmedUnsupported;
+        private int _bootGpuRecoveryStarted;
+        internal void SetDdsConfirmedUnsupported(bool unsupported)
+        {
+            if (_isDdsConfirmedUnsupported == unsupported) return;
+            _isDdsConfirmedUnsupported = unsupported;
+            OnPropertyChanged(nameof(ShowDdsGpuTiles));
+            OnPropertyChanged(nameof(ShowIgpuOnlyTile));
+            OnPropertyChanged(nameof(ShowAdvancedOptimusTile));
+            OnPropertyChanged(nameof(GpuModeTileColumns));
+        }
+
+        public bool ShowDdsGpuTiles => !IsBiosDiscreteGpuActive && !_isDdsConfirmedUnsupported;
+        public bool ShowIgpuOnlyTile => !IsBiosDiscreteGpuActive && !IsGpuNvidiaOnlyActive;
         public bool ShowAdvancedOptimusTile => ShowDdsGpuTiles && !IsGpuIgpuOnlyActive;
         internal Func<string>? SystemModelProvider { get; set; }
         private string CurrentSystemModel => SystemModelProvider?.Invoke() ?? PreySense.Core.Hardware.AcerModel.ProductName;
@@ -260,6 +272,28 @@ namespace PreySense.Frontend.ViewModels
             _ = RefreshGpuDeviceModeStateCoreAsync(attempts: 1, duringSwitch: false, expectedDisabled: null, passive: true);
         }
 
+        internal async Task RecoverBootGpuDiscoveryAsync(int[]? retryDelaysMs = null)
+        {
+            if (System.Threading.Interlocked.CompareExchange(ref _bootGpuRecoveryStarted, 1, 0) != 0)
+                return;
+
+            int[] delays = retryDelaysMs ?? [1000, 2000, 3000, 5000, 8000];
+            foreach (int delayMs in delays)
+            {
+                if (delayMs > 0)
+                    await Task.Delay(delayMs).ConfigureAwait(false);
+
+                if (_disposed || ActiveGpuMuxMode >= 0 || IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive ||
+                    System.Threading.Volatile.Read(ref _gpuSwitchInProgress) != 0)
+                    return;
+
+                if (_isDdsConfirmedUnsupported && IsFirmwareGpuMuxSupported)
+                    return;
+
+                await RefreshGpuDeviceModeStateCoreAsync(attempts: 1, duringSwitch: false, expectedDisabled: null, passive: true).ConfigureAwait(false);
+            }
+        }
+
         // The visible dashboard already receives GPU telemetry. Retry only when that
         // snapshot suggests the dGPU is active, and still require a fresh passive power check before DDS.
         internal void RetryGpuDiscoveryFromTelemetry(PreySense.Core.Services.TelemetrySnapshot snapshot)
@@ -271,7 +305,10 @@ namespace PreySense.Frontend.ViewModels
         private void ApplyDdsStatus(DdsStatus? status)
         {
             if (status is not null)
+            {
                 _lastDdsStatus = status;
+                _isDdsConfirmedUnsupported = !status.IsSupported;
+            }
             if (!IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && status is { IsSupported: true, KmdResponse: 0 })
             {
                 if (status.IsAutomatic) ActiveGpuMuxMode = 1;
@@ -375,6 +412,12 @@ namespace PreySense.Frontend.ViewModels
                 }
                 if (current?.IsSupported != true)
                 {
+                    if (leavingIgpuOnly)
+                    {
+                        SetDdsConfirmedUnsupported(true);
+                        DiagnosticMessage = "GPU mode set to Auto (Hybrid).";
+                        return;
+                    }
                     DiagnosticMessage = "NVIDIA Advanced Optimus is not available.";
                     return;
                 }
@@ -509,7 +552,7 @@ namespace PreySense.Frontend.ViewModels
                         var dialog = new Views.CustomModalDialog
                         {
                             Owner = System.Windows.Application.Current?.MainWindow,
-                            Title = "PreySense • dGPU Processes Active",
+                            Title = "Nitro-Controller • dGPU Processes Active",
                             HeaderSubtitle = " • Switch to iGPU Only",
                             Message = $"The following processes are currently using the dGPU:\n\n{names}\n\nSwitching to iGPU-only mode may interrupt or close GPU workloads. Do you still want to switch?",
                             ConfirmText = "Switch Anyway",
@@ -558,7 +601,7 @@ namespace PreySense.Frontend.ViewModels
                     var dialog = new Views.CustomModalDialog
                     {
                         Owner = System.Windows.Application.Current?.MainWindow,
-                        Title = "PreySense • Discrete GPU Power Cycle",
+                        Title = "Nitro-Controller • Discrete GPU Power Cycle",
                         HeaderSubtitle = " • Discrete GPU Power Cycle",
                         Message = msg,
                         ConfirmText = "OK",
@@ -626,7 +669,7 @@ namespace PreySense.Frontend.ViewModels
             await SetBiosGpuModeAsync(
                 PreySense.Helpers.AcerWmi.GpuMux.Discrete,
                 "Would you like to switch to dGPU Only mode and restart now?",
-                "PreySense • Hardware Discrete GPU",
+                "Nitro-Controller • Hardware Discrete GPU",
                 " • Hardware Display MUX");
         }
 

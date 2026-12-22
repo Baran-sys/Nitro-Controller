@@ -390,11 +390,40 @@ namespace PreySense.Helpers
 
 
 
+        public int? TryReadHardwareKeyboardBrightness()
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetWmiObject();
+                    if (obj == null)
+                        return null;
+
+                    using var inParams = obj.GetMethodParameters("GetGamingKBBacklight");
+                    inParams["gmInput"] = 1u;
+                    using var outParams = obj.InvokeMethod("GetGamingKBBacklight", inParams, null);
+                    if (outParams is null)
+                        return null;
+
+                    if (outParams["gmReturn"] is byte ret && ret != 0)
+                        return null;
+
+                    if (outParams["gmOutput"] is byte[] output && output.Length >= 3 && output[2] <= 100)
+                    {
+                        _brightness = output[2];
+                        return output[2];
+                    }
+                }
+                catch { }
+            }
+
+            return null;
+        }
+
         public int? GetKeyboardBrightness()
         {
-            // RGB is controlled through ENEK HID. ACPI-WMI has no verified
-            // keyboard-brightness contract, so return cached state.
-            return Math.Clamp((int)_brightness, 0, 100);
+            return TryReadHardwareKeyboardBrightness() ?? Math.Clamp((int)_brightness, 0, 100);
         }
 
         public void NoteBrightness(byte brightness)
