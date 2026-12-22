@@ -199,4 +199,150 @@ public class HybridDriverAndFirmwareTests
         StringAssert.Contains(report, "BoostOverAuto");
         StringAssert.Contains(report, "Present (v0.6)");
     }
+
+    [TestMethod]
+    public void WmiControllerPowerModes_FallsBackToWindowsPowerProfile_WhenWmi0x0BUnsupported()
+    {
+        var synced = new List<(byte Mode, bool AllowSchemeFallback)>();
+        using var wmi = new WmiController
+        {
+            FirmwareProfileOverride = AcerFirmwareProfile.For("Nitro AN515-45R4LZ"),
+            CommandOverride = (_, _) => (false, 1UL),
+            WindowsPowerModeOverride = (mode, fallback) => synced.Add((mode, fallback))
+        };
+
+        var supported = wmi.GetSupportedPowerModes();
+        CollectionAssert.AreEqual(new byte[] { 0x06, 0x00, 0x01, 0x04 }, supported.ToArray());
+        Assert.IsFalse(wmi.IsHardwareOperatingModeSupported);
+
+        Assert.IsTrue(wmi.SetPowerMode(0x04));
+        Assert.IsTrue(wmi.TryGetPowerProfile(out byte current));
+        Assert.AreEqual((byte)0x04, current);
+
+        Assert.IsTrue(wmi.SetPowerMode(0x00));
+        Assert.IsTrue(wmi.TryGetPowerProfile(out current));
+        Assert.AreEqual((byte)0x00, current);
+
+        Assert.HasCount(2, synced);
+        Assert.AreEqual(((byte)0x04, true), synced[0]);
+        Assert.AreEqual(((byte)0x00, true), synced[1]);
+    }
+
+    [TestMethod]
+    public void WmiControllerPowerModes_FallsBackCleanly_WhenReadOnlyWmiStubRejectsSet()
+    {
+        var synced = new List<(byte Mode, bool AllowSchemeFallback)>();
+        using var wmi = new WmiController
+        {
+            FirmwareProfileOverride = AcerFirmwareProfile.Generic,
+            CommandOverride = (method, input) =>
+            {
+                if (method == AcerWmi.GamingMethods.GetMiscSetting && input == 0x0Bul)
+                    return (true, 0x0100UL); // Read-only stub always returns Balanced
+                return (false, 1UL);
+            },
+            WindowsPowerModeOverride = (mode, fallback) => synced.Add((mode, fallback))
+        };
+
+        Assert.IsTrue(wmi.SetPowerMode(0x04));
+        Assert.IsFalse(wmi.IsHardwareOperatingModeSupported);
+        Assert.IsTrue(wmi.TryGetPowerProfile(out byte current));
+        Assert.AreEqual((byte)0x04, current);
+        Assert.AreEqual(((byte)0x04, true), synced.Single());
+    }
+
+    [TestMethod]
+    public void WmiControllerPowerModes_PreservesHardwareWmiAndStrictTurboRejection()
+    {
+        byte hwMode = 0x01;
+        var synced = new List<(byte Mode, bool AllowSchemeFallback)>();
+        using var wmi = new WmiController
+        {
+            FirmwareProfileOverride = AcerFirmwareProfile.Generic,
+            CommandOverride = (method, input) =>
+            {
+                if (method == AcerWmi.GamingMethods.GetMiscSetting && input == 0x000Aul)
+                    return (true, 0x7300UL); // Eco(6)+Turbo(5)+Perf(4)+Bal(1)+Quiet(0)
+                if (method == AcerWmi.GamingMethods.GetMiscSetting && input == 0x0Bul)
+                    return (true, (ulong)hwMode << 8);
+                if (method == AcerWmi.GamingMethods.SetMiscSetting && (input & 0xFF) == 0x0B)
+                {
+                    byte requested = (byte)((input >> 8) & 0xFF);
+                    if (requested == 0x05)
+                        return (false, 1UL); // EC rejects Turbo on battery
+                    hwMode = requested;
+                    return (true, 0UL);
+                }
+                return (false, 1UL);
+            },
+            WindowsPowerModeOverride = (mode, fallback) => synced.Add((mode, fallback))
+        };
+
+        Assert.IsTrue(wmi.IsHardwareOperatingModeSupported);
+        Assert.IsTrue(wmi.SetPowerMode(0x04));
+        Assert.IsTrue(wmi.TryGetPowerProfile(out byte current));
+        Assert.AreEqual((byte)0x04, current);
+        Assert.AreEqual(((byte)0x04, false), synced.Single());
+
+        // Strict Turbo rejection must remain false on hardware-capable models.
+        Assert.IsFalse(wmi.SetPowerMode(0x05));
+        Assert.IsTrue(wmi.IsHardwareOperatingModeSupported);
+    }
+
+    [TestMethod]
+    public void AcerFirmwareProfile_MatchesAttachedSkuSuffix_AndRespectsNoWmiModes()
+    {
+        var skuProfile = AcerFirmwareProfile.For("Nitro ANV15-51R4LZ", ecHidPresent: false);
+        Assert.AreEqual("ANV15-51", skuProfile.ModelCode);
+        Assert.AreEqual("ZYP", skuProfile.Board);
+
+        var liteProfile = AcerFirmwareProfile.For("Nitro NL16-71G");
+        Assert.IsFalse(liteProfile.WmiOperatingModesSupported);
+
+        using var wmi = new WmiController
+        {
+            FirmwareProfileOverride = liteProfile,
+            CommandOverride = (_, _) => throw new InvalidOperationException("Should not probe WMI 0x0B when profile disables WMI operating modes."),
+            WindowsPowerModeOverride = (_, _) => { }
+        };
+
+        Assert.IsFalse(wmi.IsHardwareOperatingModeSupported);
+        Assert.IsTrue(wmi.SetPowerMode(0x04));
+        Assert.IsTrue(wmi.TryGetPowerProfile(out byte mode));
+        Assert.AreEqual((byte)0x04, mode);
+    }
+
+    [TestMethod]
+    public void WmiControllerPowerModes_DetectsSilentNoOpZeroStub_AndSwitchesToFallback()
+    {
+        var synced = new List<(byte Mode, bool AllowSchemeFallback)>();
+        using var wmi = new WmiController
+        {
+            FirmwareProfileOverride = AcerFirmwareProfile.For("Nitro AN515-45"),
+            // Legacy ACPI DSDT stub returns 0x0000 (status=0, mode=0x00) for all unimplemented misc indexes.
+            CommandOverride = (_, _) => (true, 0UL),
+            WindowsPowerModeOverride = (mode, fallback) => synced.Add((mode, fallback))
+        };
+
+        Assert.IsTrue(wmi.SetPowerMode(0x04));
+        Assert.IsFalse(wmi.IsHardwareOperatingModeSupported);
+        Assert.IsTrue(wmi.TryGetPowerProfile(out byte current));
+        Assert.AreEqual((byte)0x04, current);
+        Assert.AreEqual(((byte)0x04, true), synced.Single());
+
+        // Subsequent switches stay in software fallback without reverting to stub 0x00.
+        Assert.IsTrue(wmi.SetPowerMode(0x01));
+        Assert.IsTrue(wmi.TryGetPowerProfile(out current));
+        Assert.AreEqual((byte)0x01, current);
+    }
+
+    [TestMethod]
+    public void WindowsPowerPolicy_MapsModesToBuiltInSchemes()
+    {
+        Assert.AreEqual(WindowsPowerPolicy.SchemePowerSaver, WindowsPowerPolicy.PowerSchemeForMode(0x00));
+        Assert.AreEqual(WindowsPowerPolicy.SchemePowerSaver, WindowsPowerPolicy.PowerSchemeForMode(0x06));
+        Assert.AreEqual(WindowsPowerPolicy.SchemeBalanced, WindowsPowerPolicy.PowerSchemeForMode(0x01));
+        Assert.AreEqual(WindowsPowerPolicy.SchemeHighPerformance, WindowsPowerPolicy.PowerSchemeForMode(0x04));
+        Assert.AreEqual(WindowsPowerPolicy.SchemeHighPerformance, WindowsPowerPolicy.PowerSchemeForMode(0x05));
+    }
 }

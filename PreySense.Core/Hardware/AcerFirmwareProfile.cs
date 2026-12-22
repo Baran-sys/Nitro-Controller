@@ -43,9 +43,11 @@ public sealed record AcerFirmwareProfile
         if (string.IsNullOrWhiteSpace(model))
             return Generic;
 
-        string? code = KnownModels.FirstOrDefault(c =>
-            Regex.IsMatch(model, $"(?<![A-Za-z0-9]){Regex.Escape(c)}(?![A-Za-z0-9])",
-                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+        string? code = KnownModels
+            .OrderByDescending(c => c.Length)
+            .FirstOrDefault(c =>
+                Regex.IsMatch(model, $"(?<![A-Za-z0-9]){Regex.Escape(c)}(?![0-9])",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
 
         if (code is null)
             return Generic;

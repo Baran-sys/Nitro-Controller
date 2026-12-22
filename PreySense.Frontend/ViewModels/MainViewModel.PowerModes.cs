@@ -674,6 +674,12 @@ namespace PreySense.Frontend.ViewModels
             OnPropertyChanged(nameof(IsEcoOrQuietActive));
             OnPropertyChanged(nameof(EcoOrQuietModeName));
             OnPropertyChanged(nameof(EcoOrQuietModeParam));
+            OnPropertyChanged(nameof(IsTurboModeSupported));
+            OnPropertyChanged(nameof(IsTurboSupported));
+            OnPropertyChanged(nameof(SupportedModeTileColumns));
+            OnPropertyChanged(nameof(AvailableSourceProfileNames));
+            OnPropertyChanged(nameof(SelectedAcPowerModeName));
+            OnPropertyChanged(nameof(SelectedBatteryPowerModeName));
         }
 
         private void UpdateModeName(byte mode)

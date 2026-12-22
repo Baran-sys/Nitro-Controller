@@ -20,6 +20,12 @@ namespace PreySense.Helpers
         private ManagementObject? _cachedBatteryObj;
         private ManagementEventWatcher? _powerSourceWatcher;
         private System.Collections.Generic.IReadOnlyList<byte>? _cachedSupportedPowerModes;
+        private bool? _wmiOperatingModesSupported;
+        private bool _wmiSupportedMaskConfirmed;
+        private bool _softwareFallbackActive;
+        private byte _softwarePowerMode = 0x01;
+        private static readonly System.Collections.Generic.IReadOnlyList<byte> SoftwareFallbackPowerModes =
+            Array.AsReadOnly(new byte[] { 0x06, 0x00, 0x01, 0x04 });
         private bool? _dustDefenderSupported;
         private ulong? _resolvedGpuTempSensorId;
         private System.Collections.Generic.IReadOnlyList<AcerSensorId>? _cachedSupportedSensors;
@@ -60,6 +66,11 @@ namespace PreySense.Helpers
         private bool _lastSetGpuManualZero = false;
         private bool _safeQuietIdleActive = false;
         internal Func<string, ulong, (bool success, ulong output)>? CommandOverride { get; set; }
+        internal Action<byte, bool>? WindowsPowerModeOverride { get; set; }
+        public bool IsHardwareOperatingModeSupported =>
+            !_softwareFallbackActive
+            && ((_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
+                || ProbeWmiOperatingModesSupported());
         private byte _safeQuietIdleUserMode = 0x01;
         private byte _safeQuietIdleBaseMode = 0x01;
         private Color[] _zoneColors = new Color[4] { 
@@ -155,6 +166,8 @@ namespace PreySense.Helpers
                 try { _cachedBatteryObj?.Dispose(); } catch { }
                 _cachedBatteryObj = null;
                 _cachedSupportedPowerModes = null;
+                _wmiOperatingModesSupported = null;
+                _wmiSupportedMaskConfirmed = false;
                 _dustDefenderSupported = null;
                 _resolvedGpuTempSensorId = null;
                 _cachedSupportedSensors = null;
@@ -772,6 +785,9 @@ namespace PreySense.Helpers
 
         public bool SetQuietIdleBase(bool enable, byte userPowerMode, byte quietBaseMode = 0x01)
         {
+            if (!IsHardwareOperatingModeSupported)
+                return false;
+
             if (enable)
             {
                 if (quietBaseMode is not (0x00 or 0x01 or 0x06)
@@ -923,6 +939,51 @@ namespace PreySense.Helpers
             }
         }
 
+        private bool ProbeWmiOperatingModesSupported()
+        {
+            lock (_lock)
+            {
+                if (_wmiOperatingModesSupported.HasValue)
+                    return _wmiOperatingModesSupported.Value;
+            }
+
+            if (FirmwareProfile.WmiOperatingModesSupported == false)
+            {
+                lock (_lock)
+                    _wmiOperatingModesSupported = false;
+                return false;
+            }
+
+            var (maskOk, maskOut) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x000Aul);
+            if (maskOk)
+            {
+                byte mask = (byte)((maskOut >> 8) & 0xFF);
+                if (PreySense.Mode.ProfileManager.ParseSupportedProfilesMask(mask).Count > 0)
+                {
+                    lock (_lock)
+                    {
+                        _wmiOperatingModesSupported = true;
+                        _wmiSupportedMaskConfirmed = true;
+                    }
+                    return true;
+                }
+            }
+
+            var (readOk, readOut) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x0Bul);
+            byte currentMode = (byte)((readOut >> 8) & 0xFF);
+            if (readOk && IsKnownOperatingMode(currentMode))
+            {
+                lock (_lock)
+                    _wmiOperatingModesSupported = true;
+                return true;
+            }
+
+            lock (_lock)
+                _wmiOperatingModesSupported = false;
+            AppLogger.Log($"WMI operating modes (0x000A/0x0B) are not supported on '{AcerModel.ProductName}'; using Windows power profile fallback.");
+            return false;
+        }
+
         private System.Collections.Generic.IReadOnlyList<byte> ProbeSupportedPowerModes()
         {
             if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
@@ -932,6 +993,14 @@ namespace PreySense.Helpers
                 return hidModes;
             }
 
+            if (FirmwareProfile.WmiOperatingModesSupported == false)
+            {
+                lock (_lock)
+                    _wmiOperatingModesSupported = false;
+                AppLogger.Log($"Supported power modes from Windows fallback (profile '{FirmwareProfile.ModelCode ?? "Generic"}'): [0x06, 0x00, 0x01, 0x04]");
+                return SoftwareFallbackPowerModes;
+            }
+
             var (success, output) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x000Aul);
             if (success)
             {
@@ -939,11 +1008,46 @@ namespace PreySense.Helpers
                 var parsed = PreySense.Mode.ProfileManager.ParseSupportedProfilesMask(mask);
                 if (parsed.Count > 0)
                 {
+                    lock (_lock)
+                    {
+                        _wmiOperatingModesSupported = true;
+                        _wmiSupportedMaskConfirmed = true;
+                    }
                     AppLogger.Log($"Supported power modes from firmware (0x000A mask=0x{mask:X2}): [{string.Join(", ", parsed.Select(m => $"0x{m:X2}"))}]");
                     return parsed;
                 }
             }
-            return PreySense.Mode.ProfileManager.AllModes;
+
+            var (readOk, readOut) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x0Bul);
+            byte currentMode = (byte)((readOut >> 8) & 0xFF);
+            if (readOk && IsKnownOperatingMode(currentMode))
+            {
+                lock (_lock)
+                    _wmiOperatingModesSupported = true;
+                AppLogger.Log($"Supported power modes: 0x000A unimplemented, 0x0B readable (0x{currentMode:X2}); exposing all standard modes.");
+                return PreySense.Mode.ProfileManager.AllModes;
+            }
+
+            lock (_lock)
+                _wmiOperatingModesSupported = false;
+            AppLogger.Log($"Supported power modes: WMI 0x000A/0x0B unsupported on '{AcerModel.ProductName}'; using Windows power profile fallback [0x06, 0x00, 0x01, 0x04].");
+            return SoftwareFallbackPowerModes;
+        }
+
+        private bool ApplySoftwarePowerModeFallback(byte mode)
+        {
+            lock (_lock)
+            {
+                _softwareFallbackActive = true;
+                _safeQuietIdleActive = false;
+                _softwarePowerMode = mode;
+                _safeQuietIdleUserMode = mode;
+                _safeQuietIdleBaseMode = mode;
+                _fanTargetsInvalidated = true;
+            }
+            SyncWindowsPowerMode(mode, allowPowerSchemeFallback: true);
+            AppLogger.Log($"[SetPowerMode-Diag] SUCCESS via Windows power profile fallback: mode=0x{mode:X2}");
+            return true;
         }
 
         public bool SetPowerMode(byte mode)
@@ -960,7 +1064,9 @@ namespace PreySense.Helpers
                 {
                     lock (_lock)
                     {
+                        _softwareFallbackActive = false;
                         _safeQuietIdleActive = false;
+                        _softwarePowerMode = mode;
                         _safeQuietIdleUserMode = mode;
                         _safeQuietIdleBaseMode = mode;
                         _fanTargetsInvalidated = true;
@@ -971,6 +1077,9 @@ namespace PreySense.Helpers
                 }
                 AppLogger.Log($"[SetPowerMode-Diag] EC HID write failed for 0x{mode:X2}; falling back to WMI.");
             }
+
+            if (!ProbeWmiOperatingModesSupported())
+                return ApplySoftwarePowerModeFallback(mode);
 
             ulong payload = (ulong)0x0B | ((ulong)mode << 8);
             AppLogger.Log($"[SetPowerMode-Diag] START: Requesting mode 0x{mode:X2} (Payload: 0x{payload:X8})");
@@ -991,13 +1100,50 @@ namespace PreySense.Helpers
             var (success, rawOutput) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
             AppLogger.Log($"[SetPowerMode-Diag] SendCommand(SetGamingMiscSetting): success={success}, rawOutput=0x{rawOutput:X}");
             if (!success)
+            {
+                // Preserve strict EC rejection reporting for Turbo (0x05) on hardware-capable models.
+                if (mode != 0x05)
+                {
+                    lock (_lock)
+                    {
+                        _wmiOperatingModesSupported = false;
+                        _softwareFallbackActive = true;
+                        _cachedSupportedPowerModes = SoftwareFallbackPowerModes;
+                    }
+                    AppLogger.Log($"[SetPowerMode-Diag] WMI 0x0B write rejected/unsupported for 0x{mode:X2}; switching to Windows power profile fallback.");
+                    return ApplySoftwarePowerModeFallback(mode);
+                }
                 return false;
+            }
+
+            // Detect silent no-op WMI 0x0B stubs on legacy BIOSes (where 0x000A is unsupported
+            // and Get/Set 0x0B both return 0x0000 without actually changing EC operating mode).
+            if (!_wmiSupportedMaskConfirmed && mode != 0x05
+                && TryGetRawEcPowerProfileWmi(out byte verifyMode)
+                && verifyMode != mode)
+            {
+                if (CommandOverride is null)
+                    System.Threading.Thread.Sleep(150);
+                if (TryGetRawEcPowerProfileWmi(out verifyMode) && verifyMode != mode)
+                {
+                    lock (_lock)
+                    {
+                        _wmiOperatingModesSupported = false;
+                        _softwareFallbackActive = true;
+                        _cachedSupportedPowerModes = SoftwareFallbackPowerModes;
+                    }
+                    AppLogger.Log($"[SetPowerMode-Diag] Silent no-op WMI 0x0B stub detected (requested 0x{mode:X2}, readback stuck at 0x{verifyMode:X2}); switching to Windows power profile fallback.");
+                    return ApplySoftwarePowerModeFallback(mode);
+                }
+            }
 
             bool wasSafeQuietIdle;
             lock (_lock)
             {
                 wasSafeQuietIdle = _safeQuietIdleActive;
+                _softwareFallbackActive = false;
                 _safeQuietIdleActive = false;
+                _softwarePowerMode = mode;
                 _safeQuietIdleUserMode = mode;
                 _safeQuietIdleBaseMode = mode;
                 _fanTargetsInvalidated = true;
@@ -1050,6 +1196,13 @@ namespace PreySense.Helpers
 
         public bool TryGetPowerProfileWmi(out byte mode)
         {
+            if (!IsHardwareOperatingModeSupported)
+            {
+                lock (_lock)
+                    mode = _softwarePowerMode;
+                return true;
+            }
+
             bool safeActive;
             byte expectedBaseMode;
             byte userMode;
@@ -1241,8 +1394,20 @@ namespace PreySense.Helpers
             }
         }
 
-        private void SyncWindowsPowerMode(byte acerMode)
+        private void SyncWindowsPowerMode(byte acerMode, bool allowPowerSchemeFallback = false)
         {
+            if (WindowsPowerModeOverride is { } testHook)
+            {
+                testHook(acerMode, allowPowerSchemeFallback);
+                return;
+            }
+
+            if (allowPowerSchemeFallback)
+            {
+                bool schemeApplied = PreySense.Mode.WindowsPowerPolicy.TryApplyPowerSchemeForMode(acerMode);
+                AppLogger.Log($"SyncWindowsPowerMode: mode 0x{acerMode:X2} -> Windows power scheme applied={schemeApplied}");
+            }
+
             int overlayIndex = PreySense.Mode.WindowsPowerPolicy.OverlaySchemeForMode(acerMode);
             ApplyOverlayScheme(overlayIndex);
             AppLogger.Log($"SyncWindowsPowerMode: mode 0x{acerMode:X2} -> overlay {overlayIndex}");
