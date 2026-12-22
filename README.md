@@ -55,6 +55,10 @@
 ## Core Features
 
 ### 1. Direct-EC Fan Engine, Calibration & Silent Idle
+<p align="center">
+  <img src="pics/Fan-Curve.png" alt="Nitro-Controller Fan Curves and Direct-EC Control" width="440"/>
+</p>
+
 - **Compal Direct-EC PWM Control**: Unlocks smooth N-step PWM fan control, sub-2000 RPM quiet profiles, and true **0 RPM Silent Idle** on supported Compal ENE 8051 Acer ECs (e.g., Nitro 5 AN515-58), protected by thermal fail-safes and an on-demand out-of-process `FanGuard` watchdog.
 - **Bi-Directional Calibration & Cubic Splines**: Maps real physical RPM response from 0% to 100% duty (`FanCalibrationService`) and drives smooth, hunt-free curves via monotone cubic spline interpolation (`30°C–100°C`), slew-rate limiting, and PI anti-hunt tracking.
 - **Acoustic Fan Balancing (Cross-Cooling)**: Assists cooling across shared heatpipes with a 200 RPM anti-beat offset to eliminate harmonic fan hum.
