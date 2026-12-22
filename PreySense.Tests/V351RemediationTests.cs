@@ -32,10 +32,10 @@ public class V351RemediationTests
     [TestMethod]
     public void UpdateCheckService_UrlValidation_RejectsUntrustedHosts()
     {
-        Assert.IsTrue(UpdateCheckService.IsAllowedReleasePageUrl("https://github.com/Baran-sys/PreySense-Nitro/releases/tag/v3.5.1"));
-        Assert.IsFalse(UpdateCheckService.IsAllowedReleasePageUrl("http://github.com/Baran-sys/PreySense-Nitro/releases"));
+        Assert.IsTrue(UpdateCheckService.IsAllowedReleasePageUrl("https://github.com/Baran-sys/Nitro-Controller/releases/tag/v3.6.0"));
+        Assert.IsFalse(UpdateCheckService.IsAllowedReleasePageUrl("http://github.com/Baran-sys/Nitro-Controller/releases"));
         Assert.IsFalse(UpdateCheckService.IsAllowedReleasePageUrl("https://evil.example.com/PreySense.exe"));
-        Assert.IsTrue(UpdateCheckService.IsAllowedDownloadUrl("https://github.com/Baran-sys/PreySense-Nitro/releases/download/v3.5.1/PreySense.exe"));
+        Assert.IsTrue(UpdateCheckService.IsAllowedDownloadUrl("https://github.com/Baran-sys/Nitro-Controller/releases/download/v3.6.0/PreySense.exe"));
         Assert.IsTrue(UpdateCheckService.IsAllowedDownloadUrl("https://objects.githubusercontent.com/github-production-release-asset-123/PreySense.exe"));
         Assert.IsFalse(UpdateCheckService.IsAllowedDownloadUrl("https://attacker.tld/PreySense.exe"));
     }

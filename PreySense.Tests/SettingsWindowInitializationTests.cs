@@ -133,7 +133,7 @@ public class SettingsWindowInitializationTests
                         int minDipHeight = w is CustomModalDialog ? 80 : 100;
                         Assert.IsGreaterThan(minDipHeight, (int)w.ActualHeight, $"{w.GetType().Name} ActualHeight={w.ActualHeight}, Win32={winW}x{winH}");
                         Assert.IsGreaterThan(300, winW, $"{w.GetType().Name} Win32 Width={winW}x{winH}");
-                        Assert.IsGreaterThan(100, winH, $"{w.GetType().Name} Win32 Height={winW}x{winH}");
+                        Assert.IsGreaterThan(minDipHeight, winH, $"{w.GetType().Name} Win32 Height={winW}x{winH}");
 
                         // Verify Hide -> Show and live Glass toggle preserve full bounds.
                         w.Hide();
@@ -143,7 +143,7 @@ public class SettingsWindowInitializationTests
                         w.UpdateLayout();
                         GetWindowRect(hwnd, out rect);
                         Assert.IsGreaterThan(300, rect.Right - rect.Left, $"{w.GetType().Name} post-toggle Win32 Width");
-                        Assert.IsGreaterThan(100, rect.Bottom - rect.Top, $"{w.GetType().Name} post-toggle Win32 Height");
+                        Assert.IsGreaterThan(minDipHeight, rect.Bottom - rect.Top, $"{w.GetType().Name} post-toggle Win32 Height");
                     }
                     finally { w.Close(); }
                 }

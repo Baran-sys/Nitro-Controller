@@ -16,9 +16,9 @@ namespace PreySense.Frontend.Services
     {
         public static string CurrentVersion => typeof(UpdateCheckService).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
         public static string DisplayVersion => "v" + CurrentVersion;
-        private const string LatestReleaseApi = "https://api.github.com/repos/Baran-sys/PreySense-Nitro/releases/latest";
-        private const string ReleasesUrl = "https://github.com/Baran-sys/PreySense-Nitro/releases";
-        private const string AllowedRepoPrefix = "https://github.com/Baran-sys/PreySense-Nitro/";
+        private const string LatestReleaseApi = "https://api.github.com/repos/Baran-sys/Nitro-Controller/releases/latest";
+        private const string ReleasesUrl = "https://github.com/Baran-sys/Nitro-Controller/releases";
+        private const string AllowedRepoPrefix = "https://github.com/Baran-sys/Nitro-Controller/";
         private const long MinPlausibleExeBytes = 1024 * 1024;        // 1 MB
         private const long MaxPlausibleExeBytes = 400L * 1024 * 1024; // 400 MB
         private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(5);
@@ -69,14 +69,15 @@ namespace PreySense.Frontend.Services
         }
 
         /// <summary>
-        /// Validates that a GitHub release page URL points strictly to the official PreySense-Nitro repository over HTTPS.
+        /// Validates that a GitHub release page URL points strictly to the official Nitro-Controller repository over HTTPS.
         /// </summary>
         public static bool IsAllowedReleasePageUrl(string? url)
         {
             if (string.IsNullOrWhiteSpace(url)) return false;
             if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)) return false;
             if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
-            return uri.AbsoluteUri.StartsWith(AllowedRepoPrefix, StringComparison.OrdinalIgnoreCase);
+            return uri.AbsoluteUri.StartsWith(AllowedRepoPrefix, StringComparison.OrdinalIgnoreCase)
+                || uri.AbsoluteUri.StartsWith("https://github.com/Baran-sys/PreySense-Nitro/", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -87,7 +88,8 @@ namespace PreySense.Frontend.Services
             if (string.IsNullOrWhiteSpace(url)) return false;
             if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)) return false;
             if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
-            if (uri.AbsoluteUri.StartsWith("https://github.com/Baran-sys/PreySense-Nitro/releases/download/", StringComparison.OrdinalIgnoreCase))
+            if (uri.AbsoluteUri.StartsWith("https://github.com/Baran-sys/Nitro-Controller/releases/download/", StringComparison.OrdinalIgnoreCase)
+                || uri.AbsoluteUri.StartsWith("https://github.com/Baran-sys/PreySense-Nitro/releases/download/", StringComparison.OrdinalIgnoreCase))
                 return true;
             return string.Equals(uri.Host, "objects.githubusercontent.com", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(uri.Host, "release-assets.githubusercontent.com", StringComparison.OrdinalIgnoreCase);

@@ -5,7 +5,7 @@
 #define MyAppName "Nitro-Controller"
 #define MyAppVersion "3.6.0"
 #define MyAppPublisher "Baran-sys"
-#define MyAppURL "https://github.com/Baran-sys/PreySense-Nitro"
+#define MyAppURL "https://github.com/Baran-sys/Nitro-Controller"
 #define MyAppExeName "PreySense.exe"
 
 [Setup]
