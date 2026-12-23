@@ -360,7 +360,7 @@ namespace PreySense.Frontend.ViewModels
             if (!ApplyCpuBoostForMode(mode)) failures.Add("CPU boost could not be applied by Windows");
             RestoreFanMode();
 
-            _hw.SetBatteryChargeLimit(IsBatteryLimitEnabled ? 1 : 0);
+            _hw.SetBatteryChargeLimit((IsBatteryLimitEnabled && !IsOneTimeFullChargeActive && !IsBatteryCalibrationRunning) ? 1 : 0);
             try { ApplyUsbChargingCutoff(_usbChargingCutoffPercent); }
             catch (Exception ex) { failures.Add(ex.Message); }
             _hw.SetKbdBacklightTimeoutSeconds(KbdTimeoutSeconds);
@@ -526,7 +526,7 @@ namespace PreySense.Frontend.ViewModels
                                 RestoreSavedPowerMode(targetMode);
                                 ScheduleHotkeyLightingRestoreAfterModeSwitch();
                             }
-                            if (IsBatteryLimitEnabled && !IsBatteryCalibrationRunning)
+                            if (IsBatteryLimitEnabled && !IsBatteryCalibrationRunning && !IsOneTimeFullChargeActive)
                                 _hw.SetBatteryChargeLimit(1);
                             _hw.InvalidateFanTargets();
                             RestoreFanMode();

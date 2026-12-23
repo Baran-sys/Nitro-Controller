@@ -240,6 +240,8 @@ public sealed class BatteryPowerReader : IDisposable
     {
     }
 
+    public static SystemPowerInfo ReadSystemPowerInfo() => Win32BatteryDeviceTransport.ReadSystemPowerInfo();
+
     internal BatteryPowerReader(IBatteryDeviceTransport transport, bool ownsTransport = false)
     {
         _transport = transport ?? throw new ArgumentNullException(nameof(transport));
@@ -481,7 +483,9 @@ internal sealed unsafe class Win32BatteryDeviceTransport : IBatteryDeviceTranspo
         out uint lpBytesReturned,
         IntPtr lpOverlapped);
 
-    public SystemPowerInfo GetSystemPowerInfo()
+    public SystemPowerInfo GetSystemPowerInfo() => ReadSystemPowerInfo();
+
+    internal static SystemPowerInfo ReadSystemPowerInfo()
     {
         if (!GetSystemPowerStatus(out var status) || status.ACLineStatus is not (0 or 1))
             return new SystemPowerInfo(false, false, null);

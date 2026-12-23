@@ -344,22 +344,43 @@ namespace PreySense.Frontend.ViewModels
         {
             if (_disposed) return;
             bool enable = !IsOneTimeFullChargeActive;
+            if (enable && !IsAcConnected && _hw.GetPowerSource() == PreySense.Core.Services.PowerSourceKind.Battery)
+            {
+                DiagnosticMessage = LocalizationService.Translate("Connect the AC adapter to start a one-time 100% charge.");
+                return;
+            }
+
             IsBusy = true;
+            // Set flag before calling into EC/WMI so Windows PowerModes.StatusChange fired as charging
+            // begins cannot race and immediately re-apply the 80% limit.
+            IsOneTimeFullChargeActive = enable;
             try
             {
                 bool ok = await Task.Run(() => _hw.SetBatteryChargeLimit(enable ? 0 : (IsBatteryLimitEnabled ? 1 : 0)));
                 if (_disposed) return;
                 if (!ok)
                 {
+                    IsOneTimeFullChargeActive = !enable;
                     DiagnosticMessage = LocalizationService.Translate("Could not update battery charge limit.");
                     return;
                 }
 
-                IsOneTimeFullChargeActive = enable;
+                // Keep persisted 80% preference intact when temporarily releasing the limit for a one-time full charge.
+                if (enable && IsBatteryLimitEnabled)
+                {
+                    try { PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Battery.ChargeLimitEnabled = true); }
+                    catch { }
+                }
+
                 BatteryLimitPercent = enable || !IsBatteryLimitEnabled ? 100 : 80;
                 DiagnosticMessage = LocalizationService.Translate(enable
                     ? "One-time 100% charge active — will return to 80% automatically when full or unplugged."
                     : "One-time 100% charge cancelled; 80% limit restored.");
+            }
+            catch
+            {
+                IsOneTimeFullChargeActive = !enable;
+                throw;
             }
             finally
             {
@@ -367,13 +388,9 @@ namespace PreySense.Frontend.ViewModels
             }
         }
 
-        internal void CheckOneTimeFullChargeAutoReset(PreySense.Battery.BatteryPowerReading reading)
+        internal void CompleteOneTimeFullChargeReset()
         {
             if (!IsOneTimeFullChargeActive || _disposed) return;
-            bool fullReached = reading.BatteryPercent is float pct && !float.IsNaN(pct) && pct >= 99.0f;
-            bool unplugged = !reading.IsAcConnected;
-            if (!fullReached && !unplugged) return;
-
             IsOneTimeFullChargeActive = false;
             if (IsBatteryLimitEnabled)
             {
@@ -381,6 +398,17 @@ namespace PreySense.Frontend.ViewModels
                 _ = Task.Run(() => _hw.SetBatteryChargeLimit(1));
                 DiagnosticMessage = LocalizationService.Translate("One-time 100% charge complete — 80% battery limit restored.");
             }
+        }
+
+        internal void CheckOneTimeFullChargeAutoReset(PreySense.Battery.BatteryPowerReading reading)
+        {
+            if (!IsOneTimeFullChargeActive || _disposed) return;
+            if (!reading.HasBattery && reading.BatteryPercent is null) return;
+            bool fullReached = reading.BatteryPercent is float pct && !float.IsNaN(pct) && pct >= 99.0f;
+            bool unplugged = reading.HasBattery && !reading.IsAcConnected;
+            if (!fullReached && !unplugged) return;
+
+            CompleteOneTimeFullChargeReset();
         }
 
         internal string GetActiveFanControlModeLabel()
@@ -855,6 +883,7 @@ namespace PreySense.Frontend.ViewModels
             {
                 await Task.Run(() => _hw.SetBatteryChargeLimit(enabled ? 1 : 0));
                 if (_disposed) return;
+                IsOneTimeFullChargeActive = false;
                 IsBatteryLimitEnabled = enabled;
                 BatteryLimitPercent = enabled ? 80 : 100;
                 DiagnosticMessage = enabled ? "Battery Care Limit Active (80%)" : "Battery Charge Limit Disabled (100%)";
@@ -879,6 +908,7 @@ namespace PreySense.Frontend.ViewModels
             {
                 await Task.Run(() => _hw.SetBatteryChargeLimit(enable ? 1 : 0));
                 if (_disposed) return;
+                IsOneTimeFullChargeActive = false;
                 BatteryLimitPercent = percent;
                 IsBatteryLimitEnabled = enable;
                 DiagnosticMessage = enable ? $"Battery Care Limit: {percent}% (Preserving Health)" : "Battery Charge Limit: 100% (Full Capacity)";

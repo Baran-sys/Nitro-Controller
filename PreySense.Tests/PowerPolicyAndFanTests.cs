@@ -266,6 +266,23 @@ namespace PreySense.Tests
         }
 
         [TestMethod]
+        public void OneTimeFullCharge_IsNotClobberedByAcStatusChangeOrResume()
+        {
+            string root = GetSolutionRoot();
+            string mainVmCs = File.ReadAllText(Path.Combine(root, "PreySense.Frontend", "ViewModels", "MainViewModel.cs"));
+            string sessionCs = File.ReadAllText(Path.Combine(root, "PreySense.Frontend", "ViewModels", "MainViewModel.Session.cs"));
+            string servicesCs = File.ReadAllText(Path.Combine(root, "PreySense.Frontend", "ViewModels", "MainViewModel.Services.cs"));
+
+            // AC PowerModes.StatusChange and resume reapply must not force 80% limit while One-Time 100% Charge is active
+            Assert.Contains("if (!IsOneTimeFullChargeActive && !IsBatteryCalibrationRunning)", mainVmCs);
+            Assert.Contains("if (IsBatteryLimitEnabled && !IsBatteryCalibrationRunning && !IsOneTimeFullChargeActive)", sessionCs);
+            // Flag must be raised before calling SetBatteryChargeLimit(0) to avoid racing with PowerModes.StatusChange
+            int flagSetIndex = servicesCs.IndexOf("IsOneTimeFullChargeActive = enable;", StringComparison.Ordinal);
+            int hwCallIndex = servicesCs.IndexOf("_hw.SetBatteryChargeLimit(enable ? 0 :", StringComparison.Ordinal);
+            Assert.IsTrue(flagSetIndex > 0 && hwCallIndex > flagSetIndex, "IsOneTimeFullChargeActive must be set before invoking SetBatteryChargeLimit.");
+        }
+
+        [TestMethod]
         public void FanStage_TryInsertVisibleStage_InsertsSortedPointWithoutCorruptingOtherSensor()
         {
             var stages = PreySense.Mode.FanCurveProfile.DefaultStages(1);

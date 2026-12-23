@@ -221,12 +221,22 @@ namespace PreySense.Frontend.ViewModels
 
             if (onAc)
             {
+                if (IsOneTimeFullChargeActive)
+                {
+                    var sysPower = PreySense.Battery.BatteryPowerReader.ReadSystemPowerInfo();
+                    if (sysPower.IsValid && sysPower.BatteryPercent is float pct && pct >= 99.0f)
+                        CompleteOneTimeFullChargeReset();
+                }
+
                 if (IsBatteryLimitEnabled)
                 {
-                    _ = Task.Run(() =>
+                    if (!IsOneTimeFullChargeActive && !IsBatteryCalibrationRunning)
                     {
-                        try { _hw.SetBatteryChargeLimit(1); } catch { }
-                    });
+                        _ = Task.Run(() =>
+                        {
+                            try { _hw.SetBatteryChargeLimit(1); } catch { }
+                        });
+                    }
                 }
                 if (IsBatteryEnergySaverEnabled)
                 {
@@ -243,6 +253,11 @@ namespace PreySense.Frontend.ViewModels
             }
             else
             {
+                if (IsOneTimeFullChargeActive)
+                {
+                    CompleteOneTimeFullChargeReset();
+                }
+
                 if (IsBatteryEnergySaverEnabled)
                 {
                     _ = _energySaverWorker.Submit(true);
