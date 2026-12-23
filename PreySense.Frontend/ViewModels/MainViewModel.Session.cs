@@ -19,6 +19,7 @@ namespace PreySense.Frontend.ViewModels
         private ModernStandbyWatcher? _modernStandbyWatcher;
         private long _lastSuspendHandledTicks;
         private long _lastResumeHandledTicks;
+        private long _lastSessionUnlockHandledTicks;
         private readonly TaskCompletionSource _applicationReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal void NotifyApplicationReady() => _applicationReady.TrySetResult();
 
@@ -28,6 +29,7 @@ namespace PreySense.Frontend.ViewModels
                 return;
 
             SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
+            SystemEvents.SessionSwitch += OnSystemSessionSwitch;
             SystemEvents.SessionEnding += OnSessionEnding;
             _modernStandbyWatcher = new ModernStandbyWatcher(
                 onSuspend: HandleSystemSuspendOnce,
@@ -41,6 +43,7 @@ namespace PreySense.Frontend.ViewModels
                 return;
 
             SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged;
+            SystemEvents.SessionSwitch -= OnSystemSessionSwitch;
             SystemEvents.SessionEnding -= OnSessionEnding;
             try { _modernStandbyWatcher?.Dispose(); } catch { }
             _modernStandbyWatcher = null;
@@ -421,6 +424,49 @@ namespace PreySense.Frontend.ViewModels
             HandleSystemResumeOnce();
         }
 
+        private void OnSystemSessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.SessionLogon)
+                HandleSessionUnlockOrLogonOnce(e.Reason.ToString());
+        }
+
+        internal void HandleSessionUnlockOrLogonOnce(string reason = "SessionUnlock")
+        {
+            if (_disposed)
+                return;
+
+            long now = Environment.TickCount64;
+            long prev = System.Threading.Interlocked.Exchange(ref _lastSessionUnlockHandledTicks, now);
+            if (prev > 0 && now - prev < 1500)
+                return;
+
+            AppLogger.Log($"Session switch ({reason}): reapplying saved keyboard lighting.");
+            int initialUserTouch = System.Threading.Volatile.Read(ref _userLightingTouchCount);
+            ApplySavedLighting();
+
+            if (_hw is PreySense.Core.Services.MockHardwareService)
+                return;
+
+            // Windows logon / unlock handoff and Acer EC can reset keyboard colors a few seconds
+            // after SessionUnlock/SessionLogon. Perform one delayed re-sync if the user hasn't edited lighting.
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(4000).ConfigureAwait(false);
+                    if (!_disposed && System.Threading.Volatile.Read(ref _userLightingTouchCount) == initialUserTouch)
+                    {
+                        ApplySavedLighting();
+                        AppLogger.Log($"Session switch ({reason}): delayed post-logon lighting re-sync applied.");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"Session switch ({reason}) delayed lighting re-sync failed: {ex.Message}");
+                }
+            });
+        }
+
         internal int[]? ResumeReapplyDelaysMs { get; set; }
         private CancellationTokenSource? _resumeReapplyCts;
         private readonly object _resumeReapplyGate = new();
@@ -474,7 +520,10 @@ namespace PreySense.Frontend.ViewModels
 
                             byte targetMode = ActivePowerMode;
                             if (PreySense.Mode.ProfileManager.IsSupportedMode(targetMode))
+                            {
                                 RestoreSavedPowerMode(targetMode);
+                                ScheduleHotkeyLightingRestoreAfterModeSwitch();
+                            }
                             if (IsBatteryLimitEnabled && !IsBatteryCalibrationRunning)
                                 _hw.SetBatteryChargeLimit(1);
                             _hw.InvalidateFanTargets();

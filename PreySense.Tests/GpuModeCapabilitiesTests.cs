@@ -55,4 +55,24 @@ public class GpuModeCapabilitiesTests
 
         Assert.AreEqual("GPU MUX/DDS support unconfirmed", caps.DiagnosticsSummary);
     }
+
+    [TestMethod]
+    public void Evaluate_NoMuxAndNoDds_WithNvidiaPresent_SupportsIgpuOnlyAndAuto()
+    {
+        var caps = GpuModeCapabilityEvaluator.Evaluate(
+            isPending: false,
+            isSwitchInProgress: false,
+            isBiosDiscreteActive: false,
+            isBiosMuxSupported: false,
+            isDdsAvailable: false,
+            ddsStatus: null,
+            wasDdsSupported: false,
+            nvidiaDisplayDisabled: false);
+
+        Assert.AreEqual(GpuModeAvailability.Supported, caps.IgpuOnly.Availability);
+        Assert.AreEqual(GpuModeAvailability.Supported, caps.Auto.Availability);
+        Assert.AreEqual(GpuModeAvailability.Unsupported, caps.DgpuOnly.Availability);
+        Assert.AreEqual(GpuModeAvailability.Unsupported, caps.AdvancedOptimus.Availability);
+        Assert.AreEqual(GpuModeAvailability.Unsupported, caps.Optimus.Availability);
+    }
 }

@@ -844,17 +844,17 @@ namespace PreySense.Frontend.ViewModels
                     await _dispatcher.InvokeAsync(() => QueueLighting(LightingWork.Keyboard | LightingWork.Cover)).Task.Unwrap();
                     AppLogger.Log("ApplyStartupLighting: applied once from JSON.");
 
-                    // On a cold boot (within 90s of OS startup), Acer Compal EC can finish its own
-                    // backlight handoff a few seconds after logon. Re-apply once after 5s if the user
-                    // has not already adjusted lighting so EC and PreySense stay locked in sync.
-                    if (!_disposed && Environment.TickCount64 < 90_000 && _hw is not PreySense.Core.Services.MockHardwareService)
+                    // After OS logon / startup, Acer EC and Windows HID handoff can reset the keyboard
+                    // backlight a few seconds later (even if the PC sat at the login screen for >90s).
+                    // Re-apply once after 5s if the user has not already adjusted lighting.
+                    if (!_disposed && _hw is not PreySense.Core.Services.MockHardwareService)
                     {
                         int initialUserTouch = Volatile.Read(ref _userLightingTouchCount);
                         await Task.Delay(5000).ConfigureAwait(false);
                         if (!_disposed && Volatile.Read(ref _userLightingTouchCount) == initialUserTouch)
                         {
                             await _dispatcher.InvokeAsync(() => QueueLighting(LightingWork.Keyboard | LightingWork.Cover)).Task.Unwrap();
-                            AppLogger.Log("ApplyStartupLighting: post-boot EC lighting re-sync applied.");
+                            AppLogger.Log("ApplyStartupLighting: post-logon EC lighting re-sync applied.");
                         }
                     }
                 }

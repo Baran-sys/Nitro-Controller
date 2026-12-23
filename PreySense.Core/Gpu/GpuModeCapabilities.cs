@@ -205,18 +205,16 @@ public static class GpuModeCapabilityEvaluator
                 GpuModeAvailability.Unsupported,
                 "NVIDIA display adapter was not detected on this system.");
         }
-        else if (effectiveDdsSupported == false)
+        else if (isSwitchInProgress)
         {
             igpuOnlyState = new GpuModeState(
-                GpuModeAvailability.Unsupported,
-                "iGPU Only switching requires NVIDIA Advanced Optimus (DDS) support.");
-        }
-        else if (ddsUnavailableReason != null)
-        {
-            igpuOnlyState = new GpuModeState(GpuModeAvailability.Unavailable, ddsUnavailableReason);
+                GpuModeAvailability.Unavailable,
+                "GPU mode switch in progress.");
         }
         else
         {
+            // iGPU Only disables the NVIDIA display adapter via Windows PnP, which works
+            // on both DDS/MUX laptops and non-MUX Optimus laptops (as long as the panel is on the iGPU).
             igpuOnlyState = new GpuModeState(GpuModeAvailability.Supported);
         }
 
@@ -237,7 +235,7 @@ public static class GpuModeCapabilityEvaluator
         }
 
         GpuModeState autoModeState;
-        if (effectiveDdsSupported == false && isBiosMuxSupported == false)
+        if (effectiveDdsSupported == false && isBiosMuxSupported == false && !nvidiaDisplayDisabled.HasValue)
         {
             autoModeState = new GpuModeState(
                 GpuModeAvailability.Unsupported,
