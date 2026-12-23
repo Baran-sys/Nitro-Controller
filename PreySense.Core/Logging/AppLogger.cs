@@ -1,31 +1,72 @@
+using System;
 using System.IO;
+using System.Text;
 
 namespace PreySense
 {
     public static class AppLogger
     {
+        public const long DefaultMaxFileSizeBytes = 5L * 1024L * 1024L;
+
         public static readonly string LogPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
+        public static string PreviousLogPath { get; } = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.prev.log");
+
+        private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
         private static readonly object LockObj = new();
         private static StreamWriter? _writer;
 
+        private static readonly string[] DiagnosticTags =
+        [
+            "[DeviceVerify]",
+            "TurboKey:",
+            "[FanControl]",
+            "[SafeQuietIdle]",
+            "[FanWatchdog]",
+            "[SetPowerMode-Diag]",
+            "[DirectEC]",
+            "[PowerMode]",
+            "[Startup]",
+            "[AutoAdapt]",
+            "[Warning]",
+            "WARN"
+        ];
+
         public static void Log(string message)
         {
-            if (!IsError(message))
+            if (!ShouldPersist(message))
                 return;
             Write(message);
         }
 
         public static void Error(string message) => Write(message);
 
-        private static bool IsError(string message)
+        internal static bool ShouldPersist(string? message)
         {
             if (string.IsNullOrWhiteSpace(message))
                 return false;
 
+            if (IsErrorOrWarning(message))
+                return true;
+
+            foreach (string tag in DiagnosticTags)
+            {
+                if (message.Contains(tag, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsErrorOrWarning(string message)
+        {
             return message.Contains("error", StringComparison.OrdinalIgnoreCase)
                 || message.Contains("fail", StringComparison.OrdinalIgnoreCase)
-                || message.Contains("exception", StringComparison.OrdinalIgnoreCase);
+                || message.Contains("exception", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("warn", StringComparison.OrdinalIgnoreCase);
         }
+
+        private static string FormatLogLine(string message)
+            => $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}";
 
         private static void Write(string message)
         {
@@ -36,8 +77,20 @@ namespace PreySense
             {
                 try
                 {
-                    string logLine = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff}] {message}";
-                    _writer ??= new StreamWriter(new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite), System.Text.Encoding.UTF8)
+                    string logLine = FormatLogLine(message);
+                    long incomingBytes = Utf8NoBom.GetByteCount(logLine) + Environment.NewLine.Length;
+
+                    long currentLength = GetCurrentFileLength(LogPath, _writer);
+                    if (currentLength > 0 && currentLength + incomingBytes > DefaultMaxFileSizeBytes)
+                    {
+                        _writer?.Dispose();
+                        _writer = null;
+                        RotateLogFile(LogPath, PreviousLogPath);
+                    }
+
+                    _writer ??= new StreamWriter(
+                        new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete),
+                        Utf8NoBom)
                     {
                         AutoFlush = true
                     };
@@ -51,6 +104,86 @@ namespace PreySense
             }
         }
 
+        /// <summary>
+        /// Internal helper allowing unit tests to exercise filtering and log rotation
+        /// against an isolated file path and custom size threshold without writing 5 MB.
+        /// </summary>
+        internal static void LogToPath(
+            string logPath,
+            string previousLogPath,
+            string message,
+            long maxFileSizeBytes = DefaultMaxFileSizeBytes,
+            bool bypassFilter = false)
+        {
+            if (string.IsNullOrEmpty(message))
+                return;
+
+            if (!bypassFilter && !ShouldPersist(message))
+                return;
+
+            long effectiveMaxBytes = maxFileSizeBytes > 0 ? maxFileSizeBytes : DefaultMaxFileSizeBytes;
+
+            lock (LockObj)
+            {
+                try
+                {
+                    string? dir = Path.GetDirectoryName(logPath);
+                    if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                        Directory.CreateDirectory(dir);
+
+                    string logLine = FormatLogLine(message);
+                    long incomingBytes = Utf8NoBom.GetByteCount(logLine) + Environment.NewLine.Length;
+
+                    bool isDefaultLog = string.Equals(
+                        Path.GetFullPath(logPath),
+                        Path.GetFullPath(LogPath),
+                        StringComparison.OrdinalIgnoreCase);
+
+                    long currentLength = GetCurrentFileLength(logPath, isDefaultLog ? _writer : null);
+                    if (currentLength > 0 && currentLength + incomingBytes > effectiveMaxBytes)
+                    {
+                        if (isDefaultLog)
+                        {
+                            _writer?.Dispose();
+                            _writer = null;
+                        }
+                        RotateLogFile(logPath, previousLogPath);
+                    }
+
+                    using var fs = new FileStream(logPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                    using var sw = new StreamWriter(fs, Utf8NoBom);
+                    sw.WriteLine(logLine);
+                }
+                catch
+                {
+                    // Ignore logging errors to prevent crashes
+                }
+            }
+        }
+
+        private static long GetCurrentFileLength(string logPath, StreamWriter? activeWriter)
+        {
+            if (activeWriter is not null)
+            {
+                activeWriter.Flush();
+                return activeWriter.BaseStream.Length;
+            }
+
+            return File.Exists(logPath) ? new FileInfo(logPath).Length : 0L;
+        }
+
+        private static void RotateLogFile(string logPath, string previousLogPath)
+        {
+            if (!File.Exists(logPath))
+                return;
+
+            string? prevDir = Path.GetDirectoryName(previousLogPath);
+            if (!string.IsNullOrEmpty(prevDir) && !Directory.Exists(prevDir))
+                Directory.CreateDirectory(prevDir);
+
+            File.Move(logPath, previousLogPath, overwrite: true);
+        }
+
         public static void Clear()
         {
             lock (LockObj)
@@ -62,6 +195,10 @@ namespace PreySense
                     if (File.Exists(LogPath))
                     {
                         File.Delete(LogPath);
+                    }
+                    if (File.Exists(PreviousLogPath))
+                    {
+                        File.Delete(PreviousLogPath);
                     }
                 }
                 catch { }

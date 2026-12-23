@@ -22,6 +22,11 @@ namespace PreySense.Frontend.Services
         private const uint VK_CAPITAL = 0x14;
         private const uint VK_INSERT = 0x2D;
         private const uint VK_P = 0x50;
+        private const uint VK_F5 = 0x74;
+        private const uint VK_F20 = 0x83;
+        private const uint VK_F22 = 0x85;
+        private const uint VK_F23 = 0x86;
+        private const uint VK_F24 = 0x87;
         private const uint VK_NUMLOCK = 0x90;
         private const uint VK_SCROLL = 0x91;
         private const uint VK_MEDIA_NEXT_TRACK = 0xB0;
@@ -31,8 +36,28 @@ namespace PreySense.Frontend.Services
 
         public static volatile bool WinKeyLocked;
         public static volatile bool GlobalToggleShortcutEnabled = true;
+        public static volatile bool GlobalModeCycleHotkeyEnabled = true;
         public static volatile bool LockKeyOsdEnabled = true;
+        private static volatile int _customModeKeyScanCode = -1;
+        private static volatile int _customModeKeyVkCode = -1;
+
+        /// <summary>Optional user-learned scan code for the physical Mode/Turbo key.</summary>
+        public static int? CustomModeKeyScanCode
+        {
+            get { int v = _customModeKeyScanCode; return v >= 0 ? v : null; }
+            set => _customModeKeyScanCode = value is >= 0 ? value.Value : -1;
+        }
+
+        /// <summary>Optional user-learned virtual-key code for the physical Mode/Turbo key.</summary>
+        public static int? CustomModeKeyVkCode
+        {
+            get { int v = _customModeKeyVkCode; return v >= 0 ? v : null; }
+            set => _customModeKeyVkCode = value is >= 0 ? value.Value : -1;
+        }
+
+        private Action<int, int>? _keyLearnCallback;
         private bool _globalToggleDown;
+        private bool _globalModeCycleDown;
         private bool _capsLockDown;
         private bool _numLockDown;
         private bool _scrollLockDown;
@@ -48,6 +73,7 @@ namespace PreySense.Frontend.Services
         private readonly Action<int>? _onBrightnessDelta;
         private readonly Action<int>? _onLockKeyToggled;
         private readonly Action? _onMediaKeyPressed;
+        private readonly Action<PreySense.Core.Input.FnFunctionKind>? _onFnFunctionKeyPressed;
         private readonly LowLevelKeyboardProc _proc;
         private IntPtr _hookId = IntPtr.Zero;
         private Thread? _hookThread;
@@ -62,6 +88,28 @@ namespace PreySense.Frontend.Services
         private bool _predatorRComboDown;
         private bool _suppressPredatorReleaseAction;
         private int? _activePredatorNumber;
+        private readonly System.Collections.Generic.HashSet<ulong> _seenUnknownOemKeys = new();
+
+        public bool IsHookInstalled => _hookId != IntPtr.Zero;
+
+        /// <summary>True while a one-shot Key Learn capture session is active.</summary>
+        public bool IsLearningKey => Volatile.Read(ref _keyLearnCallback) != null;
+
+        /// <summary>
+        /// Starts a one-shot Key Learn session. The next key-down event is delivered to
+        /// <paramref name="onCaptured"/> as (scanCode, vkCode) and suppressed from normal handling.
+        /// </summary>
+        public void BeginKeyLearn(Action<int, int> onCaptured)
+        {
+            ArgumentNullException.ThrowIfNull(onCaptured);
+            Interlocked.Exchange(ref _keyLearnCallback, onCaptured);
+        }
+
+        /// <summary>Cancels any active Key Learn capture session.</summary>
+        public void CancelKeyLearn()
+        {
+            Interlocked.Exchange(ref _keyLearnCallback, null);
+        }
 
         public KeyboardHook(
             Action onPredatorSensePressed,
@@ -70,7 +118,8 @@ namespace PreySense.Frontend.Services
             Action? onModeKeyPressed = null,
             Action<int>? onBrightnessDelta = null,
             Action<int>? onLockKeyToggled = null,
-            Action? onMediaKeyPressed = null)
+            Action? onMediaKeyPressed = null,
+            Action<PreySense.Core.Input.FnFunctionKind>? onFnFunctionKeyPressed = null)
         {
             _onPredatorSensePressed = onPredatorSensePressed ?? throw new ArgumentNullException(nameof(onPredatorSensePressed));
             _onPredatorNumberPressed = onPredatorNumberPressed;
@@ -79,6 +128,7 @@ namespace PreySense.Frontend.Services
             _onBrightnessDelta = onBrightnessDelta;
             _onLockKeyToggled = onLockKeyToggled;
             _onMediaKeyPressed = onMediaKeyPressed;
+            _onFnFunctionKeyPressed = onFnFunctionKeyPressed;
             _proc = HookCallback;
             _hookThread = new Thread(HookThreadMain)
             {
@@ -156,6 +206,22 @@ namespace PreySense.Frontend.Services
 
         public static bool IsChassisModeKey(uint vkCode, uint scanCode)
         {
+            int customSc = _customModeKeyScanCode;
+            int customVk = _customModeKeyVkCode;
+            if (customSc >= 0 && customVk >= 0)
+            {
+                if (scanCode == (uint)customSc && vkCode == (uint)customVk)
+                    return true;
+            }
+            else if (customSc >= 0 && scanCode == (uint)customSc)
+            {
+                return true;
+            }
+            else if (customVk >= 0 && vkCode == (uint)customVk)
+            {
+                return true;
+            }
+
             // Acer Copilot firmware may expose this as the unknown 0x6E
             // keyboard usage. It is not the chassis/Turbo key.
             if (scanCode == 0x6E)
@@ -209,6 +275,21 @@ namespace PreySense.Frontend.Services
                     if (isKeyDown)
                         PreySense.Helpers.KeyboardActivity.NoteKeyDown((int)hookStruct.vkCode);
 
+                    // Key Learn capture: ignore standard typing/navigation keys (Enter, Escape, Space, Tab, Backspace).
+                    if (isKeyDown && Volatile.Read(ref _keyLearnCallback) != null &&
+                        hookStruct.vkCode is not (0x08 or 0x09 or 0x0D or 0x1B or 0x20))
+                    {
+                        var callback = Interlocked.Exchange(ref _keyLearnCallback, null);
+                        if (callback != null)
+                        {
+                            int sc = (int)hookStruct.scanCode;
+                            int vk = (int)hookStruct.vkCode;
+                            PreySense.AppLogger.Log($"TurboKey: Key Learn captured keyboard key sc=0x{sc:X2} vk=0x{vk:X2}.");
+                            SafeInvoke(() => callback(sc, vk));
+                            return (IntPtr)1;
+                        }
+                    }
+
                     if (WinKeyLocked && (hookStruct.vkCode == VK_LWIN || hookStruct.vkCode == VK_RWIN))
                         return (IntPtr)1;
 
@@ -224,6 +305,26 @@ namespace PreySense.Frontend.Services
                         hookStruct.vkCode is VK_MEDIA_NEXT_TRACK or VK_MEDIA_PREV_TRACK or VK_MEDIA_STOP or VK_MEDIA_PLAY_PAUSE)
                     {
                         SafeInvoke(_onMediaKeyPressed);
+                    }
+
+                    // Fn function keys (Touchpad, Mic Mute) — never swallows keys.
+                    if (isKeyDown && LockKeyOsdEnabled && _onFnFunctionKeyPressed != null)
+                    {
+                        if (hookStruct.vkCode == VK_F20 || (hookStruct.vkCode == 0xFF && hookStruct.scanCode == 0x0A))
+                        {
+                            SafeInvoke(() => _onFnFunctionKeyPressed(PreySense.Core.Input.FnFunctionKind.Microphone));
+                        }
+                        else if (hookStruct.vkCode is VK_F22 or VK_F23)
+                        {
+                            SafeInvoke(() => _onFnFunctionKeyPressed(PreySense.Core.Input.FnFunctionKind.Touchpad));
+                        }
+                        else if (hookStruct.vkCode == VK_F24)
+                        {
+                            bool ctrl = (GetAsyncKeyState((int)VK_CONTROL) & 0x8000) != 0;
+                            bool win = ((GetAsyncKeyState((int)VK_LWIN) | GetAsyncKeyState((int)VK_RWIN)) & 0x8000) != 0;
+                            if (ctrl && win)
+                                SafeInvoke(() => _onFnFunctionKeyPressed(PreySense.Core.Input.FnFunctionKind.Touchpad));
+                        }
                     }
 
                     // Configurable fallback global shortcut: Ctrl+Alt+P toggles PreySense on any keyboard.
@@ -243,6 +344,28 @@ namespace PreySense.Frontend.Services
                         if (isKeyUp && _globalToggleDown)
                         {
                             _globalToggleDown = false;
+                            return (IntPtr)1;
+                        }
+                    }
+
+                    // G-Helper-style global mode-cycle shortcut: Ctrl+Shift+F5 works on any external keyboard.
+                    if (GlobalModeCycleHotkeyEnabled && hookStruct.vkCode == VK_F5)
+                    {
+                        bool ctrl = (GetAsyncKeyState((int)VK_CONTROL) & 0x8000) != 0;
+                        bool shift = (GetAsyncKeyState((int)VK_SHIFT) & 0x8000) != 0;
+                        if (isKeyDown && ctrl && shift)
+                        {
+                            if (!_globalModeCycleDown)
+                            {
+                                _globalModeCycleDown = true;
+                                if (_onModeKeyPressed != null)
+                                    SafeInvoke(_onModeKeyPressed);
+                            }
+                            return (IntPtr)1;
+                        }
+                        if (isKeyUp && _globalModeCycleDown)
+                        {
+                            _globalModeCycleDown = false;
                             return (IntPtr)1;
                         }
                     }
@@ -349,6 +472,13 @@ namespace PreySense.Frontend.Services
                         return (IntPtr)1;
                     }
 
+                    if (isKeyDown && hookStruct.vkCode is 0x00 or 0xFF && _seenUnknownOemKeys.Count < 32)
+                    {
+                        ulong sig = ((ulong)hookStruct.vkCode << 32) | ((ulong)hookStruct.scanCode << 16) | hookStruct.flags;
+                        if (_seenUnknownOemKeys.Add(sig))
+                            PreySense.AppLogger.Log($"TurboKey: unrecognized OEM key vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} flags=0x{hookStruct.flags:X2}");
+                    }
+
                     return CallNextHookEx(_hookId, nCode, wParam, lParam);
                 }
             }
@@ -453,6 +583,7 @@ namespace PreySense.Frontend.Services
         {
             if (_isDisposed) return;
             _isDisposed = true;
+            Interlocked.Exchange(ref _keyLearnCallback, null);
 
             if (_hookThreadId != 0)
                 PostThreadMessage(_hookThreadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);

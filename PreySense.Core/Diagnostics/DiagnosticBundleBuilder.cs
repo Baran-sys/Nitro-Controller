@@ -25,7 +25,9 @@ public static class DiagnosticBundleBuilder
         string? previousFanLogPath = null,
         string? debugLogPath = null,
         string? configPath = null,
-        IReadOnlyList<string>? externalTools = null)
+        IReadOnlyList<string>? externalTools = null,
+        string? previousDebugLogPath = null,
+        DeviceVerificationResult? deviceVerification = null)
     {
         if (string.IsNullOrWhiteSpace(outputZipPath))
             throw new ArgumentException("Output ZIP path cannot be empty.", nameof(outputZipPath));
@@ -38,6 +40,10 @@ public static class DiagnosticBundleBuilder
         string resolvedFanLog = fanLogPath ?? FanDiagnosticLogger.Shared.LogFilePath;
         string resolvedPrevFanLog = previousFanLogPath ?? FanDiagnosticLogger.Shared.PreviousLogFilePath;
         string resolvedDebugLog = debugLogPath ?? AppLogger.LogPath;
+        string resolvedPrevDebugLog = previousDebugLogPath
+            ?? (debugLogPath is not null
+                ? ResolvePreviousLogPath(debugLogPath)
+                : AppLogger.PreviousLogPath);
         string resolvedConfigPath = configPath ?? ConfigurationService.Instance.ConfigPath;
         var tools = externalTools ?? ExternalMonitorDetector.GetRunningTools(forceRefresh: true);
 
@@ -59,7 +65,13 @@ public static class DiagnosticBundleBuilder
                 summary.AppendLine($"External Tools:    {(tools.Count == 0 ? "None detected" : string.Join(", ", tools))}");
                 summary.AppendLine($"FanLog Path:       {resolvedFanLog} ({(File.Exists(resolvedFanLog) ? "present" : "missing")})");
                 summary.AppendLine($"DebugLog Path:     {resolvedDebugLog} ({(File.Exists(resolvedDebugLog) ? "present" : "missing")})");
+                summary.AppendLine($"PrevDebugLog Path: {resolvedPrevDebugLog} ({(File.Exists(resolvedPrevDebugLog) ? "present" : "missing")})");
                 summary.AppendLine($"Config Path:       {resolvedConfigPath} ({(File.Exists(resolvedConfigPath) ? "present" : "missing")})");
+                if (deviceVerification is not null)
+                {
+                    summary.AppendLine($"Device Verify:     {deviceVerification.SummaryLine}");
+                    summary.AppendLine($"Hardware ID:       {deviceVerification.HardwareFingerprint}");
+                }
                 AddTextEntry(zip, "summary.txt", summary.ToString());
                 included.Add("summary.txt");
 
@@ -70,15 +82,24 @@ public static class DiagnosticBundleBuilder
                     included.Add("hardware-report.txt");
                 }
 
+                // 2b. Startup Device Verification Report
+                if (deviceVerification is not null)
+                {
+                    AddTextEntry(zip, "device-verification.txt", FormatDeviceVerificationReport(deviceVerification));
+                    included.Add("device-verification.txt");
+                }
+
                 // 3. Active & rotated fanlog.csv
                 if (TryAddFileShared(zip, resolvedFanLog, "fanlog.csv"))
                     included.Add("fanlog.csv");
                 if (TryAddFileShared(zip, resolvedPrevFanLog, "fanlog.prev.csv"))
                     included.Add("fanlog.prev.csv");
 
-                // 4. debug.log
+                // 4. Active & rotated debug.log
                 if (TryAddFileShared(zip, resolvedDebugLog, "debug.log"))
                     included.Add("debug.log");
+                if (TryAddFileShared(zip, resolvedPrevDebugLog, "debug.prev.log"))
+                    included.Add("debug.prev.log");
 
                 // 5. preysense.json
                 if (TryAddFileShared(zip, resolvedConfigPath, "preysense.json"))
@@ -98,6 +119,34 @@ public static class DiagnosticBundleBuilder
             catch { }
             throw;
         }
+    }
+
+    private static string ResolvePreviousLogPath(string logPath)
+    {
+        string dir = Path.GetDirectoryName(logPath) ?? AppDomain.CurrentDomain.BaseDirectory;
+        string name = Path.GetFileNameWithoutExtension(logPath);
+        string ext = Path.GetExtension(logPath);
+        if (string.IsNullOrEmpty(ext)) ext = ".log";
+        return Path.Combine(dir, $"{name}.prev{ext}");
+    }
+
+    private static string FormatDeviceVerificationReport(DeviceVerificationResult verification)
+    {
+        var sb = new StringBuilder(512);
+        sb.AppendLine("=== PreySense-Nitro Startup Device Verification ===");
+        sb.AppendLine($"Model:            {verification.ModelName}");
+        sb.AppendLine($"Firmware Profile: {verification.FirmwareProfileName}");
+        sb.AppendLine($"Fingerprint:      {verification.HardwareFingerprint}");
+        sb.AppendLine($"First/Changed:    {verification.IsFirstRunOrHardwareChanged}");
+        sb.AppendLine($"Core Checks OK:   {verification.AllCoreChecksPassed}");
+        sb.AppendLine($"Summary:          {verification.SummaryLine}");
+        sb.AppendLine();
+        sb.AppendLine("--- Feature Checks ---");
+        foreach (var check in verification.Checks)
+        {
+            sb.AppendLine($"- {check.Feature}: {check.Status} ({check.Detail})");
+        }
+        return DiagnosticReportSanitizer.Sanitize(sb.ToString());
     }
 
     private static void AddTextEntry(ZipArchive zip, string entryName, string content)

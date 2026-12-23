@@ -21,6 +21,7 @@ namespace PreySense.Frontend.ViewModels
         private readonly IHardwareService _hw;
         private readonly Dispatcher _dispatcher;
         private readonly TurboKeyWatcher _turboKeyWatcher;
+        public event EventHandler<HotKeyEventArgs>? AcerWmiHotKeyReceived;
         private readonly HidModeKeyWatcher _hidModeKeyWatcher;
         private DateTime _lastPhysicalModeKeyUtc;
         private int _powerSourceUpdateQueued;
@@ -144,6 +145,9 @@ namespace PreySense.Frontend.ViewModels
                 return IsAcConnected;
             }
             IsAcConnected = source == PowerSourceKind.Ac;
+            ApplyEffectiveBacklightTimeoutForPowerSource(!IsAcConnected);
+            if (IsAutomationEnabled)
+                _ = Task.Run(() => EvaluateAutomationRules());
             return IsAcConnected;
         }
 
@@ -276,6 +280,7 @@ namespace PreySense.Frontend.ViewModels
             _turboKeyWatcher = new TurboKeyWatcher();
             _turboKeyWatcher.TurboKeyPressed += OnTurboKeyPressed;
             _turboKeyWatcher.PowerSourceReceived += OnAcerPowerSourceReceived;
+            _turboKeyWatcher.HotKeyReceived += OnAcerWmiHotKeyReceived;
             if (_hw is not MockHardwareService)
             {
                 _turboKeyWatcher.Start();
@@ -283,6 +288,8 @@ namespace PreySense.Frontend.ViewModels
             // Firmware changes illumination; mirror Fn steps into the editor and saved profile.
             _hidModeKeyWatcher = new HidModeKeyWatcher(HandleModeKeyPressed,
                 delta => HandleFnBrightness(delta, "HID"));
+
+            InitializeCompetitiveFeatures();
 
             UpdateFanDemand();
 
@@ -498,8 +505,81 @@ namespace PreySense.Frontend.ViewModels
             if (_disposed) return;
             _ = Task.Run(RefreshLcdOverdriveState);
             _ = RefreshDtsStateAsync();
+            _ = RunStartupDeviceVerificationAsync();
             if (ActiveGpuMuxMode < 0 && !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && !_isDdsConfirmedUnsupported)
                 _ = RecoverBootGpuDiscoveryAsync();
+        }
+
+        internal Func<bool>? IsKeyboardHookInstalledProvider { get; set; }
+        public PreySense.Core.Diagnostics.DeviceVerificationResult? LastDeviceVerification { get; private set; }
+
+        internal async Task RunStartupDeviceVerificationAsync()
+        {
+            if (_disposed) return;
+            try
+            {
+                var verification = await Task.Run(() =>
+                {
+                    string? prevFingerprint = null;
+                    bool hasCalibration = false;
+                    try
+                    {
+                        var cfg = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent();
+                        prevFingerprint = cfg.General.LastVerifiedHardwareFingerprint;
+                        hasCalibration = cfg.Fans.Calibration is { IsCalibrated: true };
+                    }
+                    catch { }
+
+                    bool hookInstalled = false;
+                    try { hookInstalled = IsKeyboardHookInstalledProvider?.Invoke() ?? false; } catch { }
+
+                    var input = new PreySense.Core.Diagnostics.DeviceStartupCheckInput(
+                        ModelName: AcerModel.ProductName,
+                        BaseBoardProduct: AcerModel.BaseBoardProduct,
+                        BiosVersion: AcerModel.BiosVersion,
+                        EcVersion: AcerModel.EcVersion,
+                        WmiApgeSubscribed: _turboKeyWatcher.IsApgeSubscribed,
+                        WmiGenericSubscribed: _turboKeyWatcher.IsGenericSubscribed,
+                        HidModeKeyReaders: _hidModeKeyWatcher.ActiveReaderCount,
+                        KeyboardHookInstalled: hookInstalled,
+                        IsRgbSupported: IsRgbControlSupported,
+                        HasFanCalibration: hasCalibration,
+                        PreviousHardwareFingerprint: prevFingerprint,
+                        RunningConflictingServices: PreySense.Core.Services.AcerServiceDebloater.GetRunningConflictingServices());
+
+                    return PreySense.Core.Diagnostics.DeviceStartupVerifier.Verify(_hw, input);
+                });
+
+                if (_disposed) return;
+                LastDeviceVerification = verification;
+                AppLogger.Log(verification.DetailedLogReport);
+
+                await _dispatcher.InvokeAsync(() =>
+                {
+                    if (_disposed) return;
+                    RefreshStartupVerificationBanner();
+                });
+
+                if (verification.IsFirstRunOrHardwareChanged)
+                {
+                    try
+                    {
+                        PreySense.Core.Configuration.ConfigurationService.Instance.Update(
+                            cfg => cfg.General.LastVerifiedHardwareFingerprint = verification.HardwareFingerprint);
+                    }
+                    catch { }
+
+                    await _dispatcher.InvokeAsync(() =>
+                    {
+                        if (_disposed) return;
+                        DiagnosticMessage = verification.SummaryLine;
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"[DeviceVerify] Startup verification failed: {ex.Message}");
+            }
         }
 
         private void OnPowerModeChanged(object? sender, byte mode)
@@ -533,6 +613,7 @@ namespace PreySense.Frontend.ViewModels
         }
 
         private void OnTurboKeyPressed(object? sender, HotKeyEventArgs e) => HandleModeKeyPressed();
+        private void OnAcerWmiHotKeyReceived(object? sender, HotKeyEventArgs e) => AcerWmiHotKeyReceived?.Invoke(this, e);
 
         public void HandleModeKeyPressed()
         {
@@ -543,8 +624,9 @@ namespace PreySense.Frontend.ViewModels
                     return;
                 _lastPhysicalModeKeyUtc = DateTime.UtcNow;
                 byte current = PeekPendingOrActiveMode();
-                byte next = CyclePerformanceMode(current);
-                AppLogger.Log($"TurboKey: mode 0x{next:X2} (was 0x{current:X2}); applying.");
+                string action = ModeKeyLabelToConfig(SelectedModeKeyAction);
+                byte next = ResolveNextModeKeyTarget(current, action);
+                AppLogger.Log($"TurboKey: mode 0x{next:X2} (was 0x{current:X2}, action={action}); applying.");
                 await SetModeAsync(next);
             });
         }
@@ -576,7 +658,9 @@ namespace PreySense.Frontend.ViewModels
             DisposeDisplaySettingsWatcher();
             _turboKeyWatcher.TurboKeyPressed -= OnTurboKeyPressed;
             _turboKeyWatcher.PowerSourceReceived -= OnAcerPowerSourceReceived;
+            _turboKeyWatcher.HotKeyReceived -= OnAcerWmiHotKeyReceived;
             _turboKeyWatcher.Dispose();
+            DisposeCompetitiveFeatures();
             _hidModeKeyWatcher.Dispose();
             _lightingDebouncer.Dispose();
             CancelPendingResumeReapply();

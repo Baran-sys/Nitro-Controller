@@ -19,6 +19,9 @@ namespace PreySense.Core.Configuration
         [JsonExtensionData]
         public Dictionary<string, System.Text.Json.JsonElement>? AdditionalSettings { get; set; }
 
+        /// <summary>Optional per-mode Windows Power Mode overlay override: null = Auto, 0 = Best Power Efficiency, 1 = Balanced, 2 = Best Performance.</summary>
+        public int? WindowsPowerModeOverride { get; set; }
+
         public const int CurrentSchemaVersion = 2;
 
         /// <summary>Schema version of the configuration file.</summary>
@@ -120,6 +123,12 @@ namespace PreySense.Core.Configuration
         /// <summary>Enable Ctrl+Alt+P global toggle shortcut in addition to Nitro/Predator key.</summary>
         public bool GlobalToggleShortcutEnabled { get; set; } = true;
 
+        /// <summary>Enable Ctrl+Shift+F5 global performance mode-cycle shortcut (G-Helper style) for external keyboards.</summary>
+        public bool GlobalModeCycleHotkeyEnabled { get; set; } = true;
+
+        /// <summary>Action performed when the physical chassis Mode / Turbo button is pressed: CycleModes or ToggleTurbo.</summary>
+        public string ModeKeyAction { get; set; } = "CycleModes";
+
         /// <summary>Show a WinUI 3 on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled.</summary>
         public bool LockKeyOsdEnabled { get; set; } = true;
 
@@ -128,6 +137,27 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Automatically show the media player flyout when a track or playback state changes on its own (default off).</summary>
         public bool MediaFlyoutAutoShowOnTrackChange { get; set; } = false;
+
+        /// <summary>Hardware/BIOS/EC fingerprint from the last completed startup device verification.</summary>
+        public string? LastVerifiedHardwareFingerprint { get; set; }
+
+        /// <summary>Pure userspace mode: disables kernel drivers (PawnIO / Direct-EC MMIO) for strict anti-cheat compatibility.</summary>
+        public bool AntiCheatSafeMode { get; set; } = false;
+
+        /// <summary>Optional user-learned HID report hex signature for the physical Mode/Turbo key.</summary>
+        public string? CustomModeKeyHidHex { get; set; }
+
+        /// <summary>Optional user-learned keyboard scan code for the physical Mode/Turbo key.</summary>
+        public int? CustomModeKeyScanCode { get; set; }
+
+        /// <summary>Optional user-learned keyboard virtual-key code for the physical Mode/Turbo key.</summary>
+        public int? CustomModeKeyVkCode { get; set; }
+
+        /// <summary>Enable user-configured automation rules (power source, monitor, time window, process triggers).</summary>
+        public bool AutomationEnabled { get; set; } = false;
+
+        /// <summary>List of automation rules evaluated when AutomationEnabled is true.</summary>
+        public List<PreySense.Core.Automation.AutomationRule> AutomationRules { get; set; } = new();
     }
 
     public sealed class DisplayConfig
@@ -164,6 +194,9 @@ namespace PreySense.Core.Configuration
 
         /// <summary>Opt-in: on sudden AC power loss, downgrade Turbo/Performance to Balanced (keeping fan settings intact) and restore on AC return.</summary>
         public bool AutoDowngradeOnPowerLoss { get; set; } = false;
+
+        /// <summary>Auto-hibernate after X minutes of sleep while on battery (0 = Off / Windows default; 5–240 min).</summary>
+        public int HibernateAfterBatteryMinutes { get; set; } = 0;
     }
 
     public sealed class SessionConfig
@@ -187,6 +220,9 @@ namespace PreySense.Core.Configuration
         /// <summary>Preserves unrecognized settings when a newer file is edited by this build.</summary>
         [JsonExtensionData]
         public Dictionary<string, System.Text.Json.JsonElement>? AdditionalSettings { get; set; }
+
+        /// <summary>Optional per-mode Windows Power Mode overlay override: null = Auto, 0 = Best Power Efficiency, 1 = Balanced, 2 = Best Performance.</summary>
+        public int? WindowsPowerModeOverride { get; set; }
 
         [JsonPropertyOrder(0)]
         public bool ApplyProchotOffset { get; set; }
@@ -298,6 +334,9 @@ namespace PreySense.Core.Configuration
         /// <summary>Preserves unrecognized settings when a newer file is edited by this build.</summary>
         [JsonExtensionData]
         public Dictionary<string, System.Text.Json.JsonElement>? AdditionalSettings { get; set; }
+
+        /// <summary>Optional per-mode Windows Power Mode overlay override: null = Auto, 0 = Best Power Efficiency, 1 = Balanced, 2 = Best Performance.</summary>
+        public int? WindowsPowerModeOverride { get; set; }
 
         [System.Text.Json.Serialization.JsonIgnore]
         public bool HasCpuLimitValues => CpuPl1Watts.HasValue && CpuPl2Watts.HasValue && TauSeconds.HasValue;
@@ -682,6 +721,17 @@ namespace PreySense.Core.Configuration
         public int Brightness { get; set; } = 100;
         public int Speed { get; set; } = 50;
         public int BacklightTimeoutSeconds { get; set; } = 30;
+
+        /// <summary>Separate keyboard backlight idle timeout while on battery (-1 = same as AC, 0 = never turn off, 1–120 seconds).</summary>
+        public int BacklightTimeoutBatterySeconds { get; set; } = -1;
+
+        public static int ResolveEffectiveBacklightTimeoutSeconds(bool onBattery, int acSeconds, int batterySeconds)
+        {
+            int safeAc = Math.Clamp(acSeconds, 0, 120);
+            if (!onBattery || batterySeconds < 0)
+                return safeAc;
+            return Math.Clamp(batterySeconds, 0, 120);
+        }
         public bool TurnOffWithDisplay { get; set; } = false;
         public string SelectedColorHex { get; set; } = "#00AEC7";
         public int SelectedZone { get; set; } = 1;

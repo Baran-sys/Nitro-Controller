@@ -30,6 +30,8 @@ public sealed partial class OemUsbLightingDevice : IDisposable
         Keys = OemUsbLightingProtocol.GetKeys(family, productId);
     }
 
+    private static readonly HashSet<string> LoggedUnknownRgbProducts = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Reads identity and capabilities only. Discovery does not send reports.</summary>
     public static IReadOnlyList<OemUsbLightingDevice> Discover()
     {
@@ -56,7 +58,6 @@ public sealed partial class OemUsbLightingDevice : IDisposable
                     case 0x05af: family = OemUsbKeyboardFamily.Sunrex; expectedPage = 0xff02; break;
                     default: continue;
                 }
-                if (!OemUsbLightingProtocol.IsKnownProduct(family, attributes.ProductId)) continue;
                 if (!HidD_GetPreparsedData(handle, out var preparsed)) continue;
                 HidCaps caps;
                 try
@@ -66,6 +67,16 @@ public sealed partial class OemUsbLightingDevice : IDisposable
                 finally { HidD_FreePreparsedData(preparsed); }
                 if (caps.UsagePage != expectedPage || caps.OutputReportByteLength != 65 || caps.FeatureReportByteLength != 9)
                     continue;
+                if (!OemUsbLightingProtocol.IsKnownProduct(family, attributes.ProductId))
+                {
+                    string key = $"{family}:{attributes.VendorId:X4}:{attributes.ProductId:X4}";
+                    bool shouldLog;
+                    lock (LoggedUnknownRgbProducts)
+                        shouldLog = LoggedUnknownRgbProducts.Count < 16 && LoggedUnknownRgbProducts.Add(key);
+                    if (shouldLog)
+                        AppLogger.Log($"[AutoAdapt] Unrecognized {family} RGB USB HID keyboard detected (VID=0x{attributes.VendorId:X4}, PID=0x{attributes.ProductId:X4}, UsagePage=0x{caps.UsagePage:X4}).");
+                    continue;
+                }
                 devices.Add(new OemUsbLightingDevice(path, handle, family, attributes.ProductId));
                 handle = null; // Ownership transferred.
             }

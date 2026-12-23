@@ -64,7 +64,12 @@ public partial class WmiController
         }
         catch { }
 
-        return FirmwareProfile.ResolveFixedFanSpeeds(overrideVal);
+        return AcerFirmwareProfile.ParseOverride(overrideVal) switch
+        {
+            FirmwareFanControlStyle.FixedDuty => true,
+            FirmwareFanControlStyle.BoostOverAuto => false,
+            _ => FirmwareProfile.FixedFanSpeeds || _runtimeFixedFanSpeeds
+        };
     }
 
     public bool SetCpuFanSpeed(int percent) => SetFanDuty(1, percent);

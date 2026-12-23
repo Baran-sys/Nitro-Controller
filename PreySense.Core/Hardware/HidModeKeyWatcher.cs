@@ -38,7 +38,42 @@ namespace PreySense
         private readonly HashSet<string> _seenReports = new(StringComparer.Ordinal);
         private DateTime _lastModeUtc = DateTime.MinValue;
         private DateTime _lastBrightnessUtc = DateTime.MinValue;
+        private Action<string>? _keyLearnCallback;
         private volatile bool _disposed;
+
+        private static volatile string? _customModeKeyHidHex;
+
+        /// <summary>
+        /// Optional user-learned HID report hex signature (e.g. "04 85 FF" or compact "0485FF")
+        /// that will be classified as <see cref="HotkeyKind.Mode"/>.
+        /// </summary>
+        public static string? CustomModeKeyHidHex
+        {
+            get => _customModeKeyHidHex;
+            set => _customModeKeyHidHex = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        public int ActiveReaderCount { get; private set; }
+
+        /// <summary>True while a one-shot Key Learn capture session is active.</summary>
+        public bool IsLearningKey => Volatile.Read(ref _keyLearnCallback) != null;
+
+        /// <summary>
+        /// Starts a one-shot Key Learn session. The next non-empty, non-0xA0 HID report
+        /// received on any monitored collection is formatted with <see cref="FormatReportHex"/>,
+        /// delivered to <paramref name="onCaptured"/>, and suppressed from triggering Mode switching.
+        /// </summary>
+        public void BeginKeyLearn(Action<string> onCaptured)
+        {
+            ArgumentNullException.ThrowIfNull(onCaptured);
+            Interlocked.Exchange(ref _keyLearnCallback, onCaptured);
+        }
+
+        /// <summary>Cancels any active Key Learn capture session.</summary>
+        public void CancelKeyLearn()
+        {
+            Interlocked.Exchange(ref _keyLearnCallback, null);
+        }
 
         public HidModeKeyWatcher(Action onModeKeyPressed, Action<int>? onBrightnessDelta = null)
         {
@@ -51,6 +86,7 @@ namespace PreySense
                 readers++;
                 _ = Task.Run(() => ReadLoopAsync(path, token));
             }
+            ActiveReaderCount = readers;
             if (readers == 0)
                 AppLogger.Log("TurboKey: no 1025174B HID collections found for the chassis Mode key.");
         }
@@ -86,12 +122,126 @@ namespace PreySense
         public static bool IsModeKeyReport(byte[] buffer, int length) =>
             ClassifyReport(buffer, length) == HotkeyKind.Mode;
 
+        /// <summary>
+        /// Formats up to the first 8 bytes of a HID report as uppercase space-separated hex
+        /// (e.g. "04 85 FF"), trimming trailing 0x00 padding bytes while keeping at least 1 byte
+        /// whenever <paramref name="length"/> is positive.
+        /// </summary>
+        public static string FormatReportHex(byte[] buffer, int length)
+        {
+            if (buffer == null || length <= 0 || buffer.Length == 0)
+                return string.Empty;
+
+            int cap = Math.Min(Math.Min(length, buffer.Length), 8);
+            int trimmedLen = cap;
+            while (trimmedLen > 1 && buffer[trimmedLen - 1] == 0x00)
+                trimmedLen--;
+
+            var chars = new char[trimmedLen * 3 - 1];
+            for (int i = 0; i < trimmedLen; i++)
+            {
+                byte b = buffer[i];
+                int offset = i * 3;
+                chars[offset] = GetHex(b >> 4);
+                chars[offset + 1] = GetHex(b & 0xF);
+                if (i + 1 < trimmedLen)
+                    chars[offset + 2] = ' ';
+            }
+            return new string(chars);
+        }
+
+        /// <summary>
+        /// Returns true when <paramref name="customHex"/> is a valid non-empty hex byte sequence
+        /// (space-separated like "04 85 FF" or compact like "0485FF") matching the normalized
+        /// report bytes in <paramref name="buffer"/>[..<paramref name="length"/>].
+        /// Reports on the 0xA0 feature channel are never matched.
+        /// </summary>
+        public static bool MatchesCustomModeKeyReport(byte[] buffer, int length, string? customHex)
+        {
+            if (buffer == null || length <= 0 || buffer.Length == 0 || string.IsNullOrWhiteSpace(customHex))
+                return false;
+            if (buffer[0] == 0xA0)
+                return false;
+            if (!TryParseNormalizedHexBytes(customHex, out byte[] expected) || expected.Length == 0)
+                return false;
+            if (expected[0] == 0xA0)
+                return false;
+
+            int cap = Math.Min(Math.Min(length, buffer.Length), 8);
+            int reportLen = cap;
+            while (reportLen > 1 && buffer[reportLen - 1] == 0x00)
+                reportLen--;
+
+            int expectedLen = expected.Length;
+            while (expectedLen > 1 && expected[expectedLen - 1] == 0x00)
+                expectedLen--;
+
+            if (reportLen != expectedLen)
+                return false;
+
+            for (int i = 0; i < expectedLen; i++)
+            {
+                if (buffer[i] != expected[i])
+                    return false;
+            }
+            return true;
+        }
+
+        private static bool TryParseNormalizedHexBytes(string hex, out byte[] bytes)
+        {
+            bytes = Array.Empty<byte>();
+            Span<char> nibbles = stackalloc char[32];
+            int count = 0;
+            for (int i = 0; i < hex.Length; i++)
+            {
+                char c = hex[i];
+                if (char.IsWhiteSpace(c) || c == '-' || c == ':')
+                    continue;
+                if (count >= nibbles.Length)
+                    return false;
+                if (!Uri.IsHexDigit(c))
+                    return false;
+                nibbles[count++] = c;
+            }
+
+            if (count < 2 || (count & 1) != 0)
+                return false;
+
+            int byteCount = count / 2;
+            if (byteCount > 8)
+                return false;
+
+            var parsed = new byte[byteCount];
+            for (int i = 0; i < byteCount; i++)
+            {
+                int hi = ParseHexNibble(nibbles[i * 2]);
+                int lo = ParseHexNibble(nibbles[i * 2 + 1]);
+                parsed[i] = (byte)((hi << 4) | lo);
+            }
+            bytes = parsed;
+            return true;
+        }
+
+        private static int ParseHexNibble(char c) => c switch
+        {
+            >= '0' and <= '9' => c - '0',
+            >= 'A' and <= 'F' => c - 'A' + 10,
+            >= 'a' and <= 'f' => c - 'a' + 10,
+            _ => -1
+        };
+
         public static HotkeyKind ClassifyReport(byte[] buffer, int length)
         {
-            if (buffer == null || length < 2)
+            if (buffer == null || length <= 0 || buffer.Length == 0)
                 return HotkeyKind.None;
             // Feature/command channel for lighting and EC misc — never a key press.
             if (buffer[0] == 0xA0)
+                return HotkeyKind.None;
+
+            if (MatchesCustomModeKeyReport(buffer, length, CustomModeKeyHidHex))
+                return HotkeyKind.Mode;
+
+            if (length < 2)
                 return HotkeyKind.None;
 
             byte id = buffer[0];
@@ -210,6 +360,9 @@ namespace PreySense
                             AppLogger.Log($"TurboKey: HID {ShortCollection(path)} report {hex}");
                     }
 
+                    if (TryHandleKeyLearnReport(buffer, read))
+                        continue;
+
                     HotkeyKind kind = ClassifyReport(buffer, read);
                     if (kind == HotkeyKind.None)
                         continue;
@@ -270,11 +423,39 @@ namespace PreySense
             string lpFileName, uint dwDesiredAccess, uint dwShareMode,
             IntPtr lpSecurityAttributes, uint dwCreationDisposition, uint dwFlagsAndAttributes, IntPtr hTemplateFile);
 
+        internal bool TryHandleKeyLearnReport(byte[] buffer, int length)
+        {
+            if (Volatile.Read(ref _keyLearnCallback) == null)
+                return false;
+            if (buffer == null || length <= 0 || buffer.Length == 0 || buffer[0] == 0xA0)
+                return false;
+
+            string capturedHex = FormatReportHex(buffer, length);
+            if (string.IsNullOrEmpty(capturedHex))
+                return false;
+
+            var callback = Interlocked.Exchange(ref _keyLearnCallback, null);
+            if (callback == null)
+                return false;
+
+            AppLogger.Log($"TurboKey: Key Learn captured HID report '{capturedHex}'.");
+            try
+            {
+                callback(capturedHex);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"TurboKey: Key Learn callback failed: {ex.Message}");
+            }
+            return true;
+        }
+
         public void Dispose()
         {
             if (_disposed)
                 return;
             _disposed = true;
+            Interlocked.Exchange(ref _keyLearnCallback, null);
             _cts.Cancel();
             _cts.Dispose();
         }

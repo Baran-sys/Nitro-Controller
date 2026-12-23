@@ -41,12 +41,16 @@ namespace PreySense.Frontend.Views
             foreach (string name in MainViewModel.CpuBoostModeNames)
                 DropdownCpuBoost.Items.Add(name);
             DropdownCpuBoost.SelectionChanged += CpuBoostDropdown_Changed;
+            foreach (string name in MainViewModel.WindowsPowerModeOverrideOptions)
+                DropdownWindowsPowerMode.Items.Add(name);
+            DropdownWindowsPowerMode.SelectionChanged += WindowsPowerModeDropdown_Changed;
             Closed += (_, _) =>
             {
                 _verificationTimer.Stop();
                 if (DataContext is MainViewModel vm)
                     vm.PropertyChanged -= OnTuningVmPropertyChanged;
                 DropdownCpuBoost.SelectionChanged -= CpuBoostDropdown_Changed;
+                DropdownWindowsPowerMode.SelectionChanged -= WindowsPowerModeDropdown_Changed;
             };
         }
 
@@ -204,6 +208,8 @@ namespace PreySense.Frontend.Views
 
             if (DropdownCpuBoost != null)
                 DropdownCpuBoost.SelectedIndex = Math.Clamp(Draft.EffectiveCpuBoostMode ?? vm.CpuBoostForModeIndex(_selectedModeIndex), 0, 6);
+            if (DropdownWindowsPowerMode != null)
+                DropdownWindowsPowerMode.SelectedIndex = vm.GetWindowsPowerModeOverrideIndexForModeIndex(_selectedModeIndex);
 
             SliderGpuDelta.Value = Draft.GpuDeltaWatts ?? 0;
             SliderGpuDynamicBoost.Value = Draft.GpuDynamicBoostWatts ?? 0;
@@ -615,7 +621,9 @@ namespace PreySense.Frontend.Views
 
             _isUpdatingUi = true;
             vm.ResetModeToCapturedFactoryDefaults(_selectedModeIndex);
+            vm.SetWindowsPowerModeOverrideIndexForModeIndex(_selectedModeIndex, 0);
             _drafts[_selectedModeIndex] = vm.FactoryTuningMode(_selectedModeIndex) ?? new();
+            Draft.WindowsPowerModeOverride = null;
             Draft.ApplyCpuLimits = false;
             Draft.ApplyGpuLimits = false;
             Draft.ApplyGpuClockOffsets = false;
@@ -917,6 +925,15 @@ namespace PreySense.Frontend.Views
             vm.SetCpuBoostForModeIndex(_selectedModeIndex, boost);
             Draft.CpuBoostMode = boost;
             Draft.CpuBoost = boost > 0;
+        }
+
+        private void WindowsPowerModeDropdown_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_isUpdatingUi || DataContext is not MainViewModel vm)
+                return;
+            int idx = Math.Clamp(DropdownWindowsPowerMode.SelectedIndex, 0, 3);
+            vm.SetWindowsPowerModeOverrideIndexForModeIndex(_selectedModeIndex, idx);
+            Draft.WindowsPowerModeOverride = idx is >= 1 and <= 3 ? idx - 1 : null;
         }
 
         private static byte ModeIndexToByte(int modeIndex) => modeIndex switch

@@ -258,6 +258,7 @@ namespace PreySense.Frontend.Services
             _wmi.SetQuietIdleBase(enable, userPowerMode, quietBaseMode);
 
         public void InvalidateFanTargets() => _wmi.InvalidateFanTargets();
+        public void EnableRuntimeFixedFanSpeeds(string reason) => _wmi.EnableRuntimeFixedFanSpeeds(reason);
 
         public bool TryReadExactFanRpms(out int cpuRpm, out int gpuRpm)
         {

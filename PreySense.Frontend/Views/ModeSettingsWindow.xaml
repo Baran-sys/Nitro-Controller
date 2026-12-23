@@ -114,6 +114,8 @@
                             <StackPanel>
                                 <controls:SettingDropdownRow x:Name="DropdownCpuBoost" Title="CPU Boost" DropdownMinWidth="220"
                                     ToolTip="Controls Windows processor performance boost policy for the selected power mode."/>
+                                <controls:SettingDropdownRow x:Name="DropdownWindowsPowerMode" Title="OS Power Mode" DropdownMinWidth="220"
+                                    ToolTip="Override the OS power overlay (Best Power Efficiency, Balanced, or Best Performance) paired with this performance mode."/>
                                 <controls:SettingSwitchRow Title="Smart Boost"
                                     ToolTip="Dynamically steps down CPU boost after sustained high temperature near your thermal limit and scales fan floor by power mode, restoring your selected boost mode once cooled."
                                     IsChecked="{Binding IsSmartBoostEnabled, Mode=TwoWay}"/>

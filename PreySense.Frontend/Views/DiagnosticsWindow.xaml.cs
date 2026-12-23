@@ -1,16 +1,22 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using Microsoft.Win32;
 using PreySense.Core.Diagnostics;
+using PreySense.Core.Hardware;
 using PreySense.Core.Services;
+using PreySense.Frontend.Services;
+using PreySense.Frontend.ViewModels;
 
 namespace PreySense.Frontend.Views;
 
 public partial class DiagnosticsWindow : Window
 {
     private readonly IHardwareService _hardware;
+    private CancellationTokenSource? _githubCopyResetCts;
 
     public DiagnosticsWindow(IHardwareService hardware)
     {
@@ -20,6 +26,12 @@ public partial class DiagnosticsWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
         Loaded += async (_, _) => await RefreshReportAsync();
+        Closed += (_, _) =>
+        {
+            _githubCopyResetCts?.Cancel();
+            _githubCopyResetCts?.Dispose();
+            _githubCopyResetCts = null;
+        };
     }
 
     private async Task RefreshReportAsync()
@@ -95,6 +107,88 @@ public partial class DiagnosticsWindow : Window
         catch (Exception ex)
         {
             StatusText.Text = $"Copy failed: {ex.Message}";
+        }
+    }
+
+    private async void BtnCopyGitHubIssue_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var verification = ResolveLastDeviceVerification();
+            string markdown = await Task.Run(() =>
+            {
+                var autoAdaptLines = ReadRecentAutoAdaptLogLines();
+                return GitHubIssueReportBuilder.BuildMarkdown(
+                    appVersion: UpdateCheckService.DisplayVersion,
+                    modelName: AcerModel.ProductName,
+                    biosVersion: AcerModel.BiosVersion,
+                    ecVersion: AcerModel.EcVersion,
+                    verification: verification,
+                    recentAutoAdaptLines: autoAdaptLines);
+            });
+
+            Clipboard.SetText(markdown);
+            StatusText.Text = LocalizationService.Translate("Copied GitHub Issue Markdown report to clipboard.");
+
+            _githubCopyResetCts?.Cancel();
+            _githubCopyResetCts?.Dispose();
+            var cts = new CancellationTokenSource();
+            _githubCopyResetCts = cts;
+
+            BtnCopyGitHubIssue.Content = LocalizationService.Translate("Copied!");
+            try
+            {
+                await Task.Delay(2000, cts.Token);
+                if (!cts.IsCancellationRequested)
+                    BtnCopyGitHubIssue.Content = LocalizationService.Translate("Copy GitHub Issue Report");
+            }
+            catch (OperationCanceledException)
+            {
+                // Cancelled by a subsequent click or window close.
+            }
+        }
+        catch (Exception ex)
+        {
+            StatusText.Text = LocalizationService.Format("Copy failed: {0}", ex.Message);
+        }
+    }
+
+    private DeviceVerificationResult? ResolveLastDeviceVerification()
+    {
+        if (DataContext is MainViewModel directVm)
+            return directVm.LastDeviceVerification;
+        if (Owner?.DataContext is MainViewModel ownerVm)
+            return ownerVm.LastDeviceVerification;
+        if (Application.Current?.MainWindow?.DataContext is MainViewModel mainVm)
+            return mainVm.LastDeviceVerification;
+        return null;
+    }
+
+    private static IReadOnlyList<string> ReadRecentAutoAdaptLogLines(int maxLines = 50)
+    {
+        try
+        {
+            string path = AppLogger.LogPath;
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+                return Array.Empty<string>();
+
+            var matches = new Queue<string>(maxLines);
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(fs);
+            while (reader.ReadLine() is { } line)
+            {
+                if (line.Contains("[AutoAdapt]", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (matches.Count >= maxLines)
+                        matches.Dequeue();
+                    matches.Enqueue(line);
+                }
+            }
+            return matches.ToArray();
+        }
+        catch
+        {
+            return Array.Empty<string>();
         }
     }
 

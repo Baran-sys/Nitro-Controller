@@ -18,26 +18,39 @@ namespace PreySense.Mode
         public static readonly Guid SchemeBalanced = new("381b4222-f694-41f0-9685-ff5bb260df2e");
         public static readonly Guid SchemeHighPerformance = new("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c");
 
+        /// <summary>
+        /// Optional per-mode Windows power overlay resolver (returns null for Auto, or 0=Efficiency, 1=Balanced, 2=Performance).
+        /// </summary>
+        public static Func<byte, int?>? PerModeOverlayResolver { get; set; }
+
         public static int OverlaySchemeForMode(byte acerMode)
         {
-            return acerMode switch
+            int defaultOverlay = acerMode switch
             {
                 0x00 or 0x06 => OverlayEfficiency,
                 0x04 or 0x05 => OverlayPerformance,
                 0x01 => OverlayBalanced,
                 _ => throw new ArgumentOutOfRangeException(nameof(acerMode))
             };
+
+            int? custom = PerModeOverlayResolver?.Invoke(acerMode);
+            if (custom is OverlayEfficiency or OverlayBalanced or OverlayPerformance)
+                return custom.Value;
+
+            return defaultOverlay;
         }
+
+        public static Guid PowerSchemeForOverlay(int overlay) => overlay switch
+        {
+            OverlayEfficiency => SchemePowerSaver,
+            OverlayPerformance => SchemeHighPerformance,
+            _ => SchemeBalanced
+        };
 
         public static Guid PowerSchemeForMode(byte acerMode)
         {
-            return acerMode switch
-            {
-                0x00 or 0x06 => SchemePowerSaver,
-                0x04 or 0x05 => SchemeHighPerformance,
-                0x01 => SchemeBalanced,
-                _ => throw new ArgumentOutOfRangeException(nameof(acerMode))
-            };
+            int overlay = OverlaySchemeForMode(acerMode);
+            return PowerSchemeForOverlay(overlay);
         }
 
         /// <summary>

@@ -11,6 +11,7 @@ namespace PreySense.Frontend
     public partial class MainWindow : Window
     {
         private Services.KeyboardHook? _keyboardHook;
+        private PreySense.Core.Input.FnFunctionStateWatcher? _fnFunctionWatcher;
         private Services.TrayIconManager? _trayIconManager;
         private System.Windows.Interop.HwndSource? _hwndSource;
         private Services.HidDeviceArrivalWatcher? _hidArrivalWatcher;
@@ -195,7 +196,17 @@ namespace PreySense.Frontend
                         });
                     },
                     onLockKeyToggled: HandleLockKeyToggled,
-                    onMediaKeyPressed: () => App.MediaSession?.NotifyMediaKeyPressed());
+                    onMediaKeyPressed: () => App.MediaSession?.NotifyMediaKeyPressed(),
+                    onFnFunctionKeyPressed: kind => _fnFunctionWatcher?.NotifyHotkeyPressed(kind));
+                _fnFunctionWatcher = new PreySense.Core.Input.FnFunctionStateWatcher();
+                _fnFunctionWatcher.StateChanged += (kind, isActive) =>
+                    Views.ModeToastWindow.ShowFnFunctionState(kind, isActive);
+                if (DataContext is MainViewModel hookVm)
+                {
+                    hookVm.IsKeyboardHookInstalledProvider = () => _keyboardHook?.IsHookInstalled == true;
+                    hookVm.KeyboardHookInstance = _keyboardHook;
+                    hookVm.AcerWmiHotKeyReceived += OnAcerWmiHotKeyReceived;
+                }
             }
             catch { }
 
@@ -213,6 +224,10 @@ namespace PreySense.Frontend
                 _windowActivityEvents = null;
                 _hidArrivalWatcher?.Dispose();
                 _hidArrivalWatcher = null;
+                if (DataContext is MainViewModel closingVm)
+                    closingVm.AcerWmiHotKeyReceived -= OnAcerWmiHotKeyReceived;
+                _fnFunctionWatcher?.Dispose();
+                _fnFunctionWatcher = null;
                 _keyboardHook?.Dispose();
                 _keyboardHook = null;
                 PreySense.Core.Services.TelemetryCoordinator.SnapshotAvailable -= OnTrayTelemetrySnapshot;
@@ -224,6 +239,11 @@ namespace PreySense.Frontend
                 OverlayBridge.Dispose();
                 vm.Dispose();
             };
+        }
+
+        private void OnAcerWmiHotKeyReceived(object? sender, PreySense.HotKeyEventArgs e)
+        {
+            _fnFunctionWatcher?.NotifyAcerWmiHotKey(e.Category, e.SubEventId, e.Parameter);
         }
 
         private void HandleLockKeyToggled(int vkCode)

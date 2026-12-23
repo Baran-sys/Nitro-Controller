@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using PreySense.Core.Configuration;
 using PreySense.Core.Services;
 using PreySense.Frontend.Controls;
@@ -25,6 +26,13 @@ public partial class FanCurveWindow : Window
     private bool _gpu, _loading, _applying;
     private FanCurveProfile _profile = new();
     private CancellationTokenSource? _calibrationCts;
+    private const int TestCurveDurationSeconds = 10;
+    private DispatcherTimer? _testCurveTimer;
+    private int _testCurveRemainingSeconds;
+    private FanCurveProfile? _testCurvePreviousProfile;
+    private byte _testCurveMode;
+    private bool _testCurveActive;
+    private bool _revertingTestCurve;
     private readonly FanWindowTelemetry _fanTelemetry = new();
     private int _fanTelemetryRevision;
     private MainViewModel? Vm => DataContext as MainViewModel;
@@ -62,8 +70,13 @@ public partial class FanCurveWindow : Window
             LoadProfile();
             UpdateCalibrationStatus();
         };
+        Closing += (_, _) =>
+        {
+            RevertTestCurveOnClose();
+        };
         Closed += (_, _) =>
         {
+            RevertTestCurveOnClose();
             _calibrationCts?.Cancel();
             _fanTelemetryRevision++;
             _fanTelemetry.Dispose();
@@ -81,6 +94,10 @@ public partial class FanCurveWindow : Window
         UseDirectEcFanControlRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(UseDirectEcFanControl_Changed));
         AcousticFanBalancingRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(AcousticFanBalancing_Changed));
         AcousticFanBalancingRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(AcousticFanBalancing_Changed));
+        UseMaxCpuGpuSensorRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(UseMaxCpuGpuSensor_Changed));
+        UseMaxCpuGpuSensorRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(UseMaxCpuGpuSensor_Changed));
+        SafeQuietIdleBaseRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(SafeQuietIdleBase_Changed));
+        SafeQuietIdleBaseRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(SafeQuietIdleBase_Changed));
     }
 
     private void OnFanWindowSnapshot(TelemetrySnapshot snapshot)
@@ -350,9 +367,10 @@ public partial class FanCurveWindow : Window
         int idleIdx = IdleBehaviorRow.SelectedIndex;
         _profile.UseEcAutoBelowMin = idleIdx is 0 or 1;
         _profile.AllowZeroRpmSilentIdle = idleIdx == 0;
-        _profile.SafeQuietIdleBase = true;
+        _profile.SafeQuietIdleBase = SafeQuietIdleBaseRow.IsChecked == true;
         _profile.UseDirectEcFanControl = UseDirectEcFanControlRow.IsChecked == true;
         _profile.AcousticFanBalancing = AcousticFanBalancingRow.IsChecked == true;
+        _profile.UseMaxCpuGpuSensor = UseMaxCpuGpuSensorRow.IsChecked == true;
         _drafts[_mode] = _profile;
     }
 
@@ -369,8 +387,11 @@ public partial class FanCurveWindow : Window
         IdleBehaviorRow.SelectedIndex = !_profile.UseEcAutoBelowMin
             ? 2
             : (_profile.AllowZeroRpmSilentIdle ? 0 : 1);
+        SafeQuietIdleBaseRow.IsChecked = _profile.SafeQuietIdleBase;
+        SafeQuietIdleBaseRow.Visibility = _profile.UseEcAutoBelowMin ? Visibility.Visible : Visibility.Collapsed;
         UseDirectEcFanControlRow.IsChecked = _profile.UseDirectEcFanControl;
         AcousticFanBalancingRow.IsChecked = _profile.AcousticFanBalancing;
+        UseMaxCpuGpuSensorRow.IsChecked = _profile.UseMaxCpuGpuSensor;
         SyncSliderValueTexts();
         Curve.SelectedIndex = -1;
         _loading = false;
@@ -410,9 +431,17 @@ public partial class FanCurveWindow : Window
     private void IdleBehavior_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading) return;
+        SafeQuietIdleBaseRow.Visibility = IdleBehaviorRow.SelectedIndex is 0 or 1 ? Visibility.Visible : Visibility.Collapsed;
         if (CustomOption.IsChecked == true)
             SaveDraft();
         SyncSelectedStage();
+    }
+
+    private void SafeQuietIdleBase_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (CustomOption.IsChecked == true)
+            SaveDraft();
     }
 
     private void UseDirectEcFanControl_Changed(object sender, RoutedEventArgs e)
@@ -424,6 +453,13 @@ public partial class FanCurveWindow : Window
     }
 
     private void AcousticFanBalancing_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        if (CustomOption.IsChecked == true)
+            SaveDraft();
+    }
+
+    private void UseMaxCpuGpuSensor_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         if (CustomOption.IsChecked == true)
@@ -706,6 +742,8 @@ public partial class FanCurveWindow : Window
     private async void FanMode_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading || _applying) return;
+        if (_testCurveActive)
+            CancelTestCurveWithoutRevert();
         SaveDraft();
         UpdateEditor();
         SyncSelectedStage();
@@ -766,6 +804,8 @@ public partial class FanCurveWindow : Window
         if (_loading || _applying || !IsLoaded || Vm == null) return;
         if (!TryParseProfileName(ProfileRow.SelectedItem as string, out byte targetMode)) return;
         if (!Vm.IsPowerModeSupported(targetMode) || targetMode == _mode) return;
+        if (_testCurveActive)
+            await StopTestCurveAndRevertAsync();
         CommitActiveFields();
         SaveDraft();
         _mode = targetMode;
@@ -791,6 +831,8 @@ public partial class FanCurveWindow : Window
     private async void Reset_Click(object sender, RoutedEventArgs e)
     {
         if (Vm == null || _applying) return;
+        if (_testCurveActive)
+            CancelTestCurveWithoutRevert();
         SetApplying(true);
         try
         {
@@ -875,6 +917,8 @@ public partial class FanCurveWindow : Window
     private async void Save_Click(object sender, RoutedEventArgs e)
     {
         if (_applying) return;
+        if (_testCurveActive)
+            CancelTestCurveWithoutRevert();
         SetApplying(true);
         try { await SaveAllAsync(); }
         catch (Exception ex) { AppLogger.Error($"Fan save failed: {ex}"); }
@@ -884,6 +928,8 @@ public partial class FanCurveWindow : Window
     private async void Apply_Click(object sender, RoutedEventArgs e)
     {
         if (Vm == null || _applying) return;
+        if (_testCurveActive)
+            CancelTestCurveWithoutRevert();
         SetApplying(true);
         try
         {
@@ -893,5 +939,195 @@ public partial class FanCurveWindow : Window
         }
         catch (Exception ex) { AppLogger.Error($"Fan operation failed: {ex}"); }
         finally { SetApplying(false); }
+    }
+
+    private async void TestCurve_Click(object sender, RoutedEventArgs e)
+    {
+        if (_testCurveActive)
+        {
+            await StopTestCurveAndRevertAsync();
+            return;
+        }
+
+        if (Vm == null || _applying || _revertingTestCurve || CustomOption.IsChecked != true)
+            return;
+
+        CommitActiveFields();
+        SaveDraft();
+
+        _testCurveMode = _mode;
+        _testCurvePreviousProfile = Vm.LoadFanProfile(_mode).Copy();
+        var editedSnapshot = _profile.Copy();
+        editedSnapshot.ControlMode = FanControlMode.Custom;
+
+        SetApplying(true);
+        try
+        {
+            await SaveProfileAsync(Vm, _testCurveMode, editedSnapshot);
+            if (!await EnsureModeActiveAsync(Vm))
+            {
+                await RevertTestCurveSnapshotSafelyAsync();
+                return;
+            }
+
+            await Vm.ApplyFanProfileAsync();
+            StartTestCurveCountdown();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"Fan curve test failed: {ex}");
+            await RevertTestCurveSnapshotSafelyAsync();
+        }
+        finally
+        {
+            SetApplying(false);
+        }
+    }
+
+    private void StartTestCurveCountdown()
+    {
+        StopTestCurveTimer();
+        _testCurveActive = true;
+        _testCurveRemainingSeconds = TestCurveDurationSeconds;
+        UpdateTestCurveButtonContent();
+
+        _testCurveTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(1)
+        };
+        _testCurveTimer.Tick += TestCurveTimer_Tick;
+        _testCurveTimer.Start();
+    }
+
+    private async void TestCurveTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_testCurveActive)
+        {
+            StopTestCurveTimer();
+            return;
+        }
+
+        _testCurveRemainingSeconds--;
+        if (_testCurveRemainingSeconds <= 0)
+        {
+            await StopTestCurveAndRevertAsync();
+            return;
+        }
+
+        UpdateTestCurveButtonContent();
+    }
+
+    private async System.Threading.Tasks.Task StopTestCurveAndRevertAsync()
+    {
+        if (_revertingTestCurve)
+            return;
+
+        StopTestCurveTimer();
+        if (!_testCurveActive)
+        {
+            UpdateTestCurveButtonContent();
+            return;
+        }
+
+        _revertingTestCurve = true;
+        SetApplying(true);
+        try
+        {
+            await RevertTestCurveSnapshotSafelyAsync();
+        }
+        finally
+        {
+            _revertingTestCurve = false;
+            SetApplying(false);
+            UpdateTestCurveButtonContent();
+        }
+    }
+
+    private async System.Threading.Tasks.Task RevertTestCurveSnapshotSafelyAsync()
+    {
+        StopTestCurveTimer();
+        var previous = _testCurvePreviousProfile;
+        byte mode = _testCurveMode;
+        _testCurveActive = false;
+        _testCurvePreviousProfile = null;
+        UpdateTestCurveButtonContent();
+
+        if (previous == null || Vm == null)
+            return;
+
+        try
+        {
+            await SaveProfileAsync(Vm, mode, previous);
+            if (await EnsureModeActiveAsync(Vm))
+                await Vm.ApplyFanProfileAsync();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"Fan curve test revert failed: {ex}");
+        }
+    }
+
+    private void CancelTestCurveWithoutRevert()
+    {
+        StopTestCurveTimer();
+        _testCurveActive = false;
+        _testCurvePreviousProfile = null;
+        UpdateTestCurveButtonContent();
+    }
+
+    private void RevertTestCurveOnClose()
+    {
+        StopTestCurveTimer();
+        if (!_testCurveActive || _testCurvePreviousProfile == null)
+            return;
+
+        var vm = Vm;
+        byte mode = _testCurveMode;
+        var previous = _testCurvePreviousProfile.Copy();
+        _testCurveActive = false;
+        _testCurvePreviousProfile = null;
+
+        if (vm == null)
+            return;
+
+        try
+        {
+            vm.SaveFanProfile(mode, previous);
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    await vm.ApplyFanProfileAsync();
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Error($"Fan curve test apply revert on close failed: {ex}");
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"Fan curve test revert on close failed: {ex}");
+        }
+    }
+
+    private void StopTestCurveTimer()
+    {
+        if (_testCurveTimer == null)
+            return;
+
+        _testCurveTimer.Stop();
+        _testCurveTimer.Tick -= TestCurveTimer_Tick;
+        _testCurveTimer = null;
+    }
+
+    private void UpdateTestCurveButtonContent()
+    {
+        if (TestCurveButton == null)
+            return;
+
+        TestCurveButton.Content = _testCurveActive
+            ? LocalizationService.Format("Stop Test ({0}s)", Math.Max(1, _testCurveRemainingSeconds))
+            : LocalizationService.Translate("Test Curve (10s)");
     }
 }

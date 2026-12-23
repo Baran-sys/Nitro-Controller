@@ -18,7 +18,10 @@ namespace PreySense.Core.Diagnostics;
 /// </summary>
 public static class HardwareDiagnosticsReportBuilder
 {
-    public static string BuildSanitizedReport(IHardwareService hardware, TelemetrySnapshot? snapshot = null)
+    public static string BuildSanitizedReport(
+        IHardwareService hardware,
+        TelemetrySnapshot? snapshot = null,
+        DeviceVerificationResult? deviceVerification = null)
     {
         var sb = new StringBuilder(2048);
         string appVersion = Assembly.GetEntryAssembly()?.GetName().Version?.ToString()
@@ -146,6 +149,20 @@ public static class HardwareDiagnosticsReportBuilder
             sb.AppendLine($"CPU Temp / Fan:  {(snapData.CpuTemp is > 0 ? $"{snapData.CpuTemp}°C" : "N/A")} / {(snapData.CpuRpm is >= 0 ? $"{snapData.CpuRpm} RPM" : "N/A")}");
             sb.AppendLine($"GPU Temp / Fan:  {(snapData.GpuTemp is > 0 ? $"{snapData.GpuTemp}°C" : "N/A")} / {(snapData.GpuRpm is >= 0 ? $"{snapData.GpuRpm} RPM" : "N/A")}");
             sb.AppendLine($"Display Adapter: {snapData.DisplayGpuName ?? "N/A"}");
+        }
+
+        if (deviceVerification is not null)
+        {
+            sb.AppendLine();
+            sb.AppendLine("--- Startup Device Verification ---");
+            sb.AppendLine($"Model:           {deviceVerification.ModelName}");
+            sb.AppendLine($"Profile:         {deviceVerification.FirmwareProfileName}");
+            sb.AppendLine($"Fingerprint:     {deviceVerification.HardwareFingerprint}");
+            sb.AppendLine($"Summary:         {deviceVerification.SummaryLine}");
+            foreach (var check in deviceVerification.Checks)
+            {
+                sb.AppendLine($"  - {check.Feature}: {check.Status} ({check.Detail})");
+            }
         }
 
         return DiagnosticReportSanitizer.Sanitize(sb.ToString());

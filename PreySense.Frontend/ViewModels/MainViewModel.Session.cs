@@ -143,6 +143,7 @@ namespace PreySense.Frontend.ViewModels
                     App.MediaSession.Enabled = cfg.General.MediaFlyoutEnabled;
                     App.MediaSession.AutoShowOnTrackChange = cfg.General.MediaFlyoutAutoShowOnTrackChange;
                 }
+                SelectedModeKeyAction = ModeKeyActionToLabel(cfg.General.ModeKeyAction);
                 SelectedModeToastPosition = ModeToastPositionToLabel(cfg.General.ModeToastPosition);
                 SelectedModeToastDuration = ModeToastDurationToLabel(cfg.General.ModeToastDurationMs);
                 IsAutoDowngradeOnPowerLossEnabled = cfg.Battery.AutoDowngradeOnPowerLoss;
@@ -195,6 +196,7 @@ namespace PreySense.Frontend.ViewModels
                     cfg.General.KeepAwakeEnabled = IsKeepAwakeEnabled;
                     cfg.General.ShowCpuTempInTray = IsShowCpuTempInTrayEnabled;
                     cfg.General.ModeFlashEnabled = IsModeFlashEnabled;
+                    cfg.General.ModeKeyAction = ModeKeyLabelToConfig(SelectedModeKeyAction);
                     cfg.General.ModeToastPosition = ModeToastLabelToConfig(SelectedModeToastPosition);
                     cfg.General.ModeToastDurationMs = ModeToastDurationLabelToMs(SelectedModeToastDuration);
                     cfg.General.LockKeyOsdEnabled = IsLockKeyOsdEnabled;

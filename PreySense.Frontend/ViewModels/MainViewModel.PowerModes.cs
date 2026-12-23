@@ -317,6 +317,17 @@ namespace PreySense.Frontend.ViewModels
                     if (morePending)
                         ScheduleTrailingModeApply();
                 }
+                catch (OperationCanceledException)
+                {
+                    lock (ModeSwitchSync)
+                        _modeSwitchCooldownActive = false;
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Error($"[PowerMode] Trailing mode apply failed: {ex.Message}");
+                    lock (ModeSwitchSync)
+                        _modeSwitchCooldownActive = false;
+                }
                 finally
                 {
                     ExitModeSwitchGate();
@@ -334,6 +345,37 @@ namespace PreySense.Frontend.ViewModels
         {
             lock (ModeSwitchSync)
                 return _pendingHardwareMode != 0xFF ? _pendingHardwareMode : ActivePowerMode;
+        }
+
+        private byte? _modeBeforeTurboToggle;
+
+        /// <summary>
+        /// Resolves the next power mode for a physical chassis Mode / Turbo button press
+        /// according to the user's configured ModeKeyAction (CycleModes or ToggleTurbo).
+        /// </summary>
+        internal byte ResolveNextModeKeyTarget(byte current, string? modeKeyAction)
+        {
+            if (string.Equals(modeKeyAction?.Trim(), "ToggleTurbo", StringComparison.OrdinalIgnoreCase))
+            {
+                byte turboTarget = IsPowerModeSupported(0x05)
+                    ? (byte)0x05
+                    : (IsPowerModeSupported(0x04) ? (byte)0x04 : (byte)0xFF);
+                if (turboTarget == 0xFF)
+                    return CyclePerformanceMode(current);
+
+                if (current == turboTarget)
+                {
+                    byte restore = _modeBeforeTurboToggle is byte prev && prev != turboTarget && IsPowerModeSupported(prev)
+                        ? prev
+                        : ResolveSupportedPowerMode(0x01);
+                    return restore;
+                }
+
+                _modeBeforeTurboToggle = current;
+                return turboTarget;
+            }
+
+            return CyclePerformanceMode(current);
         }
 
         /// <summary>
@@ -555,9 +597,15 @@ namespace PreySense.Frontend.ViewModels
                     AppLogger.Error(
                         $"[PowerMode] EC firmware reverted {reqName} (0x{requestedMode:X2}) back to {actName} (0x{actual.Value:X2}) after {delay} ms " +
                         $"(AC={IsAcConnected}, Model='{PreySense.Core.Hardware.AcerModel.ProductName}').");
+                    lock (ModeSwitchSync)
+                    {
+                        _lastAppliedHardwareMode = actual.Value;
+                    }
                     ActivePowerMode = actual.Value;
                     UpdateModeName(actual.Value);
                     NotifyModeSelectionsChanged();
+                    InvalidateFanOwnershipAfterFirmwareModeSwitch();
+                    _ = Task.Run(RestoreFanMode);
                     DiagnosticMessage = requestedMode == 0x05
                         ? $"Turbo mode was reverted to {actName} by EC firmware (requires AC power, sufficient battery/adapter capacity, and model support)."
                         : $"{reqName} mode was reverted to {actName} by EC firmware.";

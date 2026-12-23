@@ -76,6 +76,33 @@
                     ToolTip="Dismiss this warning."/>
           </Grid>
         </Border>
+        <!-- Startup Verification / Conflicting Acer Service Warning Banner -->
+        <Border Margin="0,0,0,6" Padding="10,7" CornerRadius="4"
+                Background="{DynamicResource SectionSurfaceBrush}"
+                BorderBrush="{DynamicResource ModePerformanceBrush}" BorderThickness="1"
+                Visibility="{Binding HasStartupWarningBanner, Converter={StaticResource BoolToVis}}">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="{Binding StartupWarningBannerText}"
+                       FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,0"/>
+            <Button Grid.Column="1" Content="Stop Services"
+                    Command="{Binding StopConflictingServicesCommand}"
+                    Visibility="{Binding HasConflictingAcerServices, Converter={StaticResource BoolToVis}}"
+                    Style="{StaticResource WindowFooterButtonStyle}"
+                    Height="24" Padding="8,0" Margin="0,0,4,0" FontSize="11"
+                    ToolTip="Stop and disable conflicting Acer OEM services to prevent EC, fan, and hotkey contention."/>
+            <Button Grid.Column="2" Content="✕"
+                    Command="{Binding DismissStartupWarningCommand}"
+                    Style="{StaticResource WindowFooterButtonStyle}"
+                    Width="24" Height="24" Padding="0" FontSize="11"
+                    ToolTip="Dismiss this startup verification warning."/>
+          </Grid>
+        </Border>
         <Border Style="{StaticResource OriginalSectionPanelStyle}">
           <StackPanel>
             <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">

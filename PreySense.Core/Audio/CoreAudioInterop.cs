@@ -7,9 +7,11 @@ internal static class CoreAudioInterop
 {
     public static readonly Guid ClsidMMDeviceEnumerator = new("BCDE0395-E52F-467C-8E3D-C4579291692E");
     public static readonly Guid IidIAudioMeterInformation = new("C02216F6-8C67-4B5B-9D00-D008E73E0064");
+    public static readonly Guid IidIAudioEndpointVolume = new("5CDF2C82-841E-4546-9722-0CF74078229A");
 
     public const uint CLSCTX_ALL = 23;
     public const int ERender = 0;
+    public const int ECapture = 1;
     public const int EConsole = 0;
 
     [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
@@ -38,6 +40,40 @@ internal static class CoreAudioInterop
     internal interface IAudioMeterInformation
     {
         [PreserveSig] int GetPeakValue(out float pfPeak);
+    }
+
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioEndpointVolume
+    {
+        [PreserveSig] int RegisterControlChangeNotify(IAudioEndpointVolumeCallback notify);
+        [PreserveSig] int UnregisterControlChangeNotify(IAudioEndpointVolumeCallback notify);
+        [PreserveSig] int GetChannelCount(out uint channelCount);
+        [PreserveSig] int SetMasterVolumeLevel(float levelDb, ref Guid eventContext);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float level, ref Guid eventContext);
+        [PreserveSig] int GetMasterVolumeLevel(out float levelDb);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float level);
+        [PreserveSig] int SetChannelVolumeLevel(uint channelNumber, float levelDb, ref Guid eventContext);
+        [PreserveSig] int SetChannelVolumeLevelScalar(uint channelNumber, float level, ref Guid eventContext);
+        [PreserveSig] int GetChannelVolumeLevel(uint channelNumber, out float levelDb);
+        [PreserveSig] int GetChannelVolumeLevelScalar(uint channelNumber, out float level);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid eventContext);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+
+    [ComImport, Guid("657804FA-D6AD-4496-8A60-352752AF4F89"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IAudioEndpointVolumeCallback
+    {
+        [PreserveSig] int OnNotify(IntPtr pNotify);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct AudioVolumeNotificationData
+    {
+        public Guid EventContext;
+        [MarshalAs(UnmanagedType.Bool)] public bool Muted;
+        public float MasterVolume;
+        public uint Channels;
+        public float FirstChannelVolume;
     }
 
     internal static void SafeReleaseComObject(object? comObj)

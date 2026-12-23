@@ -22,6 +22,8 @@ namespace PreySense.Helpers
         private System.Collections.Generic.IReadOnlyList<byte>? _cachedSupportedPowerModes;
         private bool? _wmiOperatingModesSupported;
         private bool _wmiSupportedMaskConfirmed;
+        private bool _runtimeRequiresBalancedModeReset;
+        private bool _runtimeFixedFanSpeeds;
         private bool _softwareFallbackActive;
         private byte _softwarePowerMode = 0x01;
         private static readonly System.Collections.Generic.IReadOnlyList<byte> SoftwareFallbackPowerModes =
@@ -660,9 +662,13 @@ namespace PreySense.Helpers
 
                     using var inParams = obj.GetMethodParameters(AcerWmi.GamingMethods.GetSystemInfo);
                     int cpuTemp = includeTemperatures ? ReadSensor(obj, inParams, AcerWmi.Sensors.CpuTemperature) : -1;
+                    if (_cachedObj is null)
+                        return new ThermalSnapshot(cpuTemp, -1, -1, -1);
                     // GPU temperature comes from NVIDIA NVML/NVAPI; report -1 (unavailable) rather than a bogus 0°C.
                     int gpuTemp = -1;
                     int cpuRpm = readCpuRpm ? RoundToNearest100(ReadSensor(obj, inParams, AcerWmi.Sensors.CpuFanRpm)) : -1;
+                    if (_cachedObj is null)
+                        return new ThermalSnapshot(cpuTemp, gpuTemp, cpuRpm, -1);
                     int gpuRpm = readGpuRpm ? RoundToNearest100(ReadSensor(obj, inParams, AcerWmi.Sensors.GpuFanRpm)) : -1;
                     return new ThermalSnapshot(cpuTemp, gpuTemp, cpuRpm, gpuRpm);
                 }
@@ -689,6 +695,8 @@ namespace PreySense.Helpers
 
                     using var inParams = obj.GetMethodParameters(AcerWmi.GamingMethods.GetSystemInfo);
                     int cpuRpm = readCpuRpm ? ReadSensor(obj, inParams, AcerWmi.Sensors.CpuFanRpm) : -1;
+                    if (_cachedObj is null)
+                        return (cpuRpm, -1);
                     int gpuRpm = readGpuRpm ? ReadSensor(obj, inParams, AcerWmi.Sensors.GpuFanRpm) : -1;
                     return (cpuRpm, gpuRpm);
                 }
@@ -836,6 +844,9 @@ namespace PreySense.Helpers
             if (!TryWriteOperatingModeHardware(restoreMode))
                 return false;
 
+            if (CommandOverride is null)
+                System.Threading.Thread.Sleep(200);
+
             lock (_lock)
             {
                 _safeQuietIdleActive = false;
@@ -937,6 +948,29 @@ namespace PreySense.Helpers
                 _cachedSupportedPowerModes ??= detected;
                 return _cachedSupportedPowerModes;
             }
+        }
+
+        public bool RuntimeRequiresBalancedModeReset
+        {
+            get { lock (_lock) return _runtimeRequiresBalancedModeReset; }
+        }
+
+        public bool RuntimeFixedFanSpeeds
+        {
+            get { lock (_lock) return _runtimeFixedFanSpeeds; }
+        }
+
+        public void EnableRuntimeFixedFanSpeeds(string reason)
+        {
+            bool changed;
+            lock (_lock)
+            {
+                changed = !_runtimeFixedFanSpeeds;
+                _runtimeFixedFanSpeeds = true;
+                _fanTargetsInvalidated = true;
+            }
+            if (changed)
+                AppLogger.Log($"[AutoAdapt] Switched fan control style to FixedDuty on '{AcerModel.ProductName}' ({reason}).");
         }
 
         private bool ProbeWmiOperatingModesSupported()
@@ -1084,14 +1118,18 @@ namespace PreySense.Helpers
             ulong payload = (ulong)0x0B | ((ulong)mode << 8);
             AppLogger.Log($"[SetPowerMode-Diag] START: Requesting mode 0x{mode:X2} (Payload: 0x{payload:X8})");
 
-            if (FirmwareProfile.RequiresBalancedModeReset
-                && mode != 0x01
-                && GetSupportedPowerModes().Contains((byte)0x01)
-                && TryGetRawEcPowerProfileWmi(out byte currentMode)
-                && currentMode != 0x01
-                && currentMode != mode)
+            bool needsBalancedReset;
+            lock (_lock)
+                needsBalancedReset = FirmwareProfile.RequiresBalancedModeReset || _runtimeRequiresBalancedModeReset;
+
+            bool balancedSupported = mode != 0x01 && GetSupportedPowerModes().Contains((byte)0x01);
+            byte preMode = 0xFF;
+            bool hadPreMode = balancedSupported && TryGetRawEcPowerProfileWmi(out preMode);
+
+            if (needsBalancedReset && hadPreMode && preMode != 0x01 && preMode != mode)
             {
-                // Models like PHN16-73 require stepping through Balanced (0x01) before entering another mode.
+                // Models like PHN16-73 (or any firmware that auto-learns this requirement)
+                // require stepping through Balanced (0x01) before entering another mode.
                 SendCommand(AcerWmi.GamingMethods.SetMiscSetting, (ulong)0x0B | (0x01ul << 8));
                 if (CommandOverride is null)
                     System.Threading.Thread.Sleep(250);
@@ -1099,6 +1137,30 @@ namespace PreySense.Helpers
 
             var (success, rawOutput) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
             AppLogger.Log($"[SetPowerMode-Diag] SendCommand(SetGamingMiscSetting): success={success}, rawOutput=0x{rawOutput:X}");
+
+            // Runtime auto-adaptation: if a direct non-Balanced -> non-Balanced jump on a
+            // WMI-confirmed firmware leaves EC stuck at preMode, retry via Balanced (0x01)
+            // and auto-learn RequiresBalancedModeReset for this session.
+            if (success
+                && !needsBalancedReset
+                && _wmiSupportedMaskConfirmed
+                && hadPreMode
+                && preMode != 0x01
+                && preMode != mode
+                && TryGetRawEcPowerProfileWmi(out byte postDirectMode)
+                && postDirectMode == preMode)
+            {
+                SendCommand(AcerWmi.GamingMethods.SetMiscSetting, (ulong)0x0B | (0x01ul << 8));
+                if (CommandOverride is null)
+                    System.Threading.Thread.Sleep(250);
+                (success, rawOutput) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
+                if (success && TryGetRawEcPowerProfileWmi(out byte postDetourMode) && postDetourMode == mode)
+                {
+                    lock (_lock) _runtimeRequiresBalancedModeReset = true;
+                    AppLogger.Log($"[AutoAdapt] Learned RequiresBalancedModeReset=true on '{AcerModel.ProductName}' (0x{preMode:X2}->0x{mode:X2} required Balanced detour).");
+                }
+            }
+
             if (!success)
             {
                 // Preserve strict EC rejection reporting for Turbo (0x05) on hardware-capable models.

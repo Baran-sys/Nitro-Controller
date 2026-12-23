@@ -43,6 +43,12 @@ namespace PreySense.Frontend.Views
             "M9,4V6H11V18H9V20H15V18H13V6H15V4H9Z";
         private const string KeyboardBrightnessIconPath =
             "M4,15H20V17H4V15M11,6H13V10H11V6M5.64,8.05L7.05,6.64L9.88,9.46L8.46,10.88L5.64,8.05M18.36,8.05L15.54,10.88L14.12,9.46L16.95,6.64L18.36,8.05M2,12H5V14H2V12M19,12H22V14H19V12Z";
+        private const string TouchpadIconPath =
+            "M4,5H20A2,2 0 0,1 22,7V17A2,2 0 0,1 20,19H4A2,2 0 0,1 2,17V7A2,2 0 0,1 4,5M4,7V13H20V7H4M4,15V17H11V15H4M13,15V17H20V15H13Z";
+        private const string MicOnIconPath =
+            "M12,2A3,3 0 0,1 15,5V11A3,3 0 0,1 12,14A3,3 0 0,1 9,11V5A3,3 0 0,1 12,2M19,11C19,14.53 16.39,17.44 13,17.93V21H11V17.93C7.61,17.44 5,14.53 5,11H7A5,5 0 0,0 12,16A5,5 0 0,0 17,11H19Z";
+        private const string MicOffIconPath =
+            "M19,11C19,12.19 18.66,13.3 18.1,14.28L16.87,13.05C17.14,12.43 17.3,11.74 17.3,11H19M15,11.16L9,5.18V5A3,3 0 0,1 12,2A3,3 0 0,1 15,5V11L15,11.16M4.27,3L21,19.73L19.73,21L15.54,16.81C14.77,17.27 13.91,17.58 13,17.72V21H11V17.72C7.72,17.23 5,14.41 5,11H6.7C6.7,14 9.24,16.1 12,16.1C12.81,16.1 13.6,15.91 14.31,15.58L12.65,13.92L12,14A3,3 0 0,1 9,11V10.28L3,4.27L4.27,3Z";
 
         public static readonly string[] SupportedPositions =
         {
@@ -254,6 +260,51 @@ namespace PreySense.Frontend.Views
                     stateText: stateText,
                     stateIsActive: isOn,
                     barFillRatio: isOn ? 1.0 : 0.0);
+            });
+        }
+
+        public static void ShowFnFunctionState(PreySense.Core.Input.FnFunctionKind kind, bool isActive)
+        {
+            var general = PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().General;
+            if (!general.LockKeyOsdEnabled)
+                return;
+
+            string position = NormalizePosition(general.ModeToastPosition);
+            if (string.Equals(position, "Off", StringComparison.OrdinalIgnoreCase))
+                position = "BottomCenter";
+            int durationMs = Math.Clamp(Math.Min(general.ModeToastDurationMs, 1600), 800, 5000);
+
+            var (labelKey, stateKey, iconPath) = kind switch
+            {
+                PreySense.Core.Input.FnFunctionKind.Touchpad => ("Touchpad", isActive ? "On" : "Off", TouchpadIconPath),
+                PreySense.Core.Input.FnFunctionKind.Microphone => ("Microphone", isActive ? "On" : "Muted", isActive ? MicOnIconPath : MicOffIconPath),
+                _ => (string.Empty, string.Empty, InfoIconPath)
+            };
+            if (string.IsNullOrEmpty(labelKey))
+                return;
+
+            if (App.Current?.Dispatcher is not { HasShutdownStarted: false, HasShutdownFinished: false } dispatcher)
+                return;
+
+            dispatcher.InvokeAsync(() =>
+            {
+                if (dispatcher.HasShutdownStarted || dispatcher.HasShutdownFinished)
+                    return;
+                Services.ThemeManager.RefreshWindowsAccent();
+                _currentToast ??= new ModeToastWindow();
+                string label = Services.LocalizationService.Translate(labelKey);
+                string stateText = Services.LocalizationService.Translate(stateKey);
+                _currentToast.Display(
+                    label,
+                    iconPath,
+                    iconBrushKey: "IconForegroundBrush",
+                    barBrushKey: "WindowsAccentBrush",
+                    toastGroup: $"fn:{kind}",
+                    position: position,
+                    durationMs: durationMs,
+                    stateText: stateText,
+                    stateIsActive: isActive,
+                    barFillRatio: isActive ? 1.0 : 0.0);
             });
         }
 

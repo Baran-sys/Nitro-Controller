@@ -47,9 +47,59 @@ public static class CpuDriverRuntime
             {
                 _attempted = false;
                 _lastFailedAttemptTick = 0;
+                if (Status.StartsWith("Disabled (Anti-Cheat Safe Mode", StringComparison.Ordinal))
+                    Status = "PawnIO driver has not been initialized.";
+            }
+            if (_directEcMmio == null)
+            {
+                _directEcMmioAttempted = false;
+                _lastFailedMmioAttemptTick = 0;
+                if (DirectEcMmioStatus.StartsWith("Disabled (Anti-Cheat Safe Mode", StringComparison.Ordinal))
+                    DirectEcMmioStatus = "Direct-EC MMIO driver not requested.";
             }
             if (_temperatureProvider.IsValueCreated)
                 _temperatureProvider.Value.ResetForReinitialization();
+        }
+    }
+
+    /// <summary>
+    /// Applies Anti-Cheat Safe Mode (pure userspace). When enabled, immediately disposes any
+    /// active kernel driver handles without permanently marking the runtime disposed so toggling
+    /// back off later allows clean reinitialization.
+    /// </summary>
+    public static void ApplyAntiCheatSafeMode(bool enabled)
+    {
+        HardwareSecurityPolicy.SetAntiCheatSafeMode(enabled);
+
+        if (enabled)
+        {
+            lock (Gate)
+            {
+                try { _telemetry?.Dispose(); } catch { }
+                try { _backend?.Dispose(); } catch { }
+                try { _directEcMmio?.Dispose(); } catch { }
+                _telemetry = null;
+                _powerLimits = null;
+                _backend = null;
+                _directEcMmio = null;
+                _attempted = false;
+                _lastFailedAttemptTick = 0;
+                _directEcMmioAttempted = false;
+                _lastFailedMmioAttemptTick = 0;
+                Status = "Disabled (Anti-Cheat Safe Mode — pure userspace).";
+                DirectEcMmioStatus = "Disabled (Anti-Cheat Safe Mode — pure userspace).";
+            }
+        }
+        else
+        {
+            lock (Gate)
+            {
+                if (_backend == null && Status.StartsWith("Disabled (Anti-Cheat Safe Mode", StringComparison.Ordinal))
+                    Status = "PawnIO driver has not been initialized.";
+                if (_directEcMmio == null && DirectEcMmioStatus.StartsWith("Disabled (Anti-Cheat Safe Mode", StringComparison.Ordinal))
+                    DirectEcMmioStatus = "Direct-EC MMIO driver not requested.";
+            }
+            ResetForReinitialization();
         }
     }
 
@@ -58,6 +108,11 @@ public static class CpuDriverRuntime
         lock (Gate)
         {
             if (_disposed || _backend != null) return;
+            if (HardwareSecurityPolicy.IsAntiCheatSafeMode)
+            {
+                Status = "Disabled (Anti-Cheat Safe Mode — pure userspace).";
+                return;
+            }
             if (_attempted)
             {
                 if (Environment.TickCount64 - _lastFailedAttemptTick < RetryCooldownMs)
@@ -93,6 +148,11 @@ public static class CpuDriverRuntime
         lock (Gate)
         {
             if (_disposed || _directEcMmio != null) return;
+            if (HardwareSecurityPolicy.IsAntiCheatSafeMode)
+            {
+                DirectEcMmioStatus = "Disabled (Anti-Cheat Safe Mode — pure userspace).";
+                return;
+            }
             if (_directEcMmioAttempted && Environment.TickCount64 - _lastFailedMmioAttemptTick < RetryCooldownMs)
                 return;
             _directEcMmioAttempted = true;

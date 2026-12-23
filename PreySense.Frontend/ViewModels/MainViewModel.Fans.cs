@@ -39,6 +39,7 @@ public partial class MainViewModel
     private bool _fanSnapshotsSubscribed;
     private bool _quietIdleBaseEngaged;
     private byte _quietIdleBaseMode = 0x01;
+    private bool _reapplyFanAfterQuietIdleExit;
     private bool _sentManualZero;
     private bool _sentCpuManualZero;
     private bool _sentGpuManualZero;
@@ -75,6 +76,8 @@ public partial class MainViewModel
     private DateTime? _directEcZeroGpuLatchStartUtc;
     private DateTime? _hotZeroRpmLockStartUtc;
     private DateTime? _lastHotZeroRpmRecoveryUtc;
+    private DateTime? _highTempZeroRpmStallStartUtc;
+    private DateTime? _lastHighTempZeroRpmStallUtc;
     private int _directEcConsecutiveWatchdogHits;
 
     private const int SensorLossFailsafeMisses = 3;
@@ -435,6 +438,7 @@ public partial class MainViewModel
         _directEcZeroCpuLatchStartUtc = null;
         _directEcZeroGpuLatchStartUtc = null;
         _hotZeroRpmLockStartUtc = null;
+        _highTempZeroRpmStallStartUtc = null;
         _directEcConsecutiveWatchdogHits = 0;
     }
 
@@ -684,7 +688,10 @@ public partial class MainViewModel
                 // never allow fans to remain stalled at 0 RPM under high load (CPU >= 72C or GPU >= 68C).
                 bool cpuHotZero = telemetry.CpuTemp >= 72 && telemetry.CpuRpm == 0;
                 bool gpuHotZero = gpuTemp >= 68 && telemetry.GpuRpm == 0;
-                if (cpuHotZero || gpuHotZero)
+                bool handledByCustomHighTempStallWatchdog = _runningFanProfile.ControlMode == FanControlMode.Custom
+                    && ((telemetry.CpuTemp >= 82 && telemetry.CpuRpm == 0)
+                        || (gpuTemp >= 78 && telemetry.GpuRpm == 0));
+                if (!handledByCustomHighTempStallWatchdog && (cpuHotZero || gpuHotZero))
                 {
                     _hotZeroRpmLockStartUtc ??= nowUtc;
                     bool urgent = telemetry.CpuTemp >= 85 || gpuTemp >= 80;
@@ -692,8 +699,12 @@ public partial class MainViewModel
                     // Allow >= 2.0s (urgent) / >= 4.0s (moderate) so a fan that was legitimately in 0-RPM idle
                     // and just commanded to spin up on this sample has time to report non-zero tachometer RPM.
                     double requiredStallSec = urgent ? 2.0 : 4.0;
-                    bool cooldownReady = !_lastHotZeroRpmRecoveryUtc.HasValue
-                        || (nowUtc - _lastHotZeroRpmRecoveryUtc.Value).TotalSeconds >= 4.0;
+                    bool customWatchdogCooldownActive = _runningFanProfile.ControlMode == FanControlMode.Custom
+                        && _lastHighTempZeroRpmStallUtc.HasValue
+                        && (nowUtc - _lastHighTempZeroRpmStallUtc.Value).TotalSeconds is >= 0.0 and < 10.0;
+                    bool cooldownReady = !customWatchdogCooldownActive
+                        && (!_lastHotZeroRpmRecoveryUtc.HasValue
+                            || (nowUtc - _lastHotZeroRpmRecoveryUtc.Value).TotalSeconds >= 4.0);
                     if (elapsedSec >= requiredStallSec && cooldownReady)
                     {
                         _lastHotZeroRpmRecoveryUtc = nowUtc;
@@ -734,6 +745,7 @@ public partial class MainViewModel
 
             if (_runningFanProfile.ControlMode == FanControlMode.Auto)
             {
+                _highTempZeroRpmStallStartUtc = null;
                 DisengageQuietIdleBaseIfEngaged(mode);
                 ResetMaxSoftRampState();
                 if (_directEcOverrideActive)
@@ -854,6 +866,7 @@ public partial class MainViewModel
             }
             if (_runningFanProfile.ControlMode == FanControlMode.Max)
             {
+                _highTempZeroRpmStallStartUtc = null;
                 DisengageQuietIdleBaseIfEngaged(mode);
                 ResetAutoAntiThrottleState();
                 ResetAutoSoftReleaseState();
@@ -907,6 +920,39 @@ public partial class MainViewModel
             ResetMaxSoftRampState();
 
             if (!hasValidTemp) return;
+
+            if (EvaluateHighTempZeroRpmStall(nowUtc, telemetry.CpuTemp, gpuTemp, telemetry.CpuRpm, telemetry.GpuRpm))
+            {
+                AppLogger.Error(
+                    $"[FanWatchdog] High-temp 0 RPM stall detected (CPU={telemetry.CpuTemp}°C/{telemetry.CpuRpm} RPM, GPU={gpuTemp}°C/{telemetry.GpuRpm} RPM); resetting EC to Auto and invalidating fan targets.");
+                if (_directEcOverrideActive)
+                    RestoreDirectEcToAutoLocked();
+                try { _hw.SetFanMode(0, 0); } catch { }
+                _hw.InvalidateFanTargets();
+                try
+                {
+                    string fanModeOverride = ConfigurationService.Instance.GetCurrent().Fans.FirmwareFanModeOverride;
+                    if (PreySense.Core.Hardware.AcerFirmwareProfile.ParseOverride(fanModeOverride) == PreySense.Core.Hardware.FirmwareFanControlStyle.Auto)
+                        _hw.EnableRuntimeFixedFanSpeeds($"high-temp 0 RPM stall at CPU={telemetry.CpuTemp}°C/GPU={gpuTemp}°C");
+                }
+                catch { }
+                _sentCpuFan = null;
+                _sentGpuFan = null;
+                _sentManualZero = false;
+                _sentCpuManualZero = false;
+                _sentGpuManualZero = false;
+                _wmiFanOverrideLatched = false;
+                _wmiMaxFanLatched = false;
+                _autoFanModeApplied = false;
+                _nextFanRetryUtc = null;
+                _lastHighTempZeroRpmStallUtc = nowUtc;
+                _highTempZeroRpmStallStartUtc = null;
+                _hotZeroRpmLockStartUtc = null;
+                _lastHotZeroRpmRecoveryUtc = nowUtc;
+                LogDiagnosticSample(mode, _runningFanProfile.ControlMode, telemetry, cal);
+                return;
+            }
+
             bool useCustomSpikeFilter = _runningFanProfile.RampUpSeconds > 0;
             int atMedianCpu = useCustomSpikeFilter
                 ? FanCurveFollower.PushMedian3(effectiveCpuInputTemp, ref _atCpuHist0, ref _atCpuHist1, ref _atCpuHist2, ref _atCpuHistCount)
@@ -1254,8 +1300,13 @@ public partial class MainViewModel
                 telemetry.CpuRpm,
                 telemetry.GpuRpm);
 
+            bool forceQuietIdleExitRewrite = _reapplyFanAfterQuietIdleExit && (cpu > 0 || gpu > 0) && !wantManualZero;
+            if (forceQuietIdleExitRewrite)
+                _reapplyFanAfterQuietIdleExit = false;
+
             if (!forceOverSpeedUnlatch
                 && !forceWatchdogRewrite
+                && !forceQuietIdleExitRewrite
                 && !quietIdleStateChanged
                 && _sentCpuFan == cpu
                 && _sentGpuFan == gpu
@@ -1275,11 +1326,17 @@ public partial class MainViewModel
                 _watchdogCpuDivergeStartUtc = null;
                 _watchdogGpuDivergeStartUtc = null;
             }
-            else if ((_sentManualZero && !wantManualZero)
+            else if (forceQuietIdleExitRewrite
+                || (_sentManualZero && !wantManualZero)
                 || (_sentCpuManualZero && !wantCpuManualZero)
                 || (_sentGpuManualZero && !wantGpuManualZero))
             {
                 _hw.InvalidateFanTargets();
+            }
+
+            if (quietIdleStateChanged && !_quietIdleBaseEngaged && (cpu > 0 || gpu > 0) && !wantManualZero)
+            {
+                _reapplyFanAfterQuietIdleExit = true;
             }
 
             _fanOverrideActive = true;
@@ -1741,7 +1798,7 @@ public partial class MainViewModel
             && (effGpuTemp <= 0 || effGpuTemp <= Math.Min(hardOverrideGpuC - 4, 66));
 
         bool cpuManualLatched = cpuDuty > 0
-            && cpuDuty <= 45
+            && cpuDuty <= 55
             && _fanFollower.LastTargetCpuRpm > 0
             && _fanFollower.LastTargetCpuRpm < 5700.0
             && telemetry.CpuRpm > _fanFollower.LastTargetCpuRpm + 900
@@ -1754,7 +1811,7 @@ public partial class MainViewModel
             && telemetry.CpuRpm < 9500;
 
         bool gpuManualLatched = gpuDuty > 0
-            && gpuDuty <= 45
+            && gpuDuty <= 55
             && _fanFollower.LastTargetGpuRpm > 0
             && _fanFollower.LastTargetGpuRpm < 5700.0
             && telemetry.GpuRpm > _fanFollower.LastTargetGpuRpm + 900
@@ -1809,6 +1866,35 @@ public partial class MainViewModel
         _hw.InvalidateFanTargets();
         _lastOverSpeedUnlatchUtc = nowUtc;
         _overSpeedLatchStartUtc = null;
+        return true;
+    }
+
+    private bool EvaluateHighTempZeroRpmStall(
+        DateTime nowUtc,
+        int cpuTemp,
+        int gpuTemp,
+        int measuredCpuRpm,
+        int measuredGpuRpm)
+    {
+        bool cpuStalled = cpuTemp >= 82 && measuredCpuRpm == 0;
+        bool gpuStalled = gpuTemp >= 78 && measuredGpuRpm == 0;
+        if (!cpuStalled && !gpuStalled)
+        {
+            _highTempZeroRpmStallStartUtc = null;
+            return false;
+        }
+
+        _highTempZeroRpmStallStartUtc ??= nowUtc;
+        if ((nowUtc - _highTempZeroRpmStallStartUtc.Value).TotalSeconds < 3.0)
+            return false;
+
+        if (_lastHighTempZeroRpmStallUtc.HasValue)
+        {
+            double sinceLastSec = (nowUtc - _lastHighTempZeroRpmStallUtc.Value).TotalSeconds;
+            if (sinceLastSec is >= 0.0 and < 10.0)
+                return false;
+        }
+
         return true;
     }
 
@@ -2444,6 +2530,7 @@ public partial class MainViewModel
             catch (OperationCanceledException)
             {
                 lock (_fanControlGate) { _calibratingFans = false; }
+                UpdateFanDemand();
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
             }
         }

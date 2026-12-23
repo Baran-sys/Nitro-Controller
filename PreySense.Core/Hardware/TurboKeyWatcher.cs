@@ -41,6 +41,9 @@ namespace PreySense
         private ManualResetEventSlim? _stop;
         private bool _isDisposed;
 
+        public bool IsApgeSubscribed => _apgeWatcher != null;
+        public bool IsGenericSubscribed => _genericWatcher != null;
+
         public event EventHandler<HotKeyEventArgs>? TurboKeyPressed;
         public event EventHandler<HotKeyEventArgs>? HotKeyReceived;
         public event EventHandler<PreySense.Core.Services.PowerSourceKind>? PowerSourceReceived;
@@ -71,10 +74,7 @@ namespace PreySense
             try
             {
                 _apgeWatcher = StartClassWatcher("APGeEvent");
-                if (_apgeWatcher == null)
-                {
-                    _genericWatcher = StartClassWatcher("AcerGenericEvent");
-                }
+                _genericWatcher = StartClassWatcher("AcerGenericEvent");
                 AppLogger.Log($"TurboKey: MTA WMI listeners started (APGe={_apgeWatcher != null}, Generic={_genericWatcher != null}).");
                 _stop?.Wait();
             }
@@ -182,6 +182,11 @@ namespace PreySense
         /// </summary>
         public static bool IsBrightnessEvent(byte category, byte subEventId, ushort param)
         {
+            // Category 0x07 + SubEventId 0x05 is explicitly the chassis Mode/Turbo key (GHKE = 0x05);
+            // its param carries firmware state/mode index (e.g. 0x02) and must never be misread as brightness.
+            if (category == ModeKeyCategory && subEventId == ModeKeyId)
+                return false;
+
             // Known Fn+F11 / Fn+F12 and backlight event codes / scancodes:
             // 0x11: Fn+F11 (brightness down) on Acer gaming laptops
             // 0x12: Fn+F12 (brightness up) on Acer gaming laptops

@@ -135,5 +135,8 @@ namespace PreySense.Core.Services
         // dGPU Battery Sentinel
         System.Collections.Generic.List<Gpu.GpuProcessInfo> GetActiveGpuProcesses();
         bool KillProcess(uint pid);
+
+        // Runtime firmware self-adaptation hooks
+        void EnableRuntimeFixedFanSpeeds(string reason) { }
     }
 }

@@ -28,6 +28,8 @@ public sealed class FanCurveProfile
     public bool UseDirectEcFanControl { get; set; } = false;
     /// <summary>Opt-in asymmetric acoustic cross-cooling that raises the slower fan to help cool shared heatpipes and trims peak fan noise while preserving a beat-frequency RPM offset and thermal safety lock.</summary>
     public bool AcousticFanBalancing { get; set; } = false;
+    /// <summary>When enabled and both CPU and GPU temperatures are valid, evaluates both CPU and GPU fan curves using Math.Max(CPU, GPU).</summary>
+    public bool UseMaxCpuGpuSensor { get; set; } = false;
     public FanStage[] Stages { get; set; } = DefaultStages(1);
     public List<FanCurvePoint> CpuPoints { get; set; } = new();
     public List<FanCurvePoint> GpuPoints { get; set; } = new();
@@ -59,6 +61,7 @@ public sealed class FanCurveProfile
             AllowZeroRpmSilentIdle = false,
             UseDirectEcFanControl = false,
             AcousticFanBalancing = false,
+            UseMaxCpuGpuSensor = false,
             Stages = stages,
             CpuPoints = cpuPoints,
             GpuPoints = gpuPoints
@@ -79,6 +82,7 @@ public sealed class FanCurveProfile
         AllowZeroRpmSilentIdle = AllowZeroRpmSilentIdle,
         UseDirectEcFanControl = UseDirectEcFanControl,
         AcousticFanBalancing = AcousticFanBalancing,
+        UseMaxCpuGpuSensor = UseMaxCpuGpuSensor,
         Stages = Clone(Stages),
         CpuPoints = CpuPoints?.Select(p => p.Copy()).ToList() ?? new(),
         GpuPoints = GpuPoints?.Select(p => p.Copy()).ToList() ?? new()

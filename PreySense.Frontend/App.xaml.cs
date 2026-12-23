@@ -25,7 +25,20 @@ namespace PreySense.Frontend
         private readonly object _fanGuardSync = new();
         private volatile bool _fanGuardDesired;
         private ViewModels.MainViewModel? _mainViewModel;
+        private PreySense.Core.Services.CliIpcService? _cliIpcServer;
         internal static Services.MediaSessionService? MediaSession { get; private set; }
+
+        private const int AttachParentProcess = -1;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool AttachConsole(int dwProcessId);
+
+        private static void WriteCliOutput(string text)
+        {
+            try { AttachConsole(AttachParentProcess); } catch { }
+            try { Console.WriteLine(text); } catch { }
+        }
 
         private void SyncFanGuardState(bool needed)
         {
@@ -116,6 +129,9 @@ namespace PreySense.Frontend
 
             try { MediaSession?.Dispose(); } catch { }
             MediaSession = null;
+
+            try { _cliIpcServer?.Dispose(); } catch { }
+            _cliIpcServer = null;
 
             try { PreySense.Battery.KeepAwakeController.ReleaseAll(); } catch { }
             try { _fanGuardHost?.Dispose(); } catch { }
@@ -313,6 +329,14 @@ namespace PreySense.Frontend
             }
             catch { }
 
+            // Enforce Anti-Cheat Safe Mode (pure userspace) BEFORE any hardware or driver initialization.
+            try
+            {
+                if (PreySense.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AntiCheatSafeMode)
+                    PreySense.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode(true);
+            }
+            catch { }
+
             if (e.Args.Any(a => string.Equals(a, "--apply-lighting", StringComparison.OrdinalIgnoreCase)))
             {
                 ApplyBootLightingHeadless();
@@ -323,6 +347,29 @@ namespace PreySense.Frontend
             if (TryHandleFanGuardArg(e.Args))
             {
                 Shutdown(0);
+                return;
+            }
+
+            if (PreySense.Core.Services.CliCommandParser.TryParse(e.Args, out var cliCmd))
+            {
+                if (cliCmd.Kind == PreySense.Core.Services.CliCommandKind.Help)
+                {
+                    WriteCliOutput(PreySense.Core.Services.CliCommandParser.GetHelpText());
+                    Shutdown(0);
+                    return;
+                }
+                if (cliCmd.Kind == PreySense.Core.Services.CliCommandKind.Invalid)
+                {
+                    WriteCliOutput($"{cliCmd.Error}\n\n{PreySense.Core.Services.CliCommandParser.GetHelpText()}");
+                    Shutdown(1);
+                    return;
+                }
+
+                var (connected, response) = PreySense.Core.Services.CliIpcService.SendCommandAsync(cliCmd).GetAwaiter().GetResult();
+                WriteCliOutput(connected
+                    ? response
+                    : "ERROR: Could not connect to running PreySense instance.");
+                Shutdown(connected ? 0 : 2);
                 return;
             }
 
@@ -465,6 +512,20 @@ namespace PreySense.Frontend
             var mainWindow = new MainWindow();
             MainWindow = mainWindow;
             _mainViewModel = mainWindow.DataContext as ViewModels.MainViewModel;
+
+            // Start single-instance Named Pipe CLI IPC server for primary instance.
+            if (_mainViewModel is not null)
+            {
+                try
+                {
+                    _cliIpcServer = new PreySense.Core.Services.CliIpcService();
+                    _cliIpcServer.StartServer(cmd => _mainViewModel.ExecuteCliCommandAsync(cmd));
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Error($"[CLI] Failed to start IPC server: {ex.Message}");
+                }
+            }
 
             // Prepare out-of-process FanGuard watchdog (started on-demand only when custom/manual fan override is active).
             _fanGuardHost = new PreySense.Core.Services.FanGuardHost();

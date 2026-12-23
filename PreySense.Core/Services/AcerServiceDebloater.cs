@@ -98,6 +98,47 @@ namespace PreySense.Core.Services
             "PreySense",
             "acer-services-backup.json");
 
+        private static readonly string[] HighConflictServiceNames =
+        {
+            "NitroSenseService",
+            "NSSvc",
+            "PredatorSenseService",
+            "PSSvc",
+            "AcerServiceSvc",
+            "AcerQuickAccessService",
+            "AcerLightingService",
+            "AcerSysHardwareService",
+            "AcerHardwareService"
+        };
+
+        /// <summary>
+        /// Fast, read-only check for running Acer OEM services that contend with
+        /// PreySense over EC fan/power WMI, Mode key events, or RGB lighting.
+        /// Never modifies service state and never throws.
+        /// </summary>
+        public static IReadOnlyList<string> GetRunningConflictingServices()
+        {
+            var running = new List<string>();
+            try
+            {
+                var known = new HashSet<string>(HighConflictServiceNames, StringComparer.OrdinalIgnoreCase);
+                foreach (var svc in ServiceController.GetServices())
+                {
+                    try
+                    {
+                        if (known.Contains(svc.ServiceName) && svc.Status == ServiceControllerStatus.Running)
+                            running.Add(svc.ServiceName);
+                    }
+                    catch { }
+                    finally { svc.Dispose(); }
+                }
+            }
+            catch { }
+
+            running.Sort(StringComparer.OrdinalIgnoreCase);
+            return running;
+        }
+
         public static AcerServicesBackupSnapshot? LoadBackupSnapshot(string? backupPath = null)
         {
             string path = backupPath ?? DefaultBackupPath;

@@ -96,11 +96,17 @@
                         <controls:SettingDropdownRow x:Name="IdleBehaviorRow" Title="Idle Fan Behavior"
                             ToolTip="Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM."
                             DropdownWidth="175" Margin="0,0,0,2"/>
+                        <controls:SettingSwitchRow x:Name="SafeQuietIdleBaseRow" Title="Step Down EC Mode at Idle"
+                            ToolTip="In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."
+                            IsChecked="True" Margin="0,0,0,2"/>
                         <controls:SettingSwitchRow x:Name="UseDirectEcFanControlRow" Title="Direct EC Smooth Fan Control"
                             ToolTip="Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified Compal EC laptops with smooth N-step PWM control and automatic thermal/exit safety restore."
                             IsChecked="False" Visibility="Collapsed" Margin="0,0,0,2"/>
                         <controls:SettingSwitchRow x:Name="AcousticFanBalancingRow" Title="Acoustic Fan Balancing (Cross-Cooling)"
                             ToolTip="Asymmetrically raises the slower fan to assist cooling across shared heatpipes and gently trims peak fan RPM for quieter acoustics, keeping a 200 RPM anti-beat offset and disengaging trim at high temperatures (CPU ≥ 88°C / GPU ≥ 82°C)."
+                            IsChecked="False" Margin="0,0,0,2"/>
+                        <controls:SettingSwitchRow x:Name="UseMaxCpuGpuSensorRow" Title="Link CPU &amp; GPU Temp (Max Sensor)"
+                            ToolTip="Both CPU and GPU fan curves track Max(CPU, GPU) temperature so shared heatpipes cool together when either chip heats up."
                             IsChecked="False" Margin="0,0,0,4"/>
                         <controls:SettingSliderRow x:Name="HardOverrideCpuRow" Title="CPU Hard Override"
                             ToolTip="CPU temperature (°C) where thermal protection overrides dwell/smoothing and accelerates the fan (default 93°C)."
@@ -125,8 +131,10 @@
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>
-            <UniformGrid x:Name="FooterPanel" Grid.Row="2" Columns="3" Style="{StaticResource WindowFooterPanelStyle}">
+            <UniformGrid x:Name="FooterPanel" Grid.Row="2" Columns="4" Style="{StaticResource WindowFooterPanelStyle}">
                 <Button Content="Reset" Click="Reset_Click" Style="{StaticResource WindowFooterButtonStyle}"/>
+                <Button x:Name="TestCurveButton" Content="Test Curve (10s)" Click="TestCurve_Click" Style="{StaticResource WindowFooterButtonStyle}"
+                        ToolTip="Temporarily apply the edited fan curve for 10 seconds to test noise and cooling, then automatically revert to your previous fan settings."/>
                 <Button Content="Apply" Click="Apply_Click" Style="{StaticResource WindowFooterButtonStyle}"/>
                 <Button Content="Save" Click="Save_Click" Style="{StaticResource WindowFooterButtonStyle}"/>
             </UniformGrid>

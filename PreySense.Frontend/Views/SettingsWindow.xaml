@@ -339,6 +339,12 @@
                             <controls:SettingSwitchRow Title="Power-Loss Safe Downgrade"
                                                       ToolTip="Opt-in: if AC power drops while in Performance or Turbo, immediately switch to Balanced (keeping fan settings) and restore when AC returns."
                                                       IsChecked="{Binding IsAutoDowngradeOnPowerLossEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingDropdownRow Title="Auto-Hibernate on Battery"
+                                                         ToolTip="Automatically hibernate after sleeping on battery for the selected duration to prevent Modern Standby battery drain and backpack overheating."
+                                                         ItemsSource="{Binding HibernateAfterBatteryOptions}"
+                                                         SelectedItem="{Binding SelectedHibernateAfterBatteryOption, Mode=TwoWay}"
+                                                         DropdownWidth="135"/>
                         </StackPanel>
                     </Expander>
 
@@ -447,6 +453,23 @@
                                 </controls:SettingSwitchRow.Style>
                             </controls:SettingSwitchRow>
 
+                            <controls:SettingDropdownRow Title="Battery Backlight Timeout"
+                                                         ToolTip="Separate keyboard backlight idle timeout while running on battery (select Same as AC to inherit your main timeout)."
+                                                         ItemsSource="{Binding BatteryBacklightTimeoutOptions}"
+                                                         SelectedItem="{Binding SelectedBatteryBacklightTimeoutOption, Mode=TwoWay}"
+                                                         DropdownWidth="135">
+                                <controls:SettingDropdownRow.Style>
+                                    <Style TargetType="controls:SettingDropdownRow">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:SettingDropdownRow.Style>
+                            </controls:SettingDropdownRow>
+
                             <controls:SettingSwitchRow Title="Boot Sound"
                                                       ToolTip="Toggle Acer BIOS startup animation and boot sound on supported models."
                                                       IsChecked="{Binding IsBootSoundEnabled, Mode=OneWay}"
@@ -487,6 +510,27 @@
                             <controls:SettingSwitchRow Title="Global Hotkey (Ctrl+Alt+P)"
                                                       ToolTip="Allow toggling Nitro-Controller from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."
                                                       IsChecked="{Binding IsGlobalHotkeyEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Global Mode Cycle (Ctrl+Shift+F5)"
+                                                      ToolTip="Cycle performance modes from any external keyboard using Ctrl+Shift+F5 (G-Helper style) with instant OSD toast."
+                                                      IsChecked="{Binding IsGlobalModeCycleHotkeyEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingDropdownRow Title="Mode Button Action"
+                                                         ToolTip="Choose whether pressing the physical chassis Mode / Turbo button cycles through all supported power modes or toggles directly between Turbo and your previous mode."
+                                                         ItemsSource="{Binding ModeKeyActionOptions}"
+                                                         SelectedItem="{Binding SelectedModeKeyAction, Mode=TwoWay}"
+                                                         DropdownWidth="145"/>
+
+                            <controls:SettingActionRow Title="Learn Mode Key"
+                                                       ActionText="{Binding LearnModeKeyActionText}"
+                                                       Command="{Binding StartModeKeyLearnCommand}"
+                                                       SecondaryActionText="Clear"
+                                                       SecondaryCommand="{Binding ClearModeKeyBindingCommand}"
+                                                       SecondaryActionVisibility="{Binding HasCustomModeKeyBinding, Converter={StaticResource BoolToVis}}"
+                                                       ToolTip="Press Learn and then press your laptop's physical Mode or Turbo key to bind it automatically (10s timeout)."/>
+                            <TextBlock Text="{Binding ModeKeyBindingSummary}" TextWrapping="Wrap" Margin="12,0,12,6"
+                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Visibility="{Binding ShowModeKeyBindingSummary, Converter={StaticResource BoolToVis}}"/>
 
                             <controls:SettingSwitchRow Title="Lock Key Indicators"
                                                       ToolTip="Show an on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled."
@@ -603,6 +647,17 @@
                             <controls:SettingSwitchRow Title="Adaptive Idle Polling"
                                                       ToolTip="Use 1s polling while open, 3s when hidden, and 5s when hidden and cool/stable below 70°C."
                                                       IsChecked="{Binding IsAdaptiveIdlePollingEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Anti-Cheat Safe Mode"
+                                                      ToolTip="Run in pure userspace without loading any kernel drivers (disables PawnIO MSR and Direct-EC MMIO) for maximum compatibility with strict kernel anti-cheat systems."
+                                                      IsChecked="{Binding IsAntiCheatSafeModeEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Automation Rules"
+                                                      ToolTip="Automatically run saved power, refresh rate, fan, and lighting rules based on AC power, external monitor, time window, or running apps."
+                                                      IsChecked="{Binding IsAutomationEnabled, Mode=TwoWay}"/>
+                            <TextBlock Text="{Binding AutomationStatusSummary}" TextWrapping="Wrap" Margin="12,0,12,6"
+                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Visibility="{Binding IsAutomationEnabled, Converter={StaticResource BoolToVis}}"/>
 
                             <controls:SettingSwitchRow Title="Disable Tray Icon"
                                                       ToolTip="Hide the Nitro-Controller icon from the Windows notification area."

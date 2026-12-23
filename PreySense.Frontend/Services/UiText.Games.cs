@@ -10,6 +10,7 @@ internal static partial class UiText
         AddPawnIoSetup();
         AddPhase2Localization();
         AddV360Localization();
+        AddCompetitiveFeaturesLocalization();
         Add(Chinese, "游戏", "游戏模式", "添加游戏", "移除", "电源配置", "选择游戏可执行文件",
             "为每款游戏选择已保存的电源配置。游戏获得焦点时应用，退出时恢复。");
         Add(Hindi, "गेम", "गेम मोड", "गेम जोड़ें", "हटाएँ", "पावर प्रोफ़ाइल", "गेम की निष्पादन योग्य फ़ाइल चुनें",
