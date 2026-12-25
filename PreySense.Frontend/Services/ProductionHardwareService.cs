@@ -20,6 +20,7 @@ namespace PreySense.Frontend.Services
         private PreySense.Core.Hardware.CompalDirectEcFanController? _directEcFans;
         private bool _directEcAttempted;
         private bool _directEcWmiClearedOnce;
+        private int _directEcVerificationsInFlight;
         private string? _directEcStatus;
         private int _kbdTimeoutSeconds;
 
@@ -441,9 +442,49 @@ namespace PreySense.Frontend.Services
             return ok;
         }
 
+        public bool TrySetAntiCheatSafeMode(bool enabled)
+        {
+            // Hold the gate across release + driver switch so no caller can re-create a controller in between.
+            lock (_directEcGate)
+            {
+                if (_directEcVerificationsInFlight > 0)
+                {
+                    AppLogger.Log("[AntiCheatSafeMode] Postponed: a Direct-EC verification is still using the driver.");
+                    return false;
+                }
+
+                // Once the MMIO driver is unloaded nothing (including FanGuard) can release a latched INIT=0 / 0 RPM override.
+                if (enabled
+                    && _directEcFans is { } ctrl
+                    && (ctrl.IsOverrideActive || ctrl.IsHardwareOverrideEngaged())
+                    && !ctrl.RestoreAuto())
+                {
+                    AppLogger.Error("[AntiCheatSafeMode] Refused: Direct-EC fans could not be verified back in EC Auto.");
+                    return false;
+                }
+
+                // The cached controller wraps the driver handle being replaced; drop it so it is re-qualified on next use.
+                _directEcFans?.Dispose();
+                _directEcFans = null;
+                _directEcAttempted = false;
+                _directEcWmiClearedOnce = false;
+                PreySense.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode(enabled);
+                return true;
+            }
+        }
+
         public async System.Threading.Tasks.Task<PreySense.Core.Hardware.DirectEcVerificationResult?> TryVerifyDirectEcAsync(
             IProgress<string>? progress = null,
             System.Threading.CancellationToken cancellationToken = default)
+        {
+            lock (_directEcGate) { _directEcVerificationsInFlight++; }
+            try { return await VerifyDirectEcCoreAsync(progress, cancellationToken); }
+            finally { lock (_directEcGate) { _directEcVerificationsInFlight--; } }
+        }
+
+        private async System.Threading.Tasks.Task<PreySense.Core.Hardware.DirectEcVerificationResult?> VerifyDirectEcCoreAsync(
+            IProgress<string>? progress,
+            System.Threading.CancellationToken cancellationToken)
         {
             PreySense.Core.Hardware.CompalDirectEcFanController? activeCtrl = EnsureDirectEcController();
             PreySense.Core.Hardware.CompalDirectEcFanController? tempCtrl = null;

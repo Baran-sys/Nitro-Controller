@@ -44,6 +44,16 @@ public class FanAuditRegressionTests
             return true;
         }
 
+        public bool FailSafeModeSwitch { get; set; }
+
+        public bool TrySetAntiCheatSafeMode(bool enabled)
+        {
+            Calls.Add($"safeMode:{enabled}");
+            if (FailSafeModeSwitch) return false;
+            DirectEcSupported = !enabled;
+            return true;
+        }
+
         public event EventHandler<byte>? PowerModeChanged { add { } remove { } }
 
         public ThermalLimits GetThermalLimits() => Limits;
@@ -693,6 +703,57 @@ public class FanAuditRegressionTests
         }
         Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
         CollectionAssert.Contains(hw.Calls, "directEc:0/0");
+    }
+
+    [TestMethod]
+    public void AntiCheatSafeMode_ReleasesDirectEcBeforeSwitching_AndRefusesWhileFansAreLatchedOrCalibrating()
+    {
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x01, DirectEcSupported = true, FailSafeModeSwitch = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 25, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x01);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseDirectEcFanControl = true,
+            MinRpmFloor = 1250,
+            CpuPoints = [new(40, 1800), new(68, 3000), new(90, 6200)],
+            GpuPoints = [new(40, 1800), new(64, 3000), new(85, 6200)]
+        });
+
+        void Tick()
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(60, 50, 2500, 2500));
+        }
+
+        for (int i = 0; i < 3; i++) Tick();
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+
+        // Fans could not be released: mode must stay off and Direct-EC stays owned so it is rewritten.
+        Assert.IsFalse((bool)Invoke(vm, "TrySwitchAntiCheatSafeMode", true)!);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+        hw.Calls.Clear();
+        Tick();
+        Assert.IsTrue(hw.Calls.Any(c => c.StartsWith("directEc:", StringComparison.Ordinal)));
+
+        // Calibration owns the driver: hardware must not even be asked.
+        hw.FailSafeModeSwitch = false;
+        SetField(vm, "_calibratingFans", true);
+        hw.Calls.Clear();
+        Assert.IsFalse((bool)Invoke(vm, "TrySwitchAntiCheatSafeMode", true)!);
+        Assert.IsEmpty(hw.Calls);
+        SetField(vm, "_calibratingFans", false);
+
+        // Successful switch: ownership is dropped and the curve continues through WMI, not Direct-EC.
+        Assert.IsTrue((bool)Invoke(vm, "TrySwitchAntiCheatSafeMode", true)!);
+        Assert.IsFalse(GetField<bool>(vm, "_directEcOverrideActive"));
+        hw.Calls.Clear();
+        for (int i = 0; i < 3; i++) Tick();
+        Assert.IsFalse(hw.Calls.Any(c => c.StartsWith("directEc", StringComparison.Ordinal)));
+        Assert.IsTrue(hw.Calls.Any(c => c.StartsWith("speed:", StringComparison.Ordinal)));
     }
 
     [TestMethod]

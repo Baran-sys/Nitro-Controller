@@ -2277,6 +2277,39 @@ public partial class MainViewModel
         }
     }
 
+    /// <summary>
+    /// Switches Anti-Cheat Safe Mode while the fan loop is held, so Direct-EC cannot be re-engaged between the
+    /// release to EC Auto and the driver unload. Returns false and changes nothing if the fans cannot be released.
+    /// </summary>
+    private bool TrySwitchAntiCheatSafeMode(bool enabled)
+    {
+        lock (_fanControlGate)
+        {
+            if (_calibratingFans)
+                return false;
+
+            bool switched = false;
+            try { switched = _hw.TrySetAntiCheatSafeMode(enabled); }
+            catch (Exception ex) { AppLogger.Error($"[AntiCheatSafeMode] Apply failed: {ex.Message}"); }
+
+            if (_directEcOverrideActive)
+            {
+                if (switched)
+                {
+                    // Fans are back in EC Auto; the next tick re-applies the curve through WMI.
+                    InvalidateFanOwnershipAfterFirmwareModeSwitch();
+                }
+                else
+                {
+                    // The release may have partly succeeded, so force the next tick to rewrite the levels.
+                    _sentDirectEcCpuLevel = null;
+                    _sentDirectEcGpuLevel = null;
+                }
+            }
+            return switched;
+        }
+    }
+
     internal void ReleaseCustomFans()
     {
         bool stopGuard = false;

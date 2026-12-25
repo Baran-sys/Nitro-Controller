@@ -66,6 +66,15 @@ namespace PreySense.Core.Services
         bool TrySetDirectEcFanLevels(byte? cpuLevel, byte? gpuLevel) => false;
         bool LastDirectEcRejectedByThermalGuard => false;
         bool RestoreDirectEcFansToAuto() => true;
+        /// <summary>
+        /// Switches Anti-Cheat Safe Mode. Implementations must return Direct-EC fans to verified EC Auto before the
+        /// driver is unloaded, and return false (leaving the mode unchanged) when that is not possible.
+        /// </summary>
+        bool TrySetAntiCheatSafeMode(bool enabled)
+        {
+            PreySense.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode(enabled);
+            return true;
+        }
         System.Threading.Tasks.Task<PreySense.Core.Hardware.DirectEcVerificationResult?> TryVerifyDirectEcAsync(
             IProgress<string>? progress = null,
             System.Threading.CancellationToken cancellationToken = default) =>

@@ -11,6 +11,7 @@ public enum CliCommandKind
     SetFan,
     SetRgb,
     SetBrightness,
+    SetBatteryLimit,
     Invalid
 }
 
@@ -20,7 +21,16 @@ public static class CliCommandParser
 {
     public static bool TryParse(string[]? args, out CliCommand command)
     {
-        command = new CliCommand(CliCommandKind.None, null, null);
+        bool found = TryParseAll(args, out IReadOnlyList<CliCommand> commands);
+        command = found ? commands[0] : new CliCommand(CliCommandKind.None, null, null);
+        return found;
+    }
+
+    /// <summary>Parses every CLI command in <paramref name="args"/>, in order, so options can be combined.</summary>
+    public static bool TryParseAll(string[]? args, out IReadOnlyList<CliCommand> commands)
+    {
+        List<CliCommand> parsed = [];
+        commands = parsed;
 
         if (args is null || args.Length == 0)
         {
@@ -39,42 +49,47 @@ public static class CliCommandParser
                 raw.Equals("-h", StringComparison.OrdinalIgnoreCase) ||
                 raw.Equals("/?", StringComparison.OrdinalIgnoreCase))
             {
-                command = new CliCommand(CliCommandKind.Help, null, null);
-                return true;
+                parsed.Add(new CliCommand(CliCommandKind.Help, null, null));
+                continue;
             }
 
             if (raw.Equals("--status", StringComparison.OrdinalIgnoreCase))
             {
-                command = new CliCommand(CliCommandKind.Status, null, null);
-                return true;
+                parsed.Add(new CliCommand(CliCommandKind.Status, null, null));
+                continue;
             }
 
             if (TryMatchOption(raw, "--mode", args, ref i, out string? modeValue))
             {
-                command = ParseMode(modeValue);
-                return true;
+                parsed.Add(ParseMode(modeValue));
+                continue;
             }
 
             if (TryMatchOption(raw, "--fan", args, ref i, out string? fanValue))
             {
-                command = ParseFan(fanValue);
-                return true;
+                parsed.Add(ParseFan(fanValue));
+                continue;
             }
 
             if (TryMatchOption(raw, "--rgb", args, ref i, out string? rgbValue))
             {
-                command = ParseRgb(rgbValue);
-                return true;
+                parsed.Add(ParseRgb(rgbValue));
+                continue;
             }
 
             if (TryMatchOption(raw, "--brightness", args, ref i, out string? brightnessValue))
             {
-                command = ParseBrightness(brightnessValue);
-                return true;
+                parsed.Add(ParseBrightness(brightnessValue));
+                continue;
+            }
+
+            if (TryMatchOption(raw, "--battery-limit", args, ref i, out string? batteryLimitValue))
+            {
+                parsed.Add(ParseBatteryLimit(batteryLimitValue));
             }
         }
 
-        return false;
+        return parsed.Count > 0;
     }
 
     public static string GetHelpText()
@@ -85,8 +100,12 @@ public static class CliCommandParser
                  PreySense.exe --fan <auto|max|custom>
                  PreySense.exe --rgb <on|off>
                  PreySense.exe --brightness <0..100>
+                 PreySense.exe --battery-limit <80|100>
                  PreySense.exe --status
                  PreySense.exe --help | -h | /?
+
+               Options can be combined. --mode, --fan auto|max and --battery-limit also work
+               when the app is not running; the others need a running instance.
                """;
     }
 
@@ -103,6 +122,7 @@ public static class CliCommandParser
             CliCommandKind.SetFan => $"SET_FAN:{SanitizeSingleLine(command.Value)}",
             CliCommandKind.SetRgb => $"SET_RGB:{SanitizeSingleLine(command.Value)}",
             CliCommandKind.SetBrightness => $"SET_BRIGHTNESS:{SanitizeSingleLine(command.Value)}",
+            CliCommandKind.SetBatteryLimit => $"SET_BATTERY_LIMIT:{SanitizeSingleLine(command.Value)}",
             CliCommandKind.Invalid => $"INVALID:{SanitizeSingleLine(command.Error)}",
             _ => "INVALID:Unsupported command kind"
         };
@@ -153,6 +173,11 @@ public static class CliCommandParser
         if (verb.Equals("SET_BRIGHTNESS", StringComparison.OrdinalIgnoreCase))
         {
             return ParseBrightness(value);
+        }
+
+        if (verb.Equals("SET_BATTERY_LIMIT", StringComparison.OrdinalIgnoreCase))
+        {
+            return ParseBatteryLimit(value);
         }
 
         if (verb.Equals("INVALID", StringComparison.OrdinalIgnoreCase))
@@ -257,6 +282,21 @@ public static class CliCommandParser
         }
 
         return new CliCommand(CliCommandKind.SetBrightness, brightness.ToString(CultureInfo.InvariantCulture), null);
+    }
+
+    private static CliCommand ParseBatteryLimit(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return new CliCommand(CliCommandKind.Invalid, null, "Missing value for --battery-limit. Expected: 80 or 100.");
+        }
+
+        return value.Trim().ToLowerInvariant() switch
+        {
+            "80" or "on" or "1" or "true" => new CliCommand(CliCommandKind.SetBatteryLimit, "80", null),
+            "100" or "off" or "0" or "false" => new CliCommand(CliCommandKind.SetBatteryLimit, "100", null),
+            _ => new CliCommand(CliCommandKind.Invalid, null, $"Invalid battery limit '{value}'. Expected: 80 or 100.")
+        };
     }
 
     private static string SanitizeSingleLine(string? text)

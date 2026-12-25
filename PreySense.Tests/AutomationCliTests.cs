@@ -296,6 +296,83 @@ public sealed class AutomationCliTests
         Assert.AreEqual(CliCommandKind.Invalid, unknown.Kind);
     }
 
+    [TestMethod]
+    public void CliCommandParser_ParsesCombinedOptionsInOrder()
+    {
+        Assert.IsTrue(CliCommandParser.TryParseAll(["--mode", "turbo", "--fan=max", "--battery-limit", "80"], out var commands));
+        CollectionAssert.AreEqual(
+            new[]
+            {
+                new CliCommand(CliCommandKind.SetMode, "Turbo"),
+                new CliCommand(CliCommandKind.SetFan, "Max"),
+                new CliCommand(CliCommandKind.SetBatteryLimit, "80")
+            },
+            commands.ToArray());
+
+        Assert.AreEqual(commands[2], CliCommandParser.Deserialize(CliCommandParser.Serialize(commands[2])));
+        Assert.IsTrue(CliCommandParser.TryParse(["--battery-limit", "55"], out var invalid));
+        Assert.AreEqual(CliCommandKind.Invalid, invalid.Kind);
+        Assert.IsFalse(CliCommandParser.TryParseAll(["--minimized"], out _));
+    }
+
+    // ── CliCommandRunner Tests ───────────────────────────────────────────────
+
+    private static (int ExitCode, string Output, List<string> Calls) RunCli(
+        bool appRunning, string[] args, bool connects = true, string? failing = null)
+    {
+        List<string> calls = [];
+        CliCommandParser.TryParseAll(args, out var commands);
+        string Reply(string route, CliCommand cmd)
+        {
+            calls.Add($"{route}:{cmd.Kind}={cmd.Value}");
+            return cmd.Value == failing && failing is not null ? "ERROR: rejected" : "OK";
+        }
+        var (exitCode, output) = CliCommandRunner.Run(
+            commands,
+            appRunning,
+            cmd => connects ? (true, Reply("ipc", cmd)) : (false, string.Empty),
+            cmd => Reply("direct", cmd));
+        return (exitCode, output, calls);
+    }
+
+    [TestMethod]
+    public void CliCommandRunner_AppNotRunning_AppliesEveryOptionDirectly()
+    {
+        var run = RunCli(appRunning: false, ["--mode", "turbo", "--fan", "auto", "--battery-limit", "80"]);
+
+        Assert.AreEqual(0, run.ExitCode);
+        CollectionAssert.AreEqual(
+            new[] { "direct:SetMode=Turbo", "direct:SetFan=Auto", "direct:SetBatteryLimit=80" }, run.Calls);
+    }
+
+    [TestMethod]
+    public void CliCommandRunner_AppRunning_NeverTouchesHardwareDirectly()
+    {
+        var ok = RunCli(appRunning: true, ["--mode", "turbo", "--battery-limit", "100"]);
+        Assert.AreEqual(0, ok.ExitCode);
+        CollectionAssert.AreEqual(new[] { "ipc:SetMode=Turbo", "ipc:SetBatteryLimit=100" }, ok.Calls);
+
+        var unreachable = RunCli(appRunning: true, ["--mode", "turbo"], connects: false);
+        Assert.AreEqual(2, unreachable.ExitCode);
+        Assert.IsEmpty(unreachable.Calls);
+    }
+
+    [TestMethod]
+    public void CliCommandRunner_RejectsBeforeApplyingAnything_AndReportsFailures()
+    {
+        var needsApp = RunCli(appRunning: false, ["--mode", "turbo", "--fan", "custom"]);
+        Assert.AreEqual(2, needsApp.ExitCode);
+        Assert.IsEmpty(needsApp.Calls);
+
+        var typo = RunCli(appRunning: false, ["--mode", "turbo", "--battery-limit", "55"]);
+        Assert.AreEqual(1, typo.ExitCode);
+        Assert.IsEmpty(typo.Calls);
+
+        var rejected = RunCli(appRunning: false, ["--mode", "turbo", "--fan", "max"], failing: "Turbo");
+        Assert.AreEqual(1, rejected.ExitCode);
+        Assert.HasCount(2, rejected.Calls);
+    }
+
     // ── CliIpcService Live Named Pipe Tests ──────────────────────────────────
 
     [TestMethod]

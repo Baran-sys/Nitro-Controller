@@ -132,9 +132,9 @@
 | **Nitro / Predator Key** or `Ctrl+Alt+P` | Show / hide Nitro-Controller |
 | **Nitro / Predator + `1`–`5`** | Switch performance mode (Eco / Quiet / Balanced / Performance / Turbo) |
 | **Nitro / Predator + `R`** | Toggle in-game HUD overlay |
-| `PreySense.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Headless mode switch |
-| `PreySense.exe --fan <auto\|max>` | Headless fan mode switch |
-| `PreySense.exe --battery-limit <80\|100>` | Set battery charge cap |
+| `PreySense.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Switch mode (works with or without the app running) |
+| `PreySense.exe --fan <auto\|max>` | Switch fan mode (works with or without the app running) |
+| `PreySense.exe --battery-limit <80\|100>` | Set battery charge cap (options can be combined) |
 | `PreySense.exe --minimized` / `--apply-lighting` | Start in tray / apply saved RGB |
 
 ---
