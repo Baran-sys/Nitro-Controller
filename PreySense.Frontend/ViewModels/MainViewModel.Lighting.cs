@@ -78,7 +78,17 @@ namespace PreySense.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public void ToggleKeyboardLightingOff() => IsKeyboardLightingOff = !IsKeyboardLightingOff;
+        public void ToggleKeyboardLightingOff()
+        {
+            // Dark only because of the battery option: the user wants light, not a second "off".
+            if (_isBatteryLightingSuppressed && !IsKeyboardLightingOff)
+            {
+                _isBatteryLightingSuppressed = false;
+                _ = QueueLighting(LightingWork.Keyboard);
+                return;
+            }
+            IsKeyboardLightingOff = !IsKeyboardLightingOff;
+        }
 
         internal void TriggerKeyboardModeFlash(byte mode)
         {

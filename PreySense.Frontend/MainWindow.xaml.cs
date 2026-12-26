@@ -144,6 +144,7 @@ namespace PreySense.Frontend
                 });
                 PreySense.Core.Services.TelemetryCoordinator.SnapshotAvailable += OnTrayTelemetrySnapshot;
             }
+            vm.ToggleWindowHandler = ToggleAppVisibility;
             DataContext = vm;
             ApplyResponsivePercentageSize();
 
@@ -197,7 +198,8 @@ namespace PreySense.Frontend
                     },
                     onLockKeyToggled: HandleLockKeyToggled,
                     onMediaKeyPressed: () => App.MediaSession?.NotifyMediaKeyPressed(),
-                    onFnFunctionKeyPressed: kind => _fnFunctionWatcher?.NotifyHotkeyPressed(kind));
+                    onFnFunctionKeyPressed: kind => _fnFunctionWatcher?.NotifyHotkeyPressed(kind),
+                    onModeCycleHotkey: () => RunOnUi(() => (DataContext as MainViewModel)?.HandleModeCycleHotkey()));
                 _fnFunctionWatcher = new PreySense.Core.Input.FnFunctionStateWatcher();
                 _fnFunctionWatcher.StateChanged += (kind, isActive) =>
                     Views.ModeToastWindow.ShowFnFunctionState(kind, isActive);

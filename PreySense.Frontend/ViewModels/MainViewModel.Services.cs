@@ -448,41 +448,14 @@ namespace PreySense.Frontend.ViewModels
             }
         }
 
-        public IReadOnlyList<string> ModeKeyActionOptions { get; } =
-            new[] { "Cycle Modes", "Toggle Turbo" };
-
         public IReadOnlyList<string> ModeToastPositionOptions { get; } =
             new[] { "Bottom Center", "Top Center", "Top Right", "Bottom Right", "Off" };
 
         public IReadOnlyList<string> ModeToastDurationOptions { get; } =
             new[] { "1.0 s", "1.8 s", "2.5 s", "3.5 s" };
 
-        [ObservableProperty] private string _selectedModeKeyAction = "Cycle Modes";
         [ObservableProperty] private string _selectedModeToastPosition = "Bottom Center";
         [ObservableProperty] private string _selectedModeToastDuration = "1.8 s";
-
-        internal static string ModeKeyActionToLabel(string? configValue) => configValue?.Trim() switch
-        {
-            "ToggleTurbo" => "Toggle Turbo",
-            _ => "Cycle Modes"
-        };
-
-        internal static string ModeKeyLabelToConfig(string? label) => label?.Trim() switch
-        {
-            "Toggle Turbo" => "ToggleTurbo",
-            _ => "CycleModes"
-        };
-
-        partial void OnSelectedModeKeyActionChanged(string value)
-        {
-            if (_disposed || _isRestoringSession) return;
-            string cfgVal = ModeKeyLabelToConfig(value);
-            try
-            {
-                PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.ModeKeyAction = cfgVal);
-            }
-            catch { }
-        }
 
         internal static string ModeToastPositionToLabel(string? configValue) => configValue?.Trim() switch
         {

@@ -126,8 +126,12 @@ namespace PreySense.Core.Configuration
         /// <summary>Enable Ctrl+Shift+F5 global performance mode-cycle shortcut (G-Helper style) for external keyboards.</summary>
         public bool GlobalModeCycleHotkeyEnabled { get; set; } = true;
 
-        /// <summary>Action performed when the physical chassis Mode / Turbo button is pressed: CycleModes or ToggleTurbo.</summary>
+        /// <summary>Action performed when the physical chassis Mode / Turbo button is pressed: CycleModes, ToggleTurbo, ToggleMaxFans,
+        /// ToggleMicrophone, ToggleOverlay, ToggleKeyboardLight, ToggleWindow, OpenProgram or None.</summary>
         public string ModeKeyAction { get; set; } = "CycleModes";
+
+        /// <summary>Program or shortcut opened when ModeKeyAction is OpenProgram.</summary>
+        public string ModeKeyProgramPath { get; set; } = "";
 
         /// <summary>Show a WinUI 3 on-screen notification when Caps Lock, Num Lock, Scroll Lock, or Insert is toggled.</summary>
         public bool LockKeyOsdEnabled { get; set; } = true;
