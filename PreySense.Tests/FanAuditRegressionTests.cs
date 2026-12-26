@@ -822,6 +822,63 @@ public class FanAuditRegressionTests
     }
 
     [TestMethod]
+    public void OverSpeedJustAboveLowestDuty_IsNotRewrittenAgainWhenTheFirstRewriteDidNotHelp()
+    {
+        // Seen on an AN515-58 in Safe Mode: 17-18% commanded, 16% is the lowest duty, the EC holds about 2450 RPM.
+        var cal = PreySense.Core.Hardware.CompalDirectEcFanController.CreateLinearCalibration();
+        cal.Cpu.MinQuietDuty = cal.Cpu.MinStableDuty = 1;
+        cal.Gpu.MinQuietDuty = cal.Gpu.MinStableDuty = 1;
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x01 };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 26, 15, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x01);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseEcAutoBelowMin = false,
+            MinRpmFloor = 1600,
+            CpuPoints = [new(60, 0), new(62, 1600), new(94, 6500)],
+            GpuPoints = [new(54, 0), new(56, 1600), new(86, 6200)]
+        });
+
+        int Count(string call, int seconds, int cpuRpm, int gpuRpm)
+        {
+            hw.Calls.Clear();
+            for (int i = 0; i < seconds; i++)
+            {
+                tickMs += 1000;
+                utc = utc.AddSeconds(1);
+                Invoke(vm, "ProcessFanCurves", MakeTelemetry(47, 43, cpuRpm, gpuRpm));
+            }
+            return hw.Calls.Count(c => c == call);
+        }
+
+        Count("invalidate", 60, 1600, 1600);
+        int duty = GetField<int?>(vm, "_sentCpuFan") ?? 0;
+        Assert.IsGreaterThan(cal.Cpu.MinQuietDuty, duty, "The case under test is a duty above the lowest one.");
+
+        // The first rewrite is allowed; the same one is not repeated until the retry time.
+        Assert.AreEqual(1, Count("invalidate", 240, 2450, 2420));
+        Assert.AreEqual(1, Count("invalidate", 240, 2470, 2400));
+
+        // Slightly faster fans also get one Auto reset, not one every few seconds.
+        Count("mode:0", 60, 1600, 1600);
+        Assert.AreEqual(1, Count("mode:0", 240, 2564, 2521));
+
+        // A clearly faster fan is handled again without waiting.
+        Assert.AreEqual(1, Count("mode:0", 25, 3300, 2521));
+
+        // Once the fans settle, the next over-speed is a new one.
+        Count("invalidate", 30, 1600, 1600);
+        Assert.IsGreaterThanOrEqualTo(1, Count("invalidate", 30, 2450, 2420));
+
+        // Stopped fans and severe over-speed keep their fast, repeated recovery.
+        Assert.IsGreaterThanOrEqualTo(2, Count("invalidate", 60, 0, 2420));
+        Assert.IsGreaterThanOrEqualTo(2, Count("mode:0", 60, 6200, 2420));
+    }
+
+    [TestMethod]
     public void DirectEc_TransientWriteFailure_RetriesOnceBeforeBackoff_AndCachesLinearCalibration()
     {
         var cal = CreateAn51558Calibration();
