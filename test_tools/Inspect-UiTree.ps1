@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Inspects and dumps UI controls, sliders, switches, buttons, and text in PreySense using UI Automation.
+    Inspects and dumps UI controls, sliders, switches, buttons, and text in NitroController using UI Automation.
 .PARAMETER WindowTitle
     Filter for specific window (default: '*' for all UI windows).
 .PARAMETER Sliders
@@ -27,13 +27,13 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Init-Tools.ps1"
 
-$proc = Get-Process -Name PreySense -ErrorAction SilentlyContinue | Select-Object -First 1
+$proc = Get-Process -Name NitroController -ErrorAction SilentlyContinue | Select-Object -First 1
 if (-not $proc) {
-    Write-Warning "PreySense.Frontend is not running. Launch it with: .\test_tools\Restart-PreySense.ps1"
+    Write-Warning "NitroController.Frontend is not running. Launch it with: .\test_tools\Restart-NitroController.ps1"
     return
 }
 
-$wins = [PreySense.TestTools.WindowHelper]::FindWindows($proc.Id, $WindowTitle) | Where-Object {
+$wins = [NitroController.TestTools.WindowHelper]::FindWindows($proc.Id, $WindowTitle) | Where-Object {
     $_.Title -ne 'CallBackWindowThread' -and $_.Width -gt 50 -and $_.Height -gt 50
 }
 
@@ -42,7 +42,7 @@ if ($wins.Count -eq 0) {
     return
 }
 
-Write-Host "=== PreySense UI Inspector (PID $($proc.Id)) ===" -ForegroundColor Cyan
+Write-Host "=== NitroController UI Inspector (PID $($proc.Id)) ===" -ForegroundColor Cyan
 
 foreach ($win in $wins) {
     $titleDisplay = if ($win.Title) { "'$($win.Title)'" } else { "(WPF Host Window)" }

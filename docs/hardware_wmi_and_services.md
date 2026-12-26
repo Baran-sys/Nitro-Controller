@@ -2,7 +2,7 @@
 
 Modes, fans, sensors, battery, USB charging, and overdrive use `root\WMI`. Lighting does not.
 
-There is no AcerService TCP client in PreySense.
+There is no AcerService TCP client in Nitro-Controller.
 
 ---
 
@@ -33,7 +33,7 @@ GetGamingMiscSetting( 0x0B )  →  mode in bits 8..15
 | Turbo | `0x05` |
 | Eco | `0x06` |
 
-After a successful set, PreySense applies a Windows overlay scheme:
+After a successful set, Nitro-Controller applies a Windows overlay scheme:
 
 | Modes | GUID |
 | :--- | :--- |
@@ -78,7 +78,7 @@ Identical custom PWM is not rewritten on a timer. Repeating the same duty made t
 
 ## Battery charge limit
 
-`BatteryControl.SetBatteryLimit`: status **1** = 80% cap, **0** = 100%. Preference stored as `Battery.ChargeLimitEnabled` in `preysense.json`.
+`BatteryControl.SetBatteryLimit`: status **1** = 80% cap, **0** = 100%. Preference stored as `Battery.ChargeLimitEnabled` in `nitro-controller.json`.
 
 ---
 
@@ -90,7 +90,7 @@ Optimus / Automatic / Advanced Optimus use NVIDIA DDS only. Acer `SetGamingMiscS
 
 ## Mode key
 
-Chassis Mode/Turbo is not a WMI *set*. PreySense listens on:
+Chassis Mode/Turbo is not a WMI *set*. Nitro-Controller listens on:
 
 1. `APGeEvent` / `AcerGenericEvent` (category `0x07`)
 2. HID `ACPI\1025174B` / `HID\1025174B` report `04 85 FF` (non-keyboard collections)
@@ -98,7 +98,7 @@ Chassis Mode/Turbo is not a WMI *set*. PreySense listens on:
 
 ---
 
-## OEM services PreySense can stop
+## OEM services Nitro-Controller can stop
 
 Settings **Acer Services** toggles:
 
@@ -108,7 +108,7 @@ Settings **Acer Services** toggles:
 - `AcerServiceSvc`
 - `ASMSvc`
 
-PreySense does not need them. Disable also kills leftover Acer/Predator Sense processes so they cannot respawn the services.
+Nitro-Controller does not need them. Disable also kills leftover Acer/Predator Sense processes so they cannot respawn the services.
 
 PredatorSense itself, if left running, will fight over mode and fans. Turn it off.
 

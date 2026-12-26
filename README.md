@@ -42,7 +42,7 @@
 ## Highlights in v3.6.0
 
 > [!TIP]
-> **Upgrading from PreySense-Nitro v3.5.x?** All existing `preysense.json` configs, fan curves, scheduled tasks, and auto-updates keep working.
+> **Upgrading from PreySense?** Your settings (`preysense.json`), fan curves, startup task, and auto-updates carry over automatically.
 
 - **SmartBoost v3.6 Thermal Guard** — Rebuilt from the ground up with a **5-second sustain window** (blocks transient spikes), **3-sample median temperature filter**, **external PROCHOT (`< 90°C` / ThrottleStop) awareness**, **power-mode-scaled CPU fan floor** (Quiet/Eco stays quiet — no more sudden 4500 RPM blasts), jitter-tolerant fast recovery, and guaranteed boost-mode restoration.
 - **Zero-CPU "Turn Off With Display" Keyboard Lighting** — Event-driven `powrprof.dll` (`GUID_CONSOLE_DISPLAY_STATE`) watcher kills keyboard RGB the instant your display sleeps and restores your exact saved brightness & effect on wake with **0% CPU polling**.
@@ -134,8 +134,8 @@ Tried it on another model? Please [open an issue](https://github.com/Baran-sys/N
 ## Installation
 
 1. Download the latest release from [**GitHub Releases**](https://github.com/Baran-sys/Nitro-Controller/releases/latest):
-   - **`PreySense.exe`** *(Recommended)* — Self-contained single-file executable, no .NET runtime required.
-   - **`PreySense-FrameworkDependent.exe`** — Lightweight build for systems with [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed.
+   - **`NitroController.exe`** *(Recommended)* — Self-contained single-file executable, no .NET runtime required.
+   - **`NitroController-FrameworkDependent.exe`** — Lightweight build for systems with [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed.
 2. Run as **Administrator** (required for WMI/EC hardware access).
 3. *(Optional)* Accept the one-click **PawnIO** prompt to unlock MSR power limits (PL1/PL2) and PROCHOT control.
 4. *(Recommended)* Open **Settings → Acer OEM Services** to disable redundant Acer background services.
@@ -149,20 +149,20 @@ Tried it on another model? Please [open an issue](https://github.com/Baran-sys/N
 | **Nitro / Predator Key** or `Ctrl+Alt+P` | Show / hide Nitro-Controller |
 | **Nitro / Predator + `1`–`5`** | Switch performance mode (Eco / Quiet / Balanced / Performance / Turbo) |
 | **Nitro / Predator + `R`** | Toggle in-game HUD overlay |
-| `PreySense.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Switch mode (works with or without the app running) |
-| `PreySense.exe --fan <auto\|max>` | Switch fan mode (works with or without the app running) |
-| `PreySense.exe --battery-limit <80\|100>` | Set battery charge cap (options can be combined) |
-| `PreySense.exe --minimized` / `--apply-lighting` | Start in tray / apply saved RGB |
+| `NitroController.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Switch mode (works with or without the app running) |
+| `NitroController.exe --fan <auto\|max>` | Switch fan mode (works with or without the app running) |
+| `NitroController.exe --battery-limit <80\|100>` | Set battery charge cap (options can be combined) |
+| `NitroController.exe --minimized` / `--apply-lighting` | Start in tray / apply saved RGB |
 
 ---
 
 ## Architecture
 
 Built with **.NET 10** and **C# 13**:
-- **`PreySense.Core`** — Hardware abstraction layer, Acer WMI & Compal Direct-EC PWM controllers, NVML/NVAPI GPU control, PawnIO MSR/SMU telemetry, SmartBoost engine, `DisplayPowerWatcher`, `FanGuardWatchdog`, fan calibration, and cubic spline solvers.
-- **`PreySense.Frontend`** — Modern WPF UI (CommunityToolkit MVVM), Windows 11 DWM Acrylic/Mica/Aero blur & WinUI 3 solid fallback, native OSD toasts & SMTC Media Flyout, and 6-language localization.
-- **`PreySense.Overlay`** — Injection-free Win32/DWM borderless HUD with ETW FPS and frametime graph.
-- **`PreySense.Tests`** — Automated MSTests covering thermal/fan/SmartBoost safety bounds, Direct-EC/WMI protocols, GPU MUX, config serialization, localization completeness, and release packaging.
+- **`NitroController.Core`** — Hardware abstraction layer, Acer WMI & Compal Direct-EC PWM controllers, NVML/NVAPI GPU control, PawnIO MSR/SMU telemetry, SmartBoost engine, `DisplayPowerWatcher`, `FanGuardWatchdog`, fan calibration, and cubic spline solvers.
+- **`NitroController.Frontend`** — Modern WPF UI (CommunityToolkit MVVM), Windows 11 DWM Acrylic/Mica/Aero blur & WinUI 3 solid fallback, native OSD toasts & SMTC Media Flyout, and 6-language localization.
+- **`NitroController.Overlay`** — Injection-free Win32/DWM borderless HUD with ETW FPS and frametime graph.
+- **`NitroController.Tests`** — Automated MSTests covering thermal/fan/SmartBoost safety bounds, Direct-EC/WMI protocols, GPU MUX, config serialization, localization completeness, and release packaging.
 
 ---
 
@@ -171,11 +171,11 @@ Built with **.NET 10** and **C# 13**:
 Requires the **.NET 10 SDK** on Windows 10/11 x64:
 
 ```powershell
-# Build self-contained single-file executable (outputs to dist\PreySense.exe)
+# Build self-contained single-file executable (outputs to dist\NitroController.exe)
 powershell -NoProfile -ExecutionPolicy Bypass -File .github\publish.ps1
 
 # Run the full automated test suite
-dotnet test PreySense.slnx -c Release
+dotnet test NitroController.slnx -c Release
 ```
 
 ---

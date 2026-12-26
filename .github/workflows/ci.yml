@@ -26,8 +26,8 @@ jobs:
 
       - name: Build Release (warnings as errors)
         shell: pwsh
-        run: dotnet build PreySense.slnx -c Release -p:TreatWarningsAsErrors=true --nologo
+        run: dotnet build NitroController.slnx -c Release -p:TreatWarningsAsErrors=true --nologo
 
       - name: Run full automated test suite
         shell: pwsh
-        run: dotnet test PreySense.slnx -c Release --no-build --nologo
+        run: dotnet test NitroController.slnx -c Release --no-build --nologo

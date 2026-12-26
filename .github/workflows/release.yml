@@ -30,7 +30,7 @@ jobs:
           if ($env:GITHUB_REF_NAME -ne $expectedTag) {
             throw "Tag $env:GITHUB_REF_NAME does not match $expectedTag."
           }
-          dotnet test PreySense.slnx -c Release --nologo
+          dotnet test NitroController.slnx -c Release --nologo
           if ($LASTEXITCODE -ne 0) { throw 'Release tests failed.' }
 
       - name: Publish self-contained single-file
@@ -41,14 +41,22 @@ jobs:
         shell: pwsh
         run: |
           ./.github/publish.ps1 -SelfContained $false -Output dist\framework-dependent
-          Copy-Item dist\framework-dependent\PreySense.exe dist\PreySense-FrameworkDependent.exe -Force
-          $fdHash = (Get-FileHash -LiteralPath dist\PreySense-FrameworkDependent.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          Add-Content -LiteralPath dist\SHA256SUMS -Value "$fdHash  PreySense-FrameworkDependent.exe" -Encoding ASCII
+          Copy-Item dist\framework-dependent\NitroController.exe dist\NitroController-FrameworkDependent.exe -Force
+          $fdHash = (Get-FileHash -LiteralPath dist\NitroController-FrameworkDependent.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content -LiteralPath dist\SHA256SUMS -Value "$fdHash  NitroController-FrameworkDependent.exe" -Encoding ASCII
+
+      # Versions up to 3.6.4 only look for PreySense.exe, so without it they would never update again.
+      - name: Add the old exe name for existing installs
+        shell: pwsh
+        run: |
+          Copy-Item dist\NitroController.exe dist\PreySense.exe -Force
+          $hash = (Get-FileHash -LiteralPath dist\PreySense.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content -LiteralPath dist\SHA256SUMS -Value "$hash  PreySense.exe" -Encoding ASCII
 
       - name: Verify published single-file bundle
         shell: pwsh
         run: |
-          dotnet test PreySense.Tests/PreySense.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~ReleasePackagingAndStartupTests"
+          dotnet test NitroController.Tests/NitroController.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~ReleasePackagingAndStartupTests"
           if ($LASTEXITCODE -ne 0) { throw 'Published single-file verification failed.' }
 
       - name: Read tag message
@@ -65,8 +73,9 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: |
+            dist/NitroController.exe
             dist/PreySense.exe
-            dist/PreySense-FrameworkDependent.exe
+            dist/NitroController-FrameworkDependent.exe
             dist/SHA256SUMS
-            dist/PreySense.exe.sha256
+            dist/NitroController.exe.sha256
           body_path: release_notes.txt

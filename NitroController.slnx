@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="NitroController.Core/NitroController.Core.csproj" />
+  <Project Path="NitroController.Overlay/NitroController.Overlay.csproj" />
+  <Project Path="NitroController.Frontend/NitroController.Frontend.csproj" />
+  <Project Path="NitroController.Tests/NitroController.Tests.csproj" />
+</Solution>

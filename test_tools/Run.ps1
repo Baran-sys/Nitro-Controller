@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Central command dispatcher for PreySense developer & prototyping test tools.
+    Central command dispatcher for NitroController developer & prototyping test tools.
 .EXAMPLE
     .\test_tools\Run.ps1 -Restart
     .\test_tools\Run.ps1 -Monitor
@@ -25,7 +25,7 @@ param(
     [switch]$Buttons,
     [switch]$Text,
     [string]$Query,
-    [string]$WindowTitle = "PreySense",
+    [string]$WindowTitle = "NitroController",
     [switch]$NoBuild
 )
 
@@ -33,9 +33,9 @@ $ErrorActionPreference = 'Stop'
 
 if ($Restart) {
     if ($NoBuild) {
-        & "$PSScriptRoot\Restart-PreySense.ps1" -NoBuild
+        & "$PSScriptRoot\Restart-NitroController.ps1" -NoBuild
     } else {
-        & "$PSScriptRoot\Restart-PreySense.ps1"
+        & "$PSScriptRoot\Restart-NitroController.ps1"
     }
 }
 elseif ($Monitor) {
@@ -68,11 +68,11 @@ elseif ($SmokeTest) {
     }
 }
 else {
-    Write-Host "=== PreySense Test & Rapid Prototyping Tools ===" -ForegroundColor Cyan
+    Write-Host "=== NitroController Test & Rapid Prototyping Tools ===" -ForegroundColor Cyan
     Write-Host "Usage:" -ForegroundColor Yellow
     Write-Host "  .\test_tools\Run.ps1 -Restart                # Rebuild & launch on interactive desktop"
     Write-Host "  .\test_tools\Run.ps1 -Monitor                # Check process, memory, HWND, and crash logs"
-    Write-Host "  .\test_tools\Run.ps1 -Capture                # Take high-res screenshot of PreySense"
+    Write-Host "  .\test_tools\Run.ps1 -Capture                # Take high-res screenshot of NitroController"
     Write-Host "  .\test_tools\Run.ps1 -Inspect [-Sliders]     # Inspect UI Automation visual tree"
     Write-Host "  .\test_tools\Run.ps1 -Open [Lighting|Fans|.] # Programmatically open and test subwindow"
     Write-Host "  .\test_tools\Run.ps1 -SmokeTest              # Run automated end-to-end smoke test suite"

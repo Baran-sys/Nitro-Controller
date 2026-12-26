@@ -22,9 +22,9 @@ Shutdown drains the final lighting save and waits for active writes before closi
 | Cover logo target | `0x83` |
 | Zone masks | `0x01`, `0x02`, `0x04`, `0x08` (all zones `0x0F`) |
 
-`USB\VID_1025&PID_174B` report `0xA0` is the generic Acer EC channel. PreySense does **not** send RGB on `0xA0`.
+`USB\VID_1025&PID_174B` report `0xA0` is the generic Acer EC channel. Nitro-Controller does **not** send RGB on `0xA0`.
 
-Client: `PreySense.Core/Hardware/EnekRgbClient.cs`. `AcerCoverLogoHidClient` is a thin wrapper around `SetLogoLighting`.
+Client: `NitroController.Core/Hardware/EnekRgbClient.cs`. `AcerCoverLogoHidClient` is a thin wrapper around `SetLogoLighting`.
 
 ### Keyboard packet
 
@@ -50,7 +50,7 @@ Same layout with target `0x83`. Logo effect opcodes: static `0x02`, breathing `0
 
 ## Hardware keyboard effects
 
-Run on the controller. PreySense sends one report and stops.
+Run on the controller. Nitro-Controller sends one report and stops.
 
 | UI index | Name | Opcode |
 | :---: | :--- | :---: |

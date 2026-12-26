@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Automated smoke test workflow for PreySense WPF frontend.
+    Automated smoke test workflow for NitroController WPF frontend.
     Verifies process, windows, subdialogs, sliders, switches, captures screenshots, and produces a report.
 #>
 [CmdletBinding()]
@@ -16,25 +16,25 @@ $subwindows = @('Settings', 'Lighting', 'Advanced', 'Metrics', 'Fans')
 $testResults = [System.Collections.Generic.List[PSCustomObject]]::new()
 
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host " PreySense WPF Frontend Automated Smoke Test Suite" -ForegroundColor Cyan
+Write-Host " NitroController WPF Frontend Automated Smoke Test Suite" -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 # 1. Stop any running instance, compile, and launch the fresh executable.
-Write-Host "`n[Step 1/5] Closing, rebuilding, and launching PreySense.Frontend..." -ForegroundColor Yellow
+Write-Host "`n[Step 1/5] Closing, rebuilding, and launching NitroController.Frontend..." -ForegroundColor Yellow
 $main = if ($SkipBuild) {
-    & "$PSScriptRoot\Restart-PreySense.ps1" -NoBuild
+    & "$PSScriptRoot\Restart-NitroController.ps1" -NoBuild
 } else {
-    & "$PSScriptRoot\Restart-PreySense.ps1"
+    & "$PSScriptRoot\Restart-NitroController.ps1"
 }
 
 if (-not $main -or -not $main.HWnd) {
-    Write-Error "Failed to launch and acquire PreySense MainWindow handle."
+    Write-Error "Failed to launch and acquire NitroController MainWindow handle."
     return
 }
 
 # 2. Capture MainWindow
 Write-Host "`n[Step 2/5] Capturing MainWindow screenshot..." -ForegroundColor Yellow
-$mainCap = & "$PSScriptRoot\Capture-Window.ps1" -WindowTitle "PreySense"
+$mainCap = & "$PSScriptRoot\Capture-Window.ps1" -WindowTitle "NitroController"
 $mainCapPath = if ($mainCap -and $mainCap.FilePath) { $mainCap[0].FilePath } else { "" }
 
 $testResults.Add([PSCustomObject]@{
@@ -88,7 +88,7 @@ foreach ($swName in $subwindows) {
 # 4. Check for crash logs
 Write-Host "`n[Step 4/5] Checking for crash logs..." -ForegroundColor Yellow
 $repoRoot = (Resolve-Path "$PSScriptRoot\..").Path
-$binDir = "$repoRoot\PreySense.Frontend\bin\Debug\net10.0-windows"
+$binDir = "$repoRoot\NitroController.Frontend\bin\Debug\net10.0-windows"
 $crashDetected = $false
 if (Test-Path "$binDir\crash.log") {
     $crashDetected = $true
@@ -101,7 +101,7 @@ $testResults | Format-Table -AutoSize
 
 # Generate Markdown Report
 $sb = [System.Text.StringBuilder]::new()
-$null = $sb.AppendLine("# PreySense WPF UI Automated Smoke Test Report")
+$null = $sb.AppendLine("# NitroController WPF UI Automated Smoke Test Report")
 $null = $sb.AppendLine("Generated: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')`n")
 $null = $sb.AppendLine("| Component | Status | HWND | Bounds | Notes |")
 $null = $sb.AppendLine("|---|---|---|---|---|")

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Programmatically opens and inspects subwindows in PreySense (Advanced, Lighting, Metrics, Fans, Settings).
+    Programmatically opens and inspects subwindows in NitroController (Advanced, Lighting, Metrics, Fans, Settings).
 .PARAMETER Window
     Subwindow to open: 'Settings', 'Advanced', 'Lighting', 'Metrics', 'Fans'.
 .PARAMETER Capture
@@ -37,17 +37,17 @@ $autoIdMap = @{
 
 $targetAutoId = $autoIdMap[$Window]
 
-# Find running PreySense MainWindow
-$wins = @([PreySense.TestTools.WindowHelper]::FindPreySenseWindows("PreySense") | Where-Object { $_.Title -eq 'PreySense' })
+# Find running NitroController MainWindow
+$wins = @([NitroController.TestTools.WindowHelper]::FindNitroControllerWindows("NitroController") | Where-Object { $_.Title -eq 'NitroController' })
 if ($wins.Count -eq 0) {
-    Write-Warning "PreySense is not running. Launching with Restart-PreySense.ps1..."
-    & "$PSScriptRoot\Restart-PreySense.ps1" -NoBuild | Out-Null
+    Write-Warning "NitroController is not running. Launching with Restart-NitroController.ps1..."
+    & "$PSScriptRoot\Restart-NitroController.ps1" -NoBuild | Out-Null
     Start-Sleep -Seconds 1
-    $wins = @([PreySense.TestTools.WindowHelper]::FindPreySenseWindows("PreySense") | Where-Object { $_.Title -eq 'PreySense' })
+    $wins = @([NitroController.TestTools.WindowHelper]::FindNitroControllerWindows("NitroController") | Where-Object { $_.Title -eq 'NitroController' })
 }
 
 if ($wins.Count -eq 0) {
-    Write-Error "Could not find PreySense MainWindow."
+    Write-Error "Could not find NitroController MainWindow."
     return
 }
 
@@ -63,7 +63,7 @@ $btnProp = New-Object System.Windows.Automation.PropertyCondition([System.Window
 $btn = $aeMain.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $btnProp)
 
 if (-not $btn) {
-    # Capturing or inspecting a window can deactivate PreySense, which correctly
+    # Capturing or inspecting a window can deactivate NitroController, which correctly
     # hides it to the tray. Restore it through the application's existing named
     # event and wait for the automation tree before treating this as a failure.
     try {
@@ -75,7 +75,7 @@ if (-not $btn) {
     $restoreWatch = [System.Diagnostics.Stopwatch]::StartNew()
     while (-not $btn -and $restoreWatch.Elapsed.TotalSeconds -lt 3) {
         Start-Sleep -Milliseconds 100
-        $restoredWindows = @([PreySense.TestTools.WindowHelper]::FindPreySenseWindows('PreySense') | Where-Object { $_.Title -eq 'PreySense' })
+        $restoredWindows = @([NitroController.TestTools.WindowHelper]::FindNitroControllerWindows('NitroController') | Where-Object { $_.Title -eq 'NitroController' })
         if ($restoredWindows.Count -eq 0) {
             continue
         }
@@ -131,7 +131,7 @@ $subWin = $null
 
 while ($sw.Elapsed.TotalSeconds -lt 4) {
     Start-Sleep -Milliseconds 250
-    $allWins = [PreySense.TestTools.WindowHelper]::FindPreySenseWindows("*")
+    $allWins = [NitroController.TestTools.WindowHelper]::FindNitroControllerWindows("*")
     foreach ($w in $allWins) {
         if ($w.HWnd -ne $mainWin.HWnd -and $w.Width -gt 100 -and $w.Height -gt 100) {
             $subWin = $w

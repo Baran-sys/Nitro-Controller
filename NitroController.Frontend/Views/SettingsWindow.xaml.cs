@@ -1,0 +1,83 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+
+namespace NitroController.Frontend.Views
+{
+    public partial class SettingsWindow : Window
+    {
+        public SettingsWindow()
+        {
+            InitializeComponent();
+            Loaded += async (_, _) =>
+            {
+                if (DataContext is ViewModels.MainViewModel vm)
+                {
+                    await vm.RefreshStartupPreferenceAsync();
+                    _ = vm.RefreshDtsStateAsync();
+                }
+            };
+            UpdateUsbChargingLabel();
+            LanguageSelector.SelectedIndex = Services.LocalizationService.LanguageIndex;
+            MaxHeight = SystemParameters.WorkArea.Height - 40;
+                SettingsScroll.MaxHeight = Math.Max(240, MaxHeight - 56);
+        }
+
+        private void UsbCharging_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            UpdateUsbChargingLabel();
+        }
+
+        private void UpdateUsbChargingLabel()
+        {
+            UsbChargingSlider.ValueText = UsbChargingSlider.Value == 0
+                ? Services.LocalizationService.Translate("Disabled") : $"{UsbChargingSlider.Value:0}%";
+        }
+
+        private async void UsbCharging_MouseReleased(object sender, MouseButtonEventArgs e) => await CommitUsbChargingAsync();
+        private async void UsbCharging_MouseCaptureLost(object sender, MouseEventArgs e) => await CommitUsbChargingAsync();
+        private async void UsbCharging_KeyReleased(object sender, KeyEventArgs e) => await CommitUsbChargingAsync();
+
+        private async System.Threading.Tasks.Task CommitUsbChargingAsync()
+        {
+            if (DataContext is ViewModels.MainViewModel vm)
+                await vm.SetUsbChargingAsync((int)UsbChargingSlider.Value);
+        }
+
+        private void LanguageSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (LanguageSelector.SelectedItem is ComboBoxItem item && item.Tag is string language)
+            {
+                Services.LocalizationService.SetLanguage(language);
+                UpdateUsbChargingLabel();
+            }
+        }
+
+        private void BtnOpenLightingModeSettings_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new LightingSettingsWindow
+            {
+                Owner = this,
+                DataContext = DataContext
+            };
+            dialog.ShowDialog();
+        }
+
+        private void BtnOpenHardwareDiagnostics_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ViewModels.MainViewModel vm) return;
+            var dialog = new DiagnosticsWindow(vm.HardwareService)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+        }
+
+        private async void BtnExportDiagnosticBundle_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ViewModels.MainViewModel vm) return;
+            await vm.ExportDiagnosticBundleAsync();
+        }
+
+    }
+}

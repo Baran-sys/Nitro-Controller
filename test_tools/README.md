@@ -1,6 +1,6 @@
-# PreySense UI test tools
+# Nitro-Controller UI test tools
 
-PowerShell helpers that launch PreySense on the interactive desktop (`WinSta0\Default`) so WPF windows are visible and capturable.
+PowerShell helpers that launch Nitro-Controller on the interactive desktop (`WinSta0\Default`) so WPF windows are visible and capturable.
 
 ## Runner
 
@@ -30,9 +30,9 @@ PowerShell helpers that launch PreySense on the interactive desktop (`WinSta0\De
 
 ## Scripts
 
-- `Restart-PreySense.ps1` — close, build, spawn on the interactive desktop
+- `Restart-NitroController.ps1` — close, build, spawn on the interactive desktop
 - `Monitor-Window.ps1` — process health and HWNDs
-- `Capture-Window.ps1` — GDI/`PrintWindow` PNG under `test_tools\captures`. Auto-crops the window drop shadow: DWM frame bounds when present, otherwise the near-black WPF `DropShadowEffect` fringe (measured **10px** per side on PreySense).
+- `Capture-Window.ps1` — GDI/`PrintWindow` PNG under `test_tools\captures`. Auto-crops the window drop shadow: DWM frame bounds when present, otherwise the near-black WPF `DropShadowEffect` fringe (measured **10px** per side on Nitro-Controller).
 - `Inspect-UiTree.ps1` — UI Automation dump (`-Sliders`, `-Switches`, `-Buttons`)
 - `Open-Subwindow.ps1` — click a footer/title-bar button, capture, optional inspect
 - `Test-UiWorkflow.ps1` — smoke suite → `smoke_test_report.md`
