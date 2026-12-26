@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
 PackageIdentifier: Baran-sys.NitroController
-PackageVersion: 3.7.0
+PackageVersion: 3.7.1
 PackageLocale: en-US
 Publisher: Baran-sys
 PublisherUrl: https://github.com/Baran-sys/Nitro-Controller
@@ -20,8 +20,8 @@ Tags:
 Installers:
   - Architecture: x64
     InstallerType: portable
-    InstallerUrl: https://github.com/Baran-sys/Nitro-Controller/releases/download/v3.7.0/NitroController.exe
-    InstallerSha256: 77EC0DD96BDF7A43E812E09D86B81426BE7056E2F12C8AA3781A4578432221DC
+    InstallerUrl: https://github.com/Baran-sys/Nitro-Controller/releases/download/v3.7.1/NitroController.exe
+    InstallerSha256: 8EEDC5C110C49639E4F1F725FD4DE084CCACB8DB5E11640D209072D0614B5AB9
     Commands:
       - nitrocontroller
 ManifestType: singleton
