@@ -39,11 +39,12 @@
 
 ---
 
-## What's New in v3.7.0
+## What's New in v3.7.1
 
 > [!TIP]
 > **Upgrading from PreySense?** Your settings (`preysense.json`), fan curves, startup task, and auto-updates carry over automatically.
 
+- **New logo**, also in the title bar of every window (new in 3.7.1).
 - **Simpler settings**: search, and advanced settings that stay hidden until you switch on **Show Advanced Settings**.
 - **Ready-made fan curves**: Quiet, Balanced, and Cool.
 - **Mode/Turbo key actions**: max fans, microphone, overlay, keyboard light, show or hide the app, or open a program.

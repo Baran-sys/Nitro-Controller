@@ -16,7 +16,14 @@
         </Grid.ColumnDefinitions>
 
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-            <Image Source="pack://application:,,,/NitroController;component/appicon.ico" Width="16" Height="16" Margin="0,0,6,0" VerticalAlignment="Center"/>
+            <!-- The app icon without its tile, drawn in theme colors. -->
+            <Viewbox Width="18" Margin="0,0,6,0" VerticalAlignment="Center">
+                <Canvas Width="189" Height="166">
+                    <Path Data="M148.5,30.2 A84,84 0 0 1 153.9,153.9" Stroke="{DynamicResource TextMutedBrush}" StrokeThickness="21" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    <Path Data="M35.1,153.9 A84,84 0 0 1 123.2,15.6" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="21" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                    <Path Data="M62.5,132.5 V52.5 L126.5,132.5 V52.5" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="24" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                </Canvas>
+            </Viewbox>
             <TextBlock Text="Nitro-Controller" Style="{DynamicResource WindowTitleTextStyle}"/>
             <TextBlock x:Name="TitleText" Style="{DynamicResource WindowSubtitleTextStyle}"/>
             <TextBlock x:Name="SubtitleText" Style="{DynamicResource WindowSubtitleTextStyle}"/>
