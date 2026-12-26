@@ -144,6 +144,7 @@ namespace PreySense.Frontend.ViewModels
                     App.MediaSession.AutoShowOnTrackChange = cfg.General.MediaFlyoutAutoShowOnTrackChange;
                 }
                 SelectedModeKeyAction = ModeKeyActionToLabel(cfg.General.ModeKeyAction);
+                ModeKeyProgramPath = cfg.General.ModeKeyProgramPath?.Trim() ?? string.Empty;
                 SelectedModeToastPosition = ModeToastPositionToLabel(cfg.General.ModeToastPosition);
                 SelectedModeToastDuration = ModeToastDurationToLabel(cfg.General.ModeToastDurationMs);
                 IsAutoDowngradeOnPowerLossEnabled = cfg.Battery.AutoDowngradeOnPowerLoss;
@@ -197,6 +198,7 @@ namespace PreySense.Frontend.ViewModels
                     cfg.General.ShowCpuTempInTray = IsShowCpuTempInTrayEnabled;
                     cfg.General.ModeFlashEnabled = IsModeFlashEnabled;
                     cfg.General.ModeKeyAction = ModeKeyLabelToConfig(SelectedModeKeyAction);
+                    cfg.General.ModeKeyProgramPath = ModeKeyProgramPath;
                     cfg.General.ModeToastPosition = ModeToastLabelToConfig(SelectedModeToastPosition);
                     cfg.General.ModeToastDurationMs = ModeToastDurationLabelToMs(SelectedModeToastDuration);
                     cfg.General.LockKeyOsdEnabled = IsLockKeyOsdEnabled;
@@ -363,7 +365,7 @@ namespace PreySense.Frontend.ViewModels
             _hw.SetBatteryChargeLimit((IsBatteryLimitEnabled && !IsOneTimeFullChargeActive && !IsBatteryCalibrationRunning) ? 1 : 0);
             try { ApplyUsbChargingCutoff(_usbChargingCutoffPercent); }
             catch (Exception ex) { failures.Add(ex.Message); }
-            _hw.SetKbdBacklightTimeoutSeconds(KbdTimeoutSeconds);
+            _hw.SetKbdBacklightTimeoutSeconds(ResolveKbdTimeoutSeconds(KbdTimeoutSeconds, !IsAcConnected));
             string warning = string.Join("; ", failures);
             if (failures.Count > 0) AppLogger.Log("Settings restore partial: " + warning);
             return warning;

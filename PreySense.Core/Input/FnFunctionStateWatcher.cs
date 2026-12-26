@@ -70,7 +70,21 @@ public sealed class FnFunctionStateWatcher : IDisposable
 
     public static bool TryReadMicrophoneMuted(out bool isMuted)
     {
-        isMuted = false;
+        bool muted = false;
+        bool ok = WithDefaultMicrophone(volume => volume.GetMute(out muted) == 0);
+        isMuted = ok && muted;
+        return ok;
+    }
+
+    /// <summary>Mutes or unmutes the default Windows microphone. Returns false when there is none.</summary>
+    public static bool TryToggleMicrophoneMuted() => WithDefaultMicrophone(volume =>
+    {
+        Guid context = Guid.Empty;
+        return volume.GetMute(out bool muted) == 0 && volume.SetMute(!muted, ref context) >= 0;
+    });
+
+    private static bool WithDefaultMicrophone(Func<CoreAudioInterop.IAudioEndpointVolume, bool> action)
+    {
         CoreAudioInterop.IMMDeviceEnumerator? enumerator = null;
         CoreAudioInterop.IMMDevice? device = null;
         CoreAudioInterop.IAudioEndpointVolume? endpointVolume = null;
@@ -85,10 +99,7 @@ public sealed class FnFunctionStateWatcher : IDisposable
             if (hr != 0 || obj is not CoreAudioInterop.IAudioEndpointVolume vol) return false;
             endpointVolume = vol;
 
-            hr = endpointVolume.GetMute(out bool muted);
-            if (hr != 0) return false;
-            isMuted = muted;
-            return true;
+            return action(endpointVolume);
         }
         catch
         {

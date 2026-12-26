@@ -70,6 +70,7 @@ namespace PreySense.Frontend.Services
         private readonly Action<int>? _onPredatorNumberPressed;
         private readonly Action? _onPredatorRPressed;
         private readonly Action? _onModeKeyPressed;
+        private readonly Action? _onModeCycleHotkey;
         private readonly Action<int>? _onBrightnessDelta;
         private readonly Action<int>? _onLockKeyToggled;
         private readonly Action? _onMediaKeyPressed;
@@ -119,12 +120,14 @@ namespace PreySense.Frontend.Services
             Action<int>? onBrightnessDelta = null,
             Action<int>? onLockKeyToggled = null,
             Action? onMediaKeyPressed = null,
-            Action<PreySense.Core.Input.FnFunctionKind>? onFnFunctionKeyPressed = null)
+            Action<PreySense.Core.Input.FnFunctionKind>? onFnFunctionKeyPressed = null,
+            Action? onModeCycleHotkey = null)
         {
             _onPredatorSensePressed = onPredatorSensePressed ?? throw new ArgumentNullException(nameof(onPredatorSensePressed));
             _onPredatorNumberPressed = onPredatorNumberPressed;
             _onPredatorRPressed = onPredatorRPressed;
             _onModeKeyPressed = onModeKeyPressed;
+            _onModeCycleHotkey = onModeCycleHotkey;
             _onBrightnessDelta = onBrightnessDelta;
             _onLockKeyToggled = onLockKeyToggled;
             _onMediaKeyPressed = onMediaKeyPressed;
@@ -358,8 +361,8 @@ namespace PreySense.Frontend.Services
                             if (!_globalModeCycleDown)
                             {
                                 _globalModeCycleDown = true;
-                                if (_onModeKeyPressed != null)
-                                    SafeInvoke(_onModeKeyPressed);
+                                if (_onModeCycleHotkey != null)
+                                    SafeInvoke(_onModeCycleHotkey);
                             }
                             return (IntPtr)1;
                         }

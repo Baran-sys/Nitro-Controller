@@ -172,6 +172,10 @@
                                                    Description="Turn off keyboard lighting when the display turns off and restore it when the screen wakes."
                                                    ToolTip="Turn off keyboard lighting when the display turns off and restore it when the screen wakes."
                                                    IsChecked="{Binding IsKbdTurnOffWithDisplayEnabled, Mode=TwoWay}"/>
+                        <controls:SettingSwitchRow Title="Turn Off On Battery"
+                                                   Description="Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."
+                                                   ToolTip="Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."
+                                                   IsChecked="{Binding IsKbdTurnOffOnBatteryEnabled, Mode=TwoWay}"/>
                     </StackPanel>
                 </Border>
 

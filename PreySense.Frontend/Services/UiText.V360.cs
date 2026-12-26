@@ -26,6 +26,8 @@ internal static partial class UiText
             ["Track Title"] = "曲目标题",
             ["Turn off keyboard lighting when the display turns off and restore it when the screen wakes."] = "屏幕熄灭时关闭键盘背光，屏幕唤醒时自动恢复。",
             ["Turn Off With Display"] = "随屏幕关闭背光",
+            ["Turn Off On Battery"] = "使用电池时关闭背光",
+            ["Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."] = "使用电池时关闭键盘背光，接通电源后恢复。用 Fn 调高亮度可重新点亮，直到下次切换电源。",
         });
 
         AddV360(Hindi, new Dictionary<string, string>
@@ -48,6 +50,8 @@ internal static partial class UiText
             ["Track Title"] = "ट्रैक शीर्षक",
             ["Turn off keyboard lighting when the display turns off and restore it when the screen wakes."] = "डिस्प्ले बंद होने पर कीबोर्ड बैकलाइट बंद करें और स्क्रीन जागने पर वापस चालू करें।",
             ["Turn Off With Display"] = "डिस्प्ले के साथ बंद करें",
+            ["Turn Off On Battery"] = "बैटरी पर बंद करें",
+            ["Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."] = "बैटरी पर कीबोर्ड लाइट बंद करें और चार्जर लगाने पर वापस चालू करें। Fn से चमक बढ़ाने पर लाइट अगले पावर बदलाव तक फिर चालू रहती है।",
         });
 
         AddV360(Spanish, new Dictionary<string, string>
@@ -70,6 +74,8 @@ internal static partial class UiText
             ["Track Title"] = "Título de la pista",
             ["Turn off keyboard lighting when the display turns off and restore it when the screen wakes."] = "Apaga la iluminación del teclado cuando se apaga la pantalla y la restaura al encenderse.",
             ["Turn Off With Display"] = "Apagar con la pantalla",
+            ["Turn Off On Battery"] = "Apagar con batería",
+            ["Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."] = "Apaga la luz del teclado con batería y la restaura al conectar el cargador. Subir el brillo con Fn la enciende de nuevo hasta el próximo cambio de alimentación.",
         });
 
         AddV360(French, new Dictionary<string, string>
@@ -92,6 +98,8 @@ internal static partial class UiText
             ["Track Title"] = "Titre du morceau",
             ["Turn off keyboard lighting when the display turns off and restore it when the screen wakes."] = "Éteint le rétroéclairage du clavier lorsque l’écran s’éteint et le restaure au réveil de l’écran.",
             ["Turn Off With Display"] = "Éteindre avec l’écran",
+            ["Turn Off On Battery"] = "Éteindre sur batterie",
+            ["Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."] = "Éteint l’éclairage du clavier sur batterie et le rétablit sur secteur. Augmenter la luminosité avec Fn le rallume jusqu’au prochain changement d’alimentation.",
         });
 
         AddV360(Turkish, new Dictionary<string, string>
@@ -114,6 +122,8 @@ internal static partial class UiText
             ["Track Title"] = "Parça Adı",
             ["Turn off keyboard lighting when the display turns off and restore it when the screen wakes."] = "Ekran kapandığında klavye aydınlatmasını kapatır ve ekran uyandığında geri açar.",
             ["Turn Off With Display"] = "Ekranla Birlikte Kapat",
+            ["Turn Off On Battery"] = "Pildeyken Kapat",
+            ["Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."] = "Pile geçince klavye ışığını kapatır, şarj takılınca geri açar. Fn ile parlaklığı artırmak ışığı bir sonraki güç değişimine kadar yeniden açar.",
         });
     }
 

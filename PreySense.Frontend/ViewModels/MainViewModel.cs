@@ -146,6 +146,7 @@ namespace PreySense.Frontend.ViewModels
             }
             IsAcConnected = source == PowerSourceKind.Ac;
             ApplyEffectiveBacklightTimeoutForPowerSource(!IsAcConnected);
+            RefreshBatteryLightingSuppression();
             if (IsAutomationEnabled)
                 _ = Task.Run(() => EvaluateAutomationRules());
             return IsAcConnected;
@@ -629,22 +630,6 @@ namespace PreySense.Frontend.ViewModels
 
         private void OnTurboKeyPressed(object? sender, HotKeyEventArgs e) => HandleModeKeyPressed();
         private void OnAcerWmiHotKeyReceived(object? sender, HotKeyEventArgs e) => AcerWmiHotKeyReceived?.Invoke(this, e);
-
-        public void HandleModeKeyPressed()
-        {
-            _dispatcher.InvokeAsync(async () =>
-            {
-                if (_disposed) return;
-                if ((DateTime.UtcNow - _lastPhysicalModeKeyUtc).TotalMilliseconds < 80)
-                    return;
-                _lastPhysicalModeKeyUtc = DateTime.UtcNow;
-                byte current = PeekPendingOrActiveMode();
-                string action = ModeKeyLabelToConfig(SelectedModeKeyAction);
-                byte next = ResolveNextModeKeyTarget(current, action);
-                AppLogger.Log($"TurboKey: mode 0x{next:X2} (was 0x{current:X2}, action={action}); applying.");
-                await SetModeAsync(next);
-            });
-        }
 
         public void Dispose()
         {

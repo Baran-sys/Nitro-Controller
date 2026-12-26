@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PreySense;
 using PreySense.Core.Configuration;
+using PreySense.Core.Services;
 using PreySense.Frontend.Services;
 using PreySense.Rgb;
 
@@ -64,6 +65,7 @@ namespace PreySense.Frontend.ViewModels
         partial void OnIsKeyboardLightingOffChanged(bool value)
         {
             if (_disposed || _isRestoringSession || _suppressKeyboardOffChanged) return;
+            if (!value) _isBatteryLightingSuppressed = false;
             try
             {
                 PreySense.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Lighting.Keyboard.IsOff = value);
@@ -76,11 +78,21 @@ namespace PreySense.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public void ToggleKeyboardLightingOff() => IsKeyboardLightingOff = !IsKeyboardLightingOff;
+        public void ToggleKeyboardLightingOff()
+        {
+            // Dark only because of the battery option: the user wants light, not a second "off".
+            if (_isBatteryLightingSuppressed && !IsKeyboardLightingOff)
+            {
+                _isBatteryLightingSuppressed = false;
+                _ = QueueLighting(LightingWork.Keyboard);
+                return;
+            }
+            IsKeyboardLightingOff = !IsKeyboardLightingOff;
+        }
 
         internal void TriggerKeyboardModeFlash(byte mode)
         {
-            if (_disposed || !IsModeFlashEnabled || IsKeyboardLightingOff)
+            if (_disposed || !IsModeFlashEnabled || IsKeyboardLightingOff || IsKeyboardLightingSuppressed)
                 return;
             if (_hw is not ProductionHardwareService prod)
                 return;
@@ -137,6 +149,9 @@ namespace PreySense.Frontend.ViewModels
         [ObservableProperty] private int _kbdTimeoutSeconds = 30; // 0 = ON, 10..120
         [ObservableProperty] private bool _isKbdTurnOffWithDisplayEnabled = false;
         private volatile bool _isDisplayOffLightingSuppressed;
+        [ObservableProperty] private bool _isKbdTurnOffOnBatteryEnabled = false;
+        private volatile bool _isBatteryLightingSuppressed;
+        private bool IsKeyboardLightingSuppressed => _isDisplayOffLightingSuppressed || _isBatteryLightingSuppressed;
         private PreySense.Core.Services.DisplayPowerWatcher? _displayPowerWatcher;
         public string KbdTimeoutDisplay => KbdTimeoutSeconds == 0
             ? LocalizationService.Translate("Off")
@@ -308,6 +323,24 @@ namespace PreySense.Frontend.ViewModels
                 ScheduleKeyboardLightingCommit();
         }
 
+        partial void OnIsKbdTurnOffOnBatteryEnabledChanged(bool value)
+        {
+            RefreshBatteryLightingSuppression();
+            if (!_isLoadingLighting)
+                ScheduleKeyboardLightingCommit();
+        }
+
+        /// <summary>Darkens or restores the keyboard after a power-source or setting change.</summary>
+        private void RefreshBatteryLightingSuppression()
+        {
+            bool suppress = IsKbdTurnOffOnBatteryEnabled && _currentPowerSource == PowerSourceKind.Battery;
+            if (_disposed || suppress == _isBatteryLightingSuppressed)
+                return;
+            _isBatteryLightingSuppressed = suppress;
+            if (IsRgbControlSupported)
+                _ = QueueLighting(LightingWork.Keyboard);
+        }
+
         internal void SyncDisplayPowerWatcher()
         {
             if (_disposed || !IsKbdTurnOffWithDisplayEnabled)
@@ -430,6 +463,11 @@ namespace PreySense.Frontend.ViewModels
                 if (_disposed)
                     return;
 
+                // Fn brightness up on battery is an explicit request for light until the next power change.
+                bool wasBatterySuppressed = _isBatteryLightingSuppressed;
+                if (delta > 0)
+                    _isBatteryLightingSuppressed = false;
+
                 var lighting = ConfigurationService.Instance.GetCurrent().Lighting;
                 var keyboardDevice = LightingDevices?.FirstOrDefault(d => d.Kind.Equals("Keyboard", StringComparison.OrdinalIgnoreCase));
                 bool keyboardMode = keyboardDevice?.HasNamedKeys == true
@@ -439,6 +477,8 @@ namespace PreySense.Frontend.ViewModels
                 if (keyboardMode)
                 {
                     StepSharedModeBrightness(delta);
+                    if (wasBatterySuppressed && !_isBatteryLightingSuppressed)
+                        _ = QueueLighting(LightingWork.Keyboard); // Already at 100%: the step alone writes nothing.
                     DiagnosticMessage = $"Mode Lighting Brightness: {ModeLightingBrightness}%";
                     if (_hw is not PreySense.Core.Services.MockHardwareService)
                         Views.ModeToastWindow.ShowKeyboardBrightness(ModeLightingBrightness);
@@ -466,7 +506,7 @@ namespace PreySense.Frontend.ViewModels
                     _deviceLightingBrightness = next;
                     OnPropertyChanged(nameof(DeviceLightingBrightness));
                 }
-                _fnKeyboardBrightnessSave = QueueLighting((wasOff || current == 0) && next > 0
+                _fnKeyboardBrightnessSave = QueueLighting((wasOff || wasBatterySuppressed || current == 0) && next > 0
                     ? LightingWork.Keyboard | LightingWork.Brightness | LightingWork.Save
                     : LightingWork.Brightness | LightingWork.Save);
                 DiagnosticMessage = $"Keyboard Brightness: {next}%";
@@ -1100,6 +1140,7 @@ namespace PreySense.Frontend.ViewModels
                 RgbSpeed = SnapBrightness(kbd.Speed);
                 KbdTimeoutSeconds = Math.Clamp(kbd.BacklightTimeoutSeconds, 0, 120);
                 IsKbdTurnOffWithDisplayEnabled = kbd.TurnOffWithDisplay;
+                IsKbdTurnOffOnBatteryEnabled = kbd.TurnOffOnBattery;
                 SyncDisplayPowerWatcher();
                 SelectedRgbZone = Math.Clamp(kbd.SelectedZone, 1, 4);
                 IsRgbSyncZonesEnabled = kbd.SyncZones;

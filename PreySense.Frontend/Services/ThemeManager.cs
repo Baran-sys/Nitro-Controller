@@ -115,7 +115,7 @@ public static class ThemeManager
 
     /// <summary>
     /// Reads the live Windows system accent color (AccentPalette Light2 for Dark mode, Dark1 for Light mode)
-    /// and updates WindowsAccentBrush + WindowsAccentForegroundBrush for native WinUI 3 toasts.
+    /// and applies it to toasts, selected buttons, and other highlighted controls.
     /// </summary>
     public static void RefreshWindowsAccent()
     {
@@ -126,7 +126,34 @@ public static class ThemeManager
         Application.Current.Resources["WindowsAccentForegroundColor"] = fg;
         SetBrush("WindowsAccentBrush", accent);
         SetBrush("WindowsAccentForegroundBrush", fg);
+
+        var subtle = Color.FromArgb(0x20, accent.R, accent.G, accent.B);
+        Application.Current.Resources["AccentColor"] = accent;
+        Application.Current.Resources["AccentSubtleColor"] = subtle;
+        SetBrush("AccentBrush", accent);
+        SetBrush("AccentSubtleBrush", subtle);
+
+        // Dark theme selections are neutral gray; light theme and glass selections carry an accent tint.
+        if (IsLightTheme)
+        {
+            SetBrush("ControlSelectedBrush", TintWhite(accent, 0.18));
+            SetBrush("ControlSelectedBorderBrush", TintWhite(accent, 0.55));
+            SetBrush("ControlFocusedBorderBrush", TintWhite(accent, 0.70));
+            SetBrush("ControlActiveBrush", TintWhite(accent, 0.20));
+        }
+        if (IsGlassEffectEnabled)
+            SetBrush("PopupItemSelectedBrush", Color.FromArgb(0x45, accent.R, accent.G, accent.B));
+        else if (IsLightTheme)
+        {
+            SetBrush("PopupItemSelectedBrush", TintWhite(accent, 0.18));
+            SetBrush("SelectedTileGradientBrush", TintWhite(accent, 0.12));
+        }
     }
+
+    private static Color TintWhite(Color color, double amount) => Color.FromRgb(
+        (byte)Math.Round(255 + (color.R - 255) * amount),
+        (byte)Math.Round(255 + (color.G - 255) * amount),
+        (byte)Math.Round(255 + (color.B - 255) * amount));
 
     private static Color ReadWindowsAccentColor(bool isLight)
     {
@@ -371,7 +398,6 @@ public static class ThemeManager
                     ? Color.FromArgb(ScaleAlpha(0x38, 0x16, 0xA8), 0xF5, 0xF6, 0xF8)
                     : Color.FromArgb(ScaleAlpha(0x24, 0x0E, 0x90), 0x08, 0x09, 0x0C);
                 var glassPopupItemHover = isLight ? Parse("#30000000") : Parse("#24FFFFFF");
-                var glassPopupItemSelected = isLight ? Parse("#450078D4") : Parse("#453AAEEF");
                 Brush glassToastSurface = isLight
                     ? new SolidColorBrush(Color.FromArgb(ScaleAlpha(0x28, 0x10, 0x70), 0xF5, 0xF6, 0xF8))
                     : new SolidColorBrush(Color.FromArgb(ScaleAlpha(0x18, 0x08, 0x58), 0x10, 0x10, 0x14));
@@ -394,7 +420,6 @@ public static class ThemeManager
                 Application.Current.Resources["PopupSurfaceColor"] = glassPopupSurface;
                 SetBrush("PopupSurfaceBrush", glassPopupSurface);
                 SetBrush("PopupItemHoverBrush", glassPopupItemHover);
-                SetBrush("PopupItemSelectedBrush", glassPopupItemSelected);
 
                 Application.Current.Resources["ToastSurfaceColor"] = isLight ? Parse("#E4F7F9FC") : Parse("#D014161D");
                 SetBrush("ToastSurfaceBrush", glassToastSurface);
@@ -429,7 +454,7 @@ public static class ThemeManager
                 Application.Current.Resources["ButtonSecondColor"] = opaqueButtonSecond;
                 SetBrush("ButtonSecondBrush", opaqueButtonSecond);
 
-                SetBrush("SelectedTileGradientBrush", isLight ? Parse("#E7F3FC") : Parse("#2E2E2E"));
+                SetBrush("SelectedTileGradientBrush", Parse("#2E2E2E")); // Light theme: RefreshWindowsAccent.
                 SetBrush("ButtonRaisedBgBrush", isLight ? Parse("#FFFFFF") : Parse("#2E2E2E"));
                 SetBrush("ButtonRaisedBorderBrush", isLight ? Parse("#C8CED6") : Parse("#424242"));
             }

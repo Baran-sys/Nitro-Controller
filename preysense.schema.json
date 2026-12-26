@@ -280,6 +280,16 @@
               "maximum": 120,
               "title": "Backlight Timeout Seconds"
             },
+            "BacklightTimeoutBatterySeconds": {
+              "type": "integer",
+              "minimum": -1,
+              "maximum": 120,
+              "title": "Backlight Timeout Battery Seconds"
+            },
+            "TurnOffOnBattery": {
+              "type": "boolean",
+              "title": "Turn Off On Battery"
+            },
             "SelectedColorHex": {
               "type": "string",
               "title": "Selected Color Hex"

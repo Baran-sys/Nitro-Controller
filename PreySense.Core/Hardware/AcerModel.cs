@@ -13,6 +13,18 @@ public static class AcerModel
     /// <summary>SMBIOS system product name, e.g. "Predator PHN16-73"; empty when unavailable.</summary>
     public static string ProductName => Product.Value;
 
+    /// <summary>Model name for the UI; empty when the firmware only holds a placeholder.</summary>
+    public static string DisplayName => FormatDisplayName(ProductName);
+
+    internal static string FormatDisplayName(string? productName)
+    {
+        string name = productName?.Trim() ?? string.Empty;
+        bool placeholder = name.Contains("O.E.M", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("System Product Name", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("Default string", StringComparison.OrdinalIgnoreCase);
+        return placeholder ? string.Empty : name;
+    }
+
     /// <summary>SMBIOS baseboard product name, e.g. "Jimny_ADH"; empty when unavailable.</summary>
     public static string BaseBoardProduct => Board.Value;
 

@@ -37,6 +37,7 @@ namespace PreySense.Frontend.Services
         }
 
         private NvidiaGpuControl Gpu => NvidiaGpuControl.Shared;
+        private readonly GpuTemperatureSource _gpuTemperatureSource = new(AppLogger.Log);
         public bool TryGetPowerMode(out byte mode) => _wmi.TryGetPowerProfile(out mode);
         public CustomLightingEffectsEngine LightingEngine => _lightingEngine.Value;
         public WmiController Wmi => _wmi;
@@ -94,9 +95,10 @@ namespace PreySense.Frontend.Services
             if ((metrics & ~TelemetryMetrics.GpuTemperature) == 0)
             {
                 NvmlHelper.Shutdown();
-                int ecGpuTemp = _wmi.GpuTemp;
-                return ecGpuTemp is > 0 and <= 125
-                    ? new NvidiaGpuControl.Metrics(true, ecGpuTemp, null, null, null, null, null, null, null)
+                // Some firmware never reports it; then ask the driver, which skips sleeping or unused GPUs.
+                int? gpuTemp = _gpuTemperatureSource.Resolve(_wmi.GpuTemp, () => Gpu.ReadCurrentTemperature());
+                return gpuTemp.HasValue
+                    ? new NvidiaGpuControl.Metrics(true, gpuTemp, null, null, null, null, null, null, null)
                     : default;
             }
             return Gpu.ReadMetrics(metrics);

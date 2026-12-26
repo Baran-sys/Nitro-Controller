@@ -147,35 +147,30 @@ internal static partial class UiText
             advDiagHeader: "Gelişmiş ve Tanılama");
 
         Turkish["Mode Button Action"] = "Mod Tuşu Eylemi";
-        Turkish["Choose whether pressing the physical chassis Mode / Turbo button cycles through all supported power modes or toggles directly between Turbo and your previous mode."] = "Kasa üzerindeki fiziksel Mod / Turbo tuşuna basıldığında tüm desteklenen güç modları arasında geçiş mi yapılacağını yoksa doğrudan Turbo ile önceki mod arasında mı geçiş yapılacağını seçin.";
         Turkish["Cycle Modes"] = "Modları Değiştir";
         Turkish["Toggle Turbo"] = "Turbo Aç / Kapat";
         Turkish["Step Down EC Mode at Idle"] = "Boşta EC Modunu Düşür";
         Turkish["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "Performans veya Turbo modunda boşta fanların sessiz kalması için EC'yi geçici olarak Sessiz/Dengeli moduna çeker (kasa Mod LED rengi değişebilir) ve yük altında otomatik olarak Turbo/Performans moduna geri döner. Yerel EC modunu ve LED rengini sabit tutmak için kapatın.";
 
         Chinese["Mode Button Action"] = "模式键操作";
-        Chinese["Choose whether pressing the physical chassis Mode / Turbo button cycles through all supported power modes or toggles directly between Turbo and your previous mode."] = "选择按下机身物理模式/Turbo 键时是在所有支持的电源模式间循环，还是直接在 Turbo 与上一个模式之间切换。";
         Chinese["Cycle Modes"] = "循环切换模式";
         Chinese["Toggle Turbo"] = "开关 Turbo";
         Chinese["Step Down EC Mode at Idle"] = "待机时降低 EC 模式";
         Chinese["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "在性能或 Turbo 模式下，待机时临时将 EC 降至静音/平衡以保持风扇安静（机身模式灯颜色可能变化），负载时自动恢复。关闭以保持原生 EC 模式与指示灯不变。";
 
         Hindi["Mode Button Action"] = "मोड बटन क्रिया";
-        Hindi["Choose whether pressing the physical chassis Mode / Turbo button cycles through all supported power modes or toggles directly between Turbo and your previous mode."] = "चुनें कि भौतिक मोड / टर्बो बटन दबाने पर सभी समर्थित पावर मोड बदलें या सीधे टर्बो और पिछले मोड के बीच टॉगल हो।";
         Hindi["Cycle Modes"] = "मोड क्रम से बदलें";
         Hindi["Toggle Turbo"] = "टर्बो चालू / बंद";
         Hindi["Step Down EC Mode at Idle"] = "आइडल में EC मोड कम करें";
         Hindi["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "परफॉर्मेंस या टर्बो मोड में आइडल के दौरान पंखे शांत रखने के लिए EC को अस्थायी रूप से Quiet/Balanced पर लाता है (मोड LED का रंग बदल सकता है) और लोड पर अपने आप वापस आ जाता है।";
 
         Spanish["Mode Button Action"] = "Acción del botón de modo";
-        Spanish["Choose whether pressing the physical chassis Mode / Turbo button cycles through all supported power modes or toggles directly between Turbo and your previous mode."] = "Elige si el botón físico de Modo / Turbo alterna entre todos los modos compatibles o cambia directamente entre Turbo y tu modo anterior.";
         Spanish["Cycle Modes"] = "Alternar modos";
         Spanish["Toggle Turbo"] = "Activar/desactivar Turbo";
         Spanish["Step Down EC Mode at Idle"] = "Reducir modo EC en reposo";
         Spanish["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "En modo Rendimiento o Turbo, reduce temporalmente el EC a Silencioso/Equilibrado en reposo para mantener los ventiladores silenciosos (el LED de modo puede cambiar de color) y restaura Turbo automáticamente bajo carga.";
 
         French["Mode Button Action"] = "Action du bouton Mode";
-        French["Choose whether pressing the physical chassis Mode / Turbo button cycles through all supported power modes or toggles directly between Turbo and your previous mode."] = "Choisissez si le bouton physique Mode / Turbo parcourt tous les modes pris en charge ou bascule directement entre Turbo et votre mode précédent.";
         French["Cycle Modes"] = "Parcourir les modes";
         French["Toggle Turbo"] = "Basculer Turbo";
         French["Step Down EC Mode at Idle"] = "Abaisser le mode EC au repos";
