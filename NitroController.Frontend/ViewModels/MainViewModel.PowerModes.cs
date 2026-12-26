@@ -524,7 +524,7 @@ namespace NitroController.Frontend.ViewModels
             NotifyConfirmedPowerMode(mode);
             if (!await ApplyCpuBoostForModeAsync(mode))
                 DiagnosticMessage = "Mode selected, but CPU boost failed.";
-            InvalidateFanOwnershipAfterFirmwareModeSwitch();
+            ForgetFanStateAfterFirmwareReset();
             await Task.Run(RestoreFanMode).ConfigureAwait(true);
             PersistSessionSettings();
             TriggerKeyboardModeFlash(mode);
@@ -606,7 +606,7 @@ namespace NitroController.Frontend.ViewModels
                     ActivePowerMode = actual.Value;
                     UpdateModeName(actual.Value);
                     NotifyModeSelectionsChanged();
-                    InvalidateFanOwnershipAfterFirmwareModeSwitch();
+                    ForgetFanStateAfterFirmwareReset();
                     _ = Task.Run(RestoreFanMode);
                     DiagnosticMessage = requestedMode == 0x05
                         ? $"Turbo mode was reverted to {actName} by EC firmware (requires AC power, sufficient battery/adapter capacity, and model support)."

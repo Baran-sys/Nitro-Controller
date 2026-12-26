@@ -119,7 +119,7 @@ namespace NitroController.Frontend.ViewModels
         private bool _isFirmwareGpuMuxSupported;
 
         private bool _isDdsConfirmedUnsupported;
-        private int _bootGpuRecoveryStarted;
+        private Task? _startupGpuModeSearch;
         internal void SetDdsConfirmedUnsupported(bool unsupported)
         {
             if (_isDdsConfirmedUnsupported == unsupported) return;
@@ -272,23 +272,21 @@ namespace NitroController.Frontend.ViewModels
             _ = RefreshGpuDeviceModeStateCoreAsync(attempts: 1, duringSwitch: false, expectedDisabled: null, passive: true);
         }
 
-        internal async Task RecoverBootGpuDiscoveryAsync(int[]? retryDelaysMs = null)
+        private bool IsGpuModeUnknown => ActiveGpuMuxMode < 0 && !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive;
+
+        // At logon the NVIDIA driver can still be loading, so the first read may find no GPU mode.
+        // The checks are passive and leave a sleeping GPU asleep.
+        internal async Task SearchGpuModeAtStartupAsync(TimeSpan interval, int maxChecks)
         {
-            if (System.Threading.Interlocked.CompareExchange(ref _bootGpuRecoveryStarted, 1, 0) != 0)
-                return;
-
-            int[] delays = retryDelaysMs ?? [1000, 2000, 3000, 5000, 8000];
-            foreach (int delayMs in delays)
+            using var timer = new System.Threading.PeriodicTimer(interval);
+            for (int check = 0; check < maxChecks; check++)
             {
-                if (delayMs > 0)
-                    await Task.Delay(delayMs).ConfigureAwait(false);
+                await timer.WaitForNextTickAsync().ConfigureAwait(false);
 
-                if (_disposed || ActiveGpuMuxMode >= 0 || IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive ||
-                    System.Threading.Volatile.Read(ref _gpuSwitchInProgress) != 0)
-                    return;
-
-                if (_isDdsConfirmedUnsupported && IsFirmwareGpuMuxSupported)
-                    return;
+                bool switching = System.Threading.Volatile.Read(ref _gpuSwitchInProgress) != 0;
+                bool onlyFirmwareMux = _isDdsConfirmedUnsupported && IsFirmwareGpuMuxSupported;
+                if (_disposed || switching || onlyFirmwareMux || !IsGpuModeUnknown)
+                    break;
 
                 await RefreshGpuDeviceModeStateCoreAsync(attempts: 1, duringSwitch: false, expectedDisabled: null, passive: true).ConfigureAwait(false);
             }

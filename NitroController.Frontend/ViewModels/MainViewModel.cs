@@ -520,8 +520,8 @@ namespace NitroController.Frontend.ViewModels
             _ = Task.Run(RefreshLcdOverdriveState);
             _ = RefreshDtsStateAsync();
             _ = RunStartupDeviceVerificationAsync();
-            if (ActiveGpuMuxMode < 0 && !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && !_isDdsConfirmedUnsupported)
-                _ = RecoverBootGpuDiscoveryAsync();
+            if (IsGpuModeUnknown && !_isDdsConfirmedUnsupported)
+                _startupGpuModeSearch ??= SearchGpuModeAtStartupAsync(TimeSpan.FromSeconds(3), maxChecks: 6);
         }
 
         internal Func<bool>? IsKeyboardHookInstalledProvider { get; set; }

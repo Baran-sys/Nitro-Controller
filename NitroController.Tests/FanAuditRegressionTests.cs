@@ -1074,4 +1074,23 @@ public class FanAuditRegressionTests
         Assert.IsLessThan(4700.0, follower.LastTargetCpuRpm,
             $"Single 89C spike below 100C critical emergency must not inject anti-throttle RPM floor (got {follower.LastTargetCpuRpm:F0}).");
     }
+
+    [TestMethod]
+    public void FirmwareReset_ForgetsEverythingSentToTheFans()
+    {
+        var hw = new FakeBridgeHardware();
+        var vm = CreateVm(hw, null, () => 0, () => DateTime.UnixEpoch);
+        string[] flags = ["_sentManualZero", "_sentCpuManualZero", "_sentGpuManualZero", "_sentMaxFanMode", "_autoFanModeApplied", "_directEcOverrideActive"];
+        foreach (string flag in flags) SetField(vm, flag, true);
+        foreach (string fan in new[] { "_sentCpuFan", "_sentGpuFan" }) SetField(vm, fan, 40);
+        foreach (string level in new[] { "_sentDirectEcCpuLevel", "_sentDirectEcGpuLevel" }) SetField(vm, level, (byte)90);
+
+        vm.ForgetFanStateAfterFirmwareReset();
+
+        foreach (string flag in flags) Assert.IsFalse(GetField<bool>(vm, flag), flag);
+        Assert.IsNull(GetField<int?>(vm, "_sentCpuFan"));
+        Assert.IsNull(GetField<int?>(vm, "_sentGpuFan"));
+        Assert.IsNull(GetField<byte?>(vm, "_sentDirectEcCpuLevel"));
+        Assert.IsNull(GetField<byte?>(vm, "_sentDirectEcGpuLevel"));
+    }
 }

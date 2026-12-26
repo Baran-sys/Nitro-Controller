@@ -2274,39 +2274,40 @@ public partial class MainViewModel
     {
         _nextFanRetryUtc = nowUtc.AddSeconds(10);
         _fanWriteInBackoff = true;
-        _sentCpuFan = _sentGpuFan = null;
-        _sentManualZero = false;
-        _sentCpuManualZero = false;
-        _sentGpuManualZero = false;
-        _sentMaxFanMode = false;
-        _autoFanModeApplied = false;
+        ForgetSentFanCommands();
         UpdateFanDemand();
         const string notice = "Fan control write failed. Retrying in 10s.";
         AppLogger.Log("[FanControl] All 3 WMI retries failed; backing off 10s before automatic recovery.");
         RaiseFanNoticeDeferred(notice, showToast: true);
     }
 
-    /// <summary>
-    /// Firmware mode switches reload the EC fan table from ROM and reset fans to Auto,
-    /// even when switching to the already-active mode. Clear cached controller state so the
-    /// active Custom/Direct-EC fan profile is always re-applied afterward.
-    /// </summary>
-    internal void InvalidateFanOwnershipAfterFirmwareModeSwitch()
+    // The next pass sees no earlier command and writes the fans again.
+    private void ForgetSentFanCommands()
     {
-        if (_fanControlGate is null)
+        _sentCpuFan = null;
+        _sentGpuFan = null;
+        _sentManualZero = false;
+        _sentCpuManualZero = false;
+        _sentGpuManualZero = false;
+        _sentMaxFanMode = false;
+        _autoFanModeApplied = false;
+    }
+
+    /// <summary>
+    /// The EC takes the fans back on every power mode command and when Direct-EC is released,
+    /// so nothing sent before that is in effect any more.
+    /// </summary>
+    internal void ForgetFanStateAfterFirmwareReset()
+    {
+        if (_fanControlGate is not { } gate)
             return;
 
-        lock (_fanControlGate)
+        lock (gate)
         {
-            _directEcOverrideActive = false;
+            ForgetSentFanCommands();
             _sentDirectEcCpuLevel = null;
             _sentDirectEcGpuLevel = null;
-            _sentCpuFan = _sentGpuFan = null;
-            _sentMaxFanMode = false;
-            _autoFanModeApplied = false;
-            _sentManualZero = false;
-            _sentCpuManualZero = false;
-            _sentGpuManualZero = false;
+            _directEcOverrideActive = false;
             _hw?.InvalidateFanTargets();
         }
     }
@@ -2385,7 +2386,7 @@ public partial class MainViewModel
                 if (switched)
                 {
                     // Fans are back in EC Auto; the next tick re-applies the curve through WMI.
-                    InvalidateFanOwnershipAfterFirmwareModeSwitch();
+                    ForgetFanStateAfterFirmwareReset();
                 }
                 else
                 {
