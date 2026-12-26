@@ -146,6 +146,7 @@ namespace PreySense.Frontend.ViewModels
             }
             IsAcConnected = source == PowerSourceKind.Ac;
             ApplyEffectiveBacklightTimeoutForPowerSource(!IsAcConnected);
+            RefreshBatteryLightingSuppression();
             if (IsAutomationEnabled)
                 _ = Task.Run(() => EvaluateAutomationRules());
             return IsAcConnected;

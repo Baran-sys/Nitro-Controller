@@ -146,14 +146,17 @@ namespace PreySense.Frontend.ViewModels
             try
             {
                 var kbd = ConfigurationService.Instance.GetCurrent().Lighting.Keyboard;
-                int effective = KeyboardLightingConfig.ResolveEffectiveBacklightTimeoutSeconds(
-                    onBattery,
-                    kbd.BacklightTimeoutSeconds,
-                    kbd.BacklightTimeoutBatterySeconds);
-                _hw.SetKbdBacklightTimeoutSeconds(effective);
+                _hw.SetKbdBacklightTimeoutSeconds(ResolveKbdTimeoutSeconds(kbd.BacklightTimeoutSeconds, onBattery));
             }
             catch { }
         }
+
+        /// <summary>Timeout to send to the hardware: the battery override wins while on battery.</summary>
+        private static int ResolveKbdTimeoutSeconds(int acSeconds, bool onBattery) =>
+            KeyboardLightingConfig.ResolveEffectiveBacklightTimeoutSeconds(
+                onBattery,
+                acSeconds,
+                ConfigurationService.Instance.GetCurrent().Lighting.Keyboard.BacklightTimeoutBatterySeconds);
 
         private static string FormatBatteryBacklightTimeoutOption(int seconds) => seconds switch
         {

@@ -363,7 +363,7 @@ namespace PreySense.Frontend.ViewModels
             _hw.SetBatteryChargeLimit((IsBatteryLimitEnabled && !IsOneTimeFullChargeActive && !IsBatteryCalibrationRunning) ? 1 : 0);
             try { ApplyUsbChargingCutoff(_usbChargingCutoffPercent); }
             catch (Exception ex) { failures.Add(ex.Message); }
-            _hw.SetKbdBacklightTimeoutSeconds(KbdTimeoutSeconds);
+            _hw.SetKbdBacklightTimeoutSeconds(ResolveKbdTimeoutSeconds(KbdTimeoutSeconds, !IsAcConnected));
             string warning = string.Join("; ", failures);
             if (failures.Count > 0) AppLogger.Log("Settings restore partial: " + warning);
             return warning;

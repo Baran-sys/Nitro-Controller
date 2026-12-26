@@ -733,6 +733,8 @@ namespace PreySense.Core.Configuration
             return Math.Clamp(batterySeconds, 0, 120);
         }
         public bool TurnOffWithDisplay { get; set; } = false;
+        /// <summary>Keep the keyboard dark while on battery and restore it on AC.</summary>
+        public bool TurnOffOnBattery { get; set; } = false;
         public string SelectedColorHex { get; set; } = "#00AEC7";
         public int SelectedZone { get; set; } = 1;
         public bool SyncZones { get; set; } = false;
