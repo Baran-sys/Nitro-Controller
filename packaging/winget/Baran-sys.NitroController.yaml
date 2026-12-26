@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
 PackageIdentifier: Baran-sys.NitroController
-PackageVersion: 3.6.4
+PackageVersion: 3.7.0
 PackageLocale: en-US
 Publisher: Baran-sys
 PublisherUrl: https://github.com/Baran-sys/Nitro-Controller
@@ -20,8 +20,8 @@ Tags:
 Installers:
   - Architecture: x64
     InstallerType: portable
-    InstallerUrl: https://github.com/Baran-sys/Nitro-Controller/releases/download/v3.6.4/PreySense.exe
-    InstallerSha256: E4A677CFDFE1B7B7FD812C62E5916CA87DC5631047B269A4006A44D66816198A
+    InstallerUrl: https://github.com/Baran-sys/Nitro-Controller/releases/download/v3.7.0/NitroController.exe
+    InstallerSha256: 77EC0DD96BDF7A43E812E09D86B81426BE7056E2F12C8AA3781A4578432221DC
     Commands:
       - nitrocontroller
 ManifestType: singleton

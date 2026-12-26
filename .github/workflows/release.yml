@@ -63,9 +63,12 @@ jobs:
         id: notes
         shell: pwsh
         run: |
-          $message = git tag -l --format="%(contents)" "${{ github.ref_name }}"
+          # The checkout step replaces an annotated tag with a plain one, which loses the message.
+          git fetch --force origin "refs/tags/${{ github.ref_name }}:refs/tags/${{ github.ref_name }}"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the release tag.' }
+          $message = (git tag -l --format="%(contents)" "${{ github.ref_name }}") -join "`n"
           if ([string]::IsNullOrWhiteSpace($message)) {
-            $message = git log -1 --format="%b"
+            $message = (git log -1 --format="%b") -join "`n"
           }
           Set-Content -Path release_notes.txt -Value $message.Trim()
 
