@@ -398,10 +398,11 @@ namespace PreySense.Frontend.ViewModels
             return ordered[(idx + 1) % ordered.Count];
         }
 
-        internal async Task ApplyModeSwitchAsync(byte mode, bool applyCustomLimits = true)
+        /// <summary>Applies a mode immediately. Returns false when the hardware did not accept it.</summary>
+        internal async Task<bool> ApplyModeSwitchAsync(byte mode, bool applyCustomLimits = true)
         {
             CancelPendingModeSwitch();
-            if (!await TryEnterModeSwitchGateAsync()) return;
+            if (!await TryEnterModeSwitchGateAsync()) return false;
             try
             {
                 bool applied = await ApplyModeSwitchCoreAsync(mode, applyCustomLimits);
@@ -412,6 +413,7 @@ namespace PreySense.Frontend.ViewModels
                     _pendingHardwareMode = 0xFF;
                     _modeSwitchCooldownActive = false;
                 }
+                return applied;
             }
             finally { ExitModeSwitchGate(); }
         }

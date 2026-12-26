@@ -44,6 +44,16 @@ public class FanAuditRegressionTests
             return true;
         }
 
+        public bool FailSafeModeSwitch { get; set; }
+
+        public bool TrySetAntiCheatSafeMode(bool enabled)
+        {
+            Calls.Add($"safeMode:{enabled}");
+            if (FailSafeModeSwitch) return false;
+            DirectEcSupported = !enabled;
+            return true;
+        }
+
         public event EventHandler<byte>? PowerModeChanged { add { } remove { } }
 
         public ThermalLimits GetThermalLimits() => Limits;
@@ -693,6 +703,179 @@ public class FanAuditRegressionTests
         }
         Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
         CollectionAssert.Contains(hw.Calls, "directEc:0/0");
+    }
+
+    [TestMethod]
+    public void AntiCheatSafeMode_ReleasesDirectEcBeforeSwitching_AndRefusesWhileFansAreLatchedOrCalibrating()
+    {
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x01, DirectEcSupported = true, FailSafeModeSwitch = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 25, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x01);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseDirectEcFanControl = true,
+            MinRpmFloor = 1250,
+            CpuPoints = [new(40, 1800), new(68, 3000), new(90, 6200)],
+            GpuPoints = [new(40, 1800), new(64, 3000), new(85, 6200)]
+        });
+
+        void Tick()
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(60, 50, 2500, 2500));
+        }
+
+        for (int i = 0; i < 3; i++) Tick();
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+
+        // Fans could not be released: mode must stay off and Direct-EC stays owned so it is rewritten.
+        Assert.IsFalse((bool)Invoke(vm, "TrySwitchAntiCheatSafeMode", true)!);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+        hw.Calls.Clear();
+        Tick();
+        Assert.IsTrue(hw.Calls.Any(c => c.StartsWith("directEc:", StringComparison.Ordinal)));
+
+        // Calibration owns the driver: hardware must not even be asked.
+        hw.FailSafeModeSwitch = false;
+        SetField(vm, "_calibratingFans", true);
+        hw.Calls.Clear();
+        Assert.IsFalse((bool)Invoke(vm, "TrySwitchAntiCheatSafeMode", true)!);
+        Assert.IsEmpty(hw.Calls);
+        SetField(vm, "_calibratingFans", false);
+
+        // Successful switch: ownership is dropped and the curve continues through WMI, not Direct-EC.
+        Assert.IsTrue((bool)Invoke(vm, "TrySwitchAntiCheatSafeMode", true)!);
+        Assert.IsFalse(GetField<bool>(vm, "_directEcOverrideActive"));
+        hw.Calls.Clear();
+        for (int i = 0; i < 3; i++) Tick();
+        Assert.IsFalse(hw.Calls.Any(c => c.StartsWith("directEc", StringComparison.Ordinal)));
+        Assert.IsTrue(hw.Calls.Any(c => c.StartsWith("speed:", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void DirectEcProfile_RunningThroughWmi_UsesWmiRpmFloor_AndDoesNotThrashWatchdog()
+    {
+        // Direct-EC verification stores its linear table as the shared calibration, so Safe Mode sees it too.
+        var cal = PreySense.Core.Hardware.CompalDirectEcFanController.CreateLinearCalibration();
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x01, DirectEcSupported = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 25, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x01);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseDirectEcFanControl = true,
+            UseEcAutoBelowMin = false,
+            MinRpmFloor = 1228,
+            CpuPoints = [new(60, 0), new(62, 1500), new(94, 6500)],
+            GpuPoints = [new(54, 0), new(56, 1500), new(86, 6200)]
+        });
+
+        void Tick(int cpuRpm, int gpuRpm)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(47, 43, cpuRpm, gpuRpm));
+        }
+
+        for (int i = 0; i < 40; i++) Tick(1228, 1228);
+        var follower = GetField<FanCurveFollower>(vm, "_fanFollower");
+        Assert.AreEqual(1228.0, follower.LastTargetCpuRpm, 1.0, "Direct-EC keeps its lower floor.");
+
+        Assert.IsTrue((bool)Invoke(vm, "TrySwitchAntiCheatSafeMode", true)!);
+
+        // RPMs measured on an AN515-58 in Safe Mode while WMI was commanded to the minimum.
+        for (int i = 0; i < 30; i++) Tick(1851, 1796);
+        Assert.AreEqual(FanCurveFollower.SafetyMinRpmFloor, follower.LastTargetCpuRpm, 1.0);
+        Assert.AreEqual(FanCurveFollower.SafetyMinRpmFloor, follower.LastTargetGpuRpm, 1.0);
+
+        hw.Calls.Clear();
+        for (int i = 0; i < 60; i++) Tick(1851, 1796);
+        CollectionAssert.DoesNotContain(hw.Calls, "invalidate");
+        CollectionAssert.DoesNotContain(hw.Calls, "mode:0");
+
+        // The EC may hold the fans well above the target; rewriting the lowest duty cannot slow them down.
+        for (int i = 0; i < 30; i++) Tick(2586, 2459);
+        hw.Calls.Clear();
+        for (int i = 0; i < 60; i++) Tick(2857, 2777);
+        CollectionAssert.DoesNotContain(hw.Calls, "invalidate");
+        CollectionAssert.DoesNotContain(hw.Calls, "mode:0");
+
+        // A stopped fan and a severe over-speed latch must still be recovered at the lowest duty.
+        for (int i = 0; i < 20; i++) Tick(0, 1796);
+        CollectionAssert.Contains(hw.Calls, "invalidate");
+        for (int i = 0; i < 20; i++) Tick(1851, 1796);
+        hw.Calls.Clear();
+        for (int i = 0; i < 20; i++) Tick(6200, 1796);
+        CollectionAssert.Contains(hw.Calls, "mode:0");
+
+        // Leaving Safe Mode hands the same profile back to Direct-EC and its floor.
+        Assert.IsTrue((bool)Invoke(vm, "TrySwitchAntiCheatSafeMode", false)!);
+        for (int i = 0; i < 40; i++) Tick(1228, 1228);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+        Assert.AreEqual(1228.0, follower.LastTargetCpuRpm, 1.0);
+    }
+
+    [TestMethod]
+    public void OverSpeedJustAboveLowestDuty_IsNotRewrittenAgainWhenTheFirstRewriteDidNotHelp()
+    {
+        // Seen on an AN515-58 in Safe Mode: 17-18% commanded, 16% is the lowest duty, the EC holds about 2450 RPM.
+        var cal = PreySense.Core.Hardware.CompalDirectEcFanController.CreateLinearCalibration();
+        cal.Cpu.MinQuietDuty = cal.Cpu.MinStableDuty = 1;
+        cal.Gpu.MinQuietDuty = cal.Gpu.MinStableDuty = 1;
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x01 };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 26, 15, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x01);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseEcAutoBelowMin = false,
+            MinRpmFloor = 1600,
+            CpuPoints = [new(60, 0), new(62, 1600), new(94, 6500)],
+            GpuPoints = [new(54, 0), new(56, 1600), new(86, 6200)]
+        });
+
+        int Count(string call, int seconds, int cpuRpm, int gpuRpm)
+        {
+            hw.Calls.Clear();
+            for (int i = 0; i < seconds; i++)
+            {
+                tickMs += 1000;
+                utc = utc.AddSeconds(1);
+                Invoke(vm, "ProcessFanCurves", MakeTelemetry(47, 43, cpuRpm, gpuRpm));
+            }
+            return hw.Calls.Count(c => c == call);
+        }
+
+        Count("invalidate", 60, 1600, 1600);
+        int duty = GetField<int?>(vm, "_sentCpuFan") ?? 0;
+        Assert.IsGreaterThan(cal.Cpu.MinQuietDuty, duty, "The case under test is a duty above the lowest one.");
+
+        // The first rewrite is allowed; the same one is not repeated until the retry time.
+        Assert.AreEqual(1, Count("invalidate", 240, 2450, 2420));
+        Assert.AreEqual(1, Count("invalidate", 240, 2470, 2400));
+
+        // Slightly faster fans also get one Auto reset, not one every few seconds.
+        Count("mode:0", 60, 1600, 1600);
+        Assert.AreEqual(1, Count("mode:0", 240, 2564, 2521));
+
+        // A clearly faster fan is handled again without waiting.
+        Assert.AreEqual(1, Count("mode:0", 25, 3300, 2521));
+
+        // Once the fans settle, the next over-speed is a new one.
+        Count("invalidate", 30, 1600, 1600);
+        Assert.IsGreaterThanOrEqualTo(1, Count("invalidate", 30, 2450, 2420));
+
+        // Stopped fans and severe over-speed keep their fast, repeated recovery.
+        Assert.IsGreaterThanOrEqualTo(2, Count("invalidate", 60, 0, 2420));
+        Assert.IsGreaterThanOrEqualTo(2, Count("mode:0", 60, 6200, 2420));
     }
 
     [TestMethod]

@@ -22,7 +22,8 @@ internal static partial class UiText
             automationTitle: "自动化规则",
             automationTip: "根据交流电源、外接显示器、时间段或运行中的应用，自动执行已保存的电源、刷新率、风扇和灯光规则。",
             antiCheatEnabledMsg: "已启用反作弊安全模式（纯用户空间；内核驱动已禁用）。",
-            antiCheatDisabledMsg: "已禁用反作弊安全模式（内核驱动已重新启用）。");
+            antiCheatDisabledMsg: "已禁用反作弊安全模式（内核驱动已重新启用）。",
+            antiCheatBusyMsg: "风扇仍在使用中，无法更改反作弊安全模式。请将风扇设为自动后重试。");
 
         AddCompetitive(Hindi,
             antiCheatTitle: "एंटी-चीट सुरक्षित मोड",
@@ -40,7 +41,8 @@ internal static partial class UiText
             automationTitle: "स्वचालन नियम",
             automationTip: "AC पावर, बाहरी मॉनिटर, समय विंडो या चल रहे ऐप्स के आधार पर सहेजे गए पावर, रिफ़्रेश रेट, फ़ैन और लाइटिंग नियम स्वतः लागू करें।",
             antiCheatEnabledMsg: "एंटी-चीट सुरक्षित मोड सक्षम है (शुद्ध यूज़रस्पेस; कर्नेल ड्राइवर अक्षम)।",
-            antiCheatDisabledMsg: "एंटी-चीट सुरक्षित मोड अक्षम है (कर्नेल ड्राइवर पुनः सक्षम)।");
+            antiCheatDisabledMsg: "एंटी-चीट सुरक्षित मोड अक्षम है (कर्नेल ड्राइवर पुनः सक्षम)।",
+            antiCheatBusyMsg: "पंखे अभी उपयोग में हैं, इसलिए एंटी-चीट सुरक्षित मोड नहीं बदला जा सका। पंखों को ऑटो पर सेट करके फिर से प्रयास करें।");
 
         AddCompetitive(Spanish,
             antiCheatTitle: "Modo seguro antitrampas",
@@ -58,7 +60,8 @@ internal static partial class UiText
             automationTitle: "Reglas de automatización",
             automationTip: "Ejecuta automáticamente reglas guardadas de energía, frecuencia de actualización, ventiladores e iluminación según corriente CA, monitor externo, horario o aplicaciones activas.",
             antiCheatEnabledMsg: "Modo seguro antitrampas activado (espacio de usuario puro; controladores del kernel desactivados).",
-            antiCheatDisabledMsg: "Modo seguro antitrampas desactivado (controladores del kernel reactivados).");
+            antiCheatDisabledMsg: "Modo seguro antitrampas desactivado (controladores del kernel reactivados).",
+            antiCheatBusyMsg: "No se pudo cambiar el modo seguro antitrampas porque los ventiladores siguen en uso. Ponlos en Automático e inténtalo de nuevo.");
 
         AddCompetitive(French,
             antiCheatTitle: "Mode sans échec anti-triche",
@@ -76,7 +79,8 @@ internal static partial class UiText
             automationTitle: "Règles d'automatisation",
             automationTip: "Exécute automatiquement les règles enregistrées d'alimentation, de taux de rafraîchissement, de ventilateurs et d'éclairage selon le secteur, un écran externe, une plage horaire ou les applications actives.",
             antiCheatEnabledMsg: "Mode sans échec anti-triche activé (espace utilisateur pur ; pilotes noyau désactivés).",
-            antiCheatDisabledMsg: "Mode sans échec anti-triche désactivé (pilotes noyau réactivés).");
+            antiCheatDisabledMsg: "Mode sans échec anti-triche désactivé (pilotes noyau réactivés).",
+            antiCheatBusyMsg: "Impossible de modifier le mode sans échec anti-triche car les ventilateurs sont encore utilisés. Réglez-les sur Auto et réessayez.");
 
         AddCompetitive(Turkish,
             antiCheatTitle: "Anti-Cheat Güvenli Modu",
@@ -94,7 +98,8 @@ internal static partial class UiText
             automationTitle: "Otomasyon Kuralları",
             automationTip: "AC gücü, harici monitör, zaman aralığı veya çalışan uygulamalara göre kayıtlı güç, yenileme hızı, fan ve aydınlatma kurallarını otomatik olarak uygular.",
             antiCheatEnabledMsg: "Anti-Cheat Güvenli Modu etkinleştirildi (saf kullanıcı alanı; çekirdek sürücüleri devre dışı).",
-            antiCheatDisabledMsg: "Anti-Cheat Güvenli Modu devre dışı bırakıldı (çekirdek sürücüleri yeniden etkinleştirildi).");
+            antiCheatDisabledMsg: "Anti-Cheat Güvenli Modu devre dışı bırakıldı (çekirdek sürücüleri yeniden etkinleştirildi).",
+            antiCheatBusyMsg: "Fanlar hâlâ kullanımda olduğu için Anti-Cheat Güvenli Modu değiştirilemedi. Fanları Otomatik'e alıp tekrar deneyin.");
     }
 
     private static void AddCompetitive(
@@ -114,7 +119,8 @@ internal static partial class UiText
         string automationTitle,
         string automationTip,
         string antiCheatEnabledMsg,
-        string antiCheatDisabledMsg)
+        string antiCheatDisabledMsg,
+        string antiCheatBusyMsg)
     {
         t["Anti-Cheat Safe Mode"] = antiCheatTitle;
         t["Run in pure userspace without loading any kernel drivers (disables PawnIO MSR and Direct-EC MMIO) for maximum compatibility with strict kernel anti-cheat systems."] = antiCheatTip;
@@ -132,5 +138,6 @@ internal static partial class UiText
         t["Automatically run saved power, refresh rate, fan, and lighting rules based on AC power, external monitor, time window, or running apps."] = automationTip;
         t["Anti-Cheat Safe Mode enabled (pure userspace; kernel drivers disabled)."] = antiCheatEnabledMsg;
         t["Anti-Cheat Safe Mode disabled (kernel drivers re-enabled)."] = antiCheatDisabledMsg;
+        t["Anti-Cheat Safe Mode could not be changed because the fans are still in use. Set fans to Auto and try again."] = antiCheatBusyMsg;
     }
 }

@@ -1,0 +1,91 @@
+using System.Windows.Threading;
+using PreySense.Core.Services;
+using PreySense.Frontend.ViewModels;
+using PreySense.Mode;
+
+namespace PreySense.Tests;
+
+[TestClass]
+[DoNotParallelize]
+public class CliCommandResultTests
+{
+    private sealed class SwitchableHardware : MockHardwareService, IHardwareService
+    {
+        public bool AcceptMode = true;
+        public bool AcceptFans = true;
+        private byte _mode = 0x01;
+
+        bool IHardwareService.SetPowerMode(byte mode)
+        {
+            if (!AcceptMode) return false;
+            _mode = mode;
+            return true;
+        }
+
+        bool IHardwareService.TryGetPowerMode(out byte mode)
+        {
+            mode = _mode;
+            return true;
+        }
+
+        bool IHardwareService.SetFanMode(byte cpuMode, byte gpuMode) => AcceptFans;
+    }
+
+    [TestMethod]
+    public void SetMode_ReportsWhetherHardwareAcceptedIt() => RunWithDispatcher(async () =>
+    {
+        var hw = new SwitchableHardware { AcceptMode = false };
+        var vm = new MainViewModel(hw);
+
+        string rejected = await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.SetMode, "Performance", null));
+        StringAssert.StartsWith(rejected, "ERROR");
+        Assert.AreEqual((byte)0x01, vm.ActivePowerMode);
+
+        hw.AcceptMode = true;
+        // Back-to-back commands must both be applied, not queued behind the first switch.
+        Assert.AreEqual("OK: Mode=Performance", await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.SetMode, "Performance", null)));
+        Assert.AreEqual("OK: Mode=Quiet", await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.SetMode, "Quiet", null)));
+        Assert.AreEqual((byte)0x00, vm.ActivePowerMode);
+    });
+
+    [TestMethod]
+    public void SetFan_ReportsWhetherHardwareAcceptedIt() => RunWithDispatcher(async () =>
+    {
+        var original = FanCurveStorage.Load(0x01);
+        try
+        {
+            var hw = new SwitchableHardware { AcceptFans = false };
+            var vm = new MainViewModel(hw);
+
+            string rejected = await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.SetFan, "Max", null));
+            StringAssert.StartsWith(rejected, "ERROR");
+
+            hw.AcceptFans = true;
+            Assert.AreEqual("OK: Fan=Max", await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.SetFan, "Max", null)));
+        }
+        finally { FanCurveStorage.Save(0x01, original); }
+    });
+
+    /// <summary>CLI commands are marshalled to the UI dispatcher, so it must be pumping during the test.</summary>
+    private static void RunWithDispatcher(Func<Task> body)
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+            dispatcher.BeginInvoke(async () =>
+            {
+                try { await body(); }
+                catch (Exception ex) { failure = ex; }
+                finally { dispatcher.BeginInvokeShutdown(DispatcherPriority.Background); }
+            });
+            Dispatcher.Run();
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.IsBackground = true;
+        thread.Start();
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)), "CLI command timed out.");
+        if (failure is not null)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+    }
+}

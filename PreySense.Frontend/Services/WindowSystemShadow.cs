@@ -123,6 +123,8 @@ public static class WindowSystemShadow
         new PropertyMetadata(false));
 
     private const int WmActivate = 0x0006;
+    private const int WmSetText = 0x000C;
+    private const int WmSetIcon = 0x0080;
     private const int WmShowWindow = 0x0018;
     private const int WmWindowPosChanged = 0x0047;
     private const int WmDwmNcRenderingChanged = 0x031F;
@@ -155,6 +157,15 @@ public static class WindowSystemShadow
 
     private static IntPtr BorderSuppressionWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        // WPF's WindowChromeWorker reads GWL_STYLE with IntPtr.ToInt32() for these messages, which overflows once
+        // WS_POPUP (bit 31) is set and drops the title/icon change. It only hides the native caption from being
+        // redrawn, and these windows have none, so go straight to the default handler.
+        if (msg is WmSetText or WmSetIcon && (GetWindowLongPtr(hwnd, GwlStyle) & WsPopup) != 0)
+        {
+            handled = true;
+            return DefWindowProc(hwnd, msg, wParam, lParam);
+        }
+
         if (msg is WmNcActivate or WmActivate or WmShowWindow or WmWindowPosChanging or WmWindowPosChanged or WmDwmNcRenderingChanged)
         {
             ApplyNoBorderAndNoDwmTransition(hwnd);
@@ -346,6 +357,14 @@ public static class WindowSystemShadow
             return;
 
         nint style = GetWindowLongPtr(hwnd, GwlStyle);
+        // HwndSource runs the newest hook first. Move ours ahead of WindowChrome's before WS_POPUP is set, or the
+        // next title/icon change overflows there.
+        if (HwndSource.FromHwnd(hwnd) is { } source)
+        {
+            source.RemoveHook(BorderSuppressionWndProc);
+            source.AddHook(BorderSuppressionWndProc);
+            window.SetValue(BorderHookAttachedProperty, true);
+        }
         nint desiredStyle = (CalculateWindowStyle(style) & ~WsThickFrame) | WsPopup;
         if (desiredStyle != style)
         {

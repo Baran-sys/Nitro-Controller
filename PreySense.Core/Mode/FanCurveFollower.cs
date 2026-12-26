@@ -490,6 +490,10 @@ public sealed class FanCurveFollower
     /// cooldown hysteresis, decoupled ramp-up/ramp-down target RPM shaping,
     /// calibration feedforward, and anti-windup PI RPM trim.
     /// </summary>
+    /// <param name="useDirectEc">
+    /// Whether Direct-EC actually drives the fans now. The profile flag only says it is preferred: in Anti-Cheat
+    /// Safe Mode the same profile runs through WMI, which cannot reach the lower Direct-EC RPM floor.
+    /// </param>
     public (int CpuPercent, int GpuPercent, int Stage) EvaluateClosedLoop(
         int cpuTemp,
         int gpuTemp,
@@ -500,7 +504,8 @@ public sealed class FanCurveFollower
         long nowMs = 0,
         int minCpuRpmFloorOverride = 0,
         int minGpuRpmFloorOverride = 0,
-        ThermalLimits? thermalLimits = null)
+        ThermalLimits? thermalLimits = null,
+        bool? useDirectEc = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -661,8 +666,9 @@ public sealed class FanCurveFollower
             (cpuPoints, gpuPoints) = FanCurveProfile.MigrateFromLegacyStages(profile.Stages, calibration);
         }
 
-        int effectiveMinCpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Cpu, profile.UseDirectEcFanControl);
-        int effectiveMinGpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Gpu, profile.UseDirectEcFanControl);
+        bool directEcActive = useDirectEc ?? profile.UseDirectEcFanControl;
+        int effectiveMinCpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Cpu, directEcActive);
+        int effectiveMinGpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Gpu, directEcActive);
 
         bool useMaxSensor = profile.UseMaxCpuGpuSensor && gpuTemp is > 0 and <= 125;
         int effectiveMaxRawTemp = useMaxSensor ? FanCurveProfile.CoolingTemperature(cpuTemp, gpuTemp) : cpuTemp;

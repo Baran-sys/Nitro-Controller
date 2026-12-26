@@ -77,17 +77,17 @@ namespace PreySense.Frontend.ViewModels
             get => _isAntiCheatSafeModeEnabled;
             set
             {
-                if (!SetProperty(ref _isAntiCheatSafeModeEnabled, value))
+                if (_isAntiCheatSafeModeEnabled == value)
                     return;
 
-                try
+                if (!TrySwitchAntiCheatSafeMode(value))
                 {
-                    CpuDriverRuntime.ApplyAntiCheatSafeMode(value);
+                    OnPropertyChanged(); // Snap the switch back to the unchanged state.
+                    DiagnosticMessage = LocalizationService.Translate("Anti-Cheat Safe Mode could not be changed because the fans are still in use. Set fans to Auto and try again.");
+                    return;
                 }
-                catch (Exception ex)
-                {
-                    AppLogger.Error($"[AntiCheatSafeMode] Apply failed: {ex.Message}");
-                }
+
+                SetProperty(ref _isAntiCheatSafeModeEnabled, value);
 
                 try
                 {
@@ -140,15 +140,20 @@ namespace PreySense.Frontend.ViewModels
                             };
                             if (!modeByte.HasValue)
                                 return $"ERROR: Invalid mode '{cmd.Value}'.";
-                            await SetModeAsync(modeByte.Value);
-                            return $"OK: Mode={cmd.Value}";
+                            if (!IsPowerModeSupported(modeByte.Value))
+                                return $"ERROR: Mode={cmd.Value} is not supported on this device.";
+                            // Not SetModeAsync: it only queues the mode while a previous switch settles.
+                            return await ApplyModeSwitchAsync(modeByte.Value)
+                                ? $"OK: Mode={cmd.Value}"
+                                : $"ERROR: Mode={cmd.Value} was not applied. {DiagnosticMessage}";
                         }
 
                         case CliCommandKind.SetFan:
                         {
                             string fanMode = string.IsNullOrWhiteSpace(cmd.Value) ? "Auto" : cmd.Value.Trim();
-                            await ApplyQuickFanModeAsync(fanMode);
-                            return $"OK: Fan={fanMode}";
+                            return await ApplyQuickFanModeAsync(fanMode)
+                                ? $"OK: Fan={fanMode}"
+                                : $"ERROR: Fan={fanMode} was saved but could not be applied.";
                         }
 
                         case CliCommandKind.SetRgb:
@@ -168,6 +173,16 @@ namespace PreySense.Frontend.ViewModels
                                 IsKeyboardLightingOff = false;
                             RgbBrightness = brightness;
                             return $"OK: Brightness={brightness}";
+                        }
+
+                        case CliCommandKind.SetBatteryLimit:
+                        {
+                            int limitMode = cmd.Value == "80" ? 1 : 0;
+                            await SetBatteryLimitPercentAsync(cmd.Value);
+                            int live = await Task.Run(() => _hw.GetBatteryChargeLimit());
+                            return live == limitMode
+                                ? $"OK: BatteryLimit={cmd.Value}%"
+                                : $"ERROR: Firmware did not accept BatteryLimit={cmd.Value}%.";
                         }
 
                         case CliCommandKind.Help:

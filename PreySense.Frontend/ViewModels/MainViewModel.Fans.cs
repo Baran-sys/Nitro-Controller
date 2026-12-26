@@ -72,6 +72,8 @@ public partial class MainViewModel
     private DateTime? _lastWatchdogRewriteUtc;
     private double _watchdogCpuRefTargetRpm = double.NaN;
     private double _watchdogGpuRefTargetRpm = double.NaN;
+    private OverSpeedAttempt? _lastOverSpeedRewrite;
+    private OverSpeedAttempt? _lastOverSpeedReset;
     private DateTime? _directEcZeroCpuLatchStartUtc;
     private DateTime? _directEcZeroGpuLatchStartUtc;
     private DateTime? _hotZeroRpmLockStartUtc;
@@ -435,6 +437,8 @@ public partial class MainViewModel
         _lastWatchdogRewriteUtc = null;
         _watchdogCpuRefTargetRpm = double.NaN;
         _watchdogGpuRefTargetRpm = double.NaN;
+        _lastOverSpeedRewrite = null;
+        _lastOverSpeedReset = null;
         _directEcZeroCpuLatchStartUtc = null;
         _directEcZeroGpuLatchStartUtc = null;
         _hotZeroRpmLockStartUtc = null;
@@ -1018,7 +1022,8 @@ public partial class MainViewModel
                 nowMs,
                 minCpuRpmFloorOverride: smartBoostCpuFloor,
                 minGpuRpmFloorOverride: smartBoostGpuFloor,
-                thermalLimits: limits);
+                thermalLimits: limits,
+                useDirectEc: useDirectEc);
 
             SetActiveFanOverrideReasonLocked(ecContention && _fanFollower.LastOverrideReason == FanOverrideReason.Curve
                 ? FanOverrideReason.EcStaleSafe
@@ -1284,6 +1289,7 @@ public partial class MainViewModel
                 && telemetry.CpuTemp < 75
                 && (gpuTemp <= 0 || gpuTemp < 55);
 
+            ForgetOverSpeedAttemptsOnceSettled(telemetry);
             bool forceOverSpeedUnlatch = !_fanFollower.EmergencyActive
                 && !_sentManualZero
                 && !wantManualZero
@@ -1298,7 +1304,22 @@ public partial class MainViewModel
                 _fanFollower.LastTargetCpuRpm,
                 _fanFollower.LastTargetGpuRpm,
                 telemetry.CpuRpm,
-                telemetry.GpuRpm);
+                telemetry.GpuRpm,
+                minCpuDuty: LowestManualDuty(cal?.Cpu),
+                minGpuDuty: LowestManualDuty(cal?.Gpu));
+            if (forceWatchdogRewrite)
+            {
+                if (AlreadyTriedForOverSpeed(_lastOverSpeedRewrite, nowUtc, cpu, gpu, telemetry))
+                {
+                    forceWatchdogRewrite = false;
+                    _watchdogCpuDivergeStartUtc = null;
+                    _watchdogGpuDivergeStartUtc = null;
+                }
+                else
+                {
+                    _lastOverSpeedRewrite = new OverSpeedAttempt(nowUtc, cpu, gpu, telemetry.CpuRpm, telemetry.GpuRpm);
+                }
+            }
 
             bool forceQuietIdleExitRewrite = _reapplyFanAfterQuietIdleExit && (cpu > 0 || gpu > 0) && !wantManualZero;
             if (forceQuietIdleExitRewrite)
@@ -1780,7 +1801,6 @@ public partial class MainViewModel
         FanCalibrationData? cal,
         ThermalLimits limits)
     {
-        _ = cal;
         _ = bothFansEcAuto;
 
         int hardOverrideCpuC = limits.EffectiveHardOverrideCpuTempC;
@@ -1802,6 +1822,7 @@ public partial class MainViewModel
             && _fanFollower.LastTargetCpuRpm > 0
             && _fanFollower.LastTargetCpuRpm < 5700.0
             && telemetry.CpuRpm > _fanFollower.LastTargetCpuRpm + 900
+            && (cpuDuty > LowestManualDuty(cal?.Cpu) || telemetry.CpuRpm >= SevereOverSpeedRpm)
             && telemetry.CpuRpm < 9500;
 
         bool cpuAutoLatched = cpuDuty == 0
@@ -1815,6 +1836,7 @@ public partial class MainViewModel
             && _fanFollower.LastTargetGpuRpm > 0
             && _fanFollower.LastTargetGpuRpm < 5700.0
             && telemetry.GpuRpm > _fanFollower.LastTargetGpuRpm + 900
+            && (gpuDuty > LowestManualDuty(cal?.Gpu) || telemetry.GpuRpm >= SevereOverSpeedRpm)
             && telemetry.GpuRpm < 9500;
 
         bool gpuAutoLatched = gpuDuty == 0
@@ -1838,6 +1860,14 @@ public partial class MainViewModel
 
         if (_lastOverSpeedUnlatchUtc.HasValue && (nowUtc - _lastOverSpeedUnlatchUtc.Value).TotalSeconds < 15.0)
             return false;
+
+        bool onlyManualLatch = !cpuAutoLatched && !gpuAutoLatched;
+        if (onlyManualLatch && AlreadyTriedForOverSpeed(_lastOverSpeedReset, nowUtc, cpuDuty, gpuDuty, telemetry))
+        {
+            _overSpeedLatchStartUtc = null;
+            return false;
+        }
+        _lastOverSpeedReset = new OverSpeedAttempt(nowUtc, cpuDuty, gpuDuty, telemetry.CpuRpm, telemetry.GpuRpm);
 
         AppLogger.Log($"[FanControl] EC over-speed latch detected (CPU {telemetry.CpuRpm}/{_fanFollower.LastTargetCpuRpm:F0} RPM @{cpuDuty}%, GPU {telemetry.GpuRpm}/{_fanFollower.LastTargetGpuRpm:F0} RPM @{gpuDuty}%); engaging Balanced EC base + Auto reset.");
         if (mode is 0x04 or 0x05 && _runningFanProfile is { SafeQuietIdleBase: true })
@@ -1898,6 +1928,59 @@ public partial class MainViewModel
         return true;
     }
 
+    /// <summary>At or above this RPM an over-speeding fan counts as latched even at the lowest duty.</summary>
+    private const int SevereOverSpeedRpm = 5000;
+
+    /// <summary>
+    /// Lowest non-zero duty the follower can command. Below the EC's own fan speed this has no further effect, so
+    /// rewriting it cannot slow the fan down.
+    /// </summary>
+    private static int LowestManualDuty(SingleFanCalibration? fan) =>
+        fan is { IsCalibrated: true }
+            ? Math.Max(1, fan.MinQuietDuty > 0 ? fan.MinQuietDuty : fan.MinStableDuty)
+            : 1;
+
+    /// <summary>Duties and fan speeds at the moment a too-fast fan was last rewritten or reset.</summary>
+    private readonly record struct OverSpeedAttempt(DateTime AtUtc, int CpuDuty, int GpuDuty, int CpuRpm, int GpuRpm);
+
+    /// <summary>How long an attempt that did not slow the fans down is held back before it is tried again.</summary>
+    private const double OverSpeedRetrySeconds = 300.0;
+
+    /// <summary>
+    /// The EC can hold the fans above a low duty. If the same correction was already made at about the same duty and
+    /// the fans still run about as fast, repeating it every few seconds changes nothing. A fan that is stopped or too
+    /// slow, a severe over-speed, a new duty and a clearly higher speed are never held back.
+    /// </summary>
+    private bool AlreadyTriedForOverSpeed(
+        OverSpeedAttempt? lastAttempt,
+        DateTime nowUtc,
+        int cpuDuty,
+        int gpuDuty,
+        HardwareTelemetry telemetry)
+    {
+        if (lastAttempt is not { } last || (nowUtc - last.AtUtc).TotalSeconds is < 0.0 or >= OverSpeedRetrySeconds)
+            return false;
+
+        return FanUnchanged(cpuDuty, last.CpuDuty, telemetry.CpuRpm, last.CpuRpm, _fanFollower.LastTargetCpuRpm)
+            && FanUnchanged(gpuDuty, last.GpuDuty, telemetry.GpuRpm, last.GpuRpm, _fanFollower.LastTargetGpuRpm);
+
+        static bool FanUnchanged(int duty, int lastDuty, int rpm, int lastRpm, double targetRpm) =>
+            Math.Abs(duty - lastDuty) <= 2
+            && rpm < SevereOverSpeedRpm
+            && rpm <= lastRpm + 300
+            && (duty == 0 || (rpm > 0 && rpm >= targetRpm - 600.0));
+    }
+
+    private void ForgetOverSpeedAttemptsOnceSettled(HardwareTelemetry telemetry)
+    {
+        if (telemetry.CpuRpm <= _fanFollower.LastTargetCpuRpm + 600.0
+            && telemetry.GpuRpm <= _fanFollower.LastTargetGpuRpm + 600.0)
+        {
+            _lastOverSpeedRewrite = null;
+            _lastOverSpeedReset = null;
+        }
+    }
+
     private bool EvaluateWatchdog(
         DateTime nowUtc,
         bool emergencyActive,
@@ -1907,7 +1990,9 @@ public partial class MainViewModel
         double targetCpuRpm,
         double targetGpuRpm,
         int measuredCpuRpm,
-        int measuredGpuRpm)
+        int measuredGpuRpm,
+        int minCpuDuty = 1,
+        int minGpuDuty = 1)
     {
         bool hasActiveManualTargets = (_sentCpuFan.HasValue && _sentGpuFan.HasValue)
             || (_directEcOverrideActive && _sentDirectEcCpuLevel.HasValue && _sentDirectEcGpuLevel.HasValue);
@@ -1922,6 +2007,7 @@ public partial class MainViewModel
             nowUtc,
             active: cpuDuty > 0 && measuredCpuRpm >= 0,
             duty: cpuDuty,
+            minDuty: minCpuDuty,
             targetRpm: targetCpuRpm,
             measuredRpm: measuredCpuRpm,
             ref _watchdogCpuRefTargetRpm,
@@ -1931,6 +2017,7 @@ public partial class MainViewModel
             nowUtc,
             active: gpuDuty > 0 && measuredGpuRpm >= 0,
             duty: gpuDuty,
+            minDuty: minGpuDuty,
             targetRpm: targetGpuRpm,
             measuredRpm: measuredGpuRpm,
             ref _watchdogGpuRefTargetRpm,
@@ -1949,6 +2036,7 @@ public partial class MainViewModel
         DateTime nowUtc,
         bool active,
         int duty,
+        int minDuty,
         double targetRpm,
         int measuredRpm,
         ref double refTargetRpm,
@@ -1967,7 +2055,7 @@ public partial class MainViewModel
 
         // Severe over-speed latch (e.g. EC stuck at Max ~6000-7500 RPM while target is much lower):
         // do not let minor targetRpm drift reset the timer, and recover faster (5s).
-        if (measuredRpm >= 5000 && measuredRpm > targetRpm + 1500.0)
+        if (measuredRpm >= SevereOverSpeedRpm && measuredRpm > targetRpm + 1500.0)
         {
             refTargetRpm = targetRpm;
             divergeStartUtc ??= nowUtc;
@@ -1995,7 +2083,7 @@ public partial class MainViewModel
         // Do not thrash EC with repeated rewrites when duty is already saturated in the error direction
         // (e.g. physical fan tops out at 5500 RPM at 100% duty while target is 6200 RPM).
         if ((duty >= 100 && measuredRpm < targetRpm && measuredRpm > 0)
-            || (duty <= 1 && measuredRpm > targetRpm))
+            || (duty <= minDuty && measuredRpm > targetRpm))
         {
             divergeStartUtc = null;
             return false;
@@ -2274,6 +2362,39 @@ public partial class MainViewModel
             }
             UpdateFanDemand();
             // Custom fan control waits for the next shared sample.
+        }
+    }
+
+    /// <summary>
+    /// Switches Anti-Cheat Safe Mode while the fan loop is held, so Direct-EC cannot be re-engaged between the
+    /// release to EC Auto and the driver unload. Returns false and changes nothing if the fans cannot be released.
+    /// </summary>
+    private bool TrySwitchAntiCheatSafeMode(bool enabled)
+    {
+        lock (_fanControlGate)
+        {
+            if (_calibratingFans)
+                return false;
+
+            bool switched = false;
+            try { switched = _hw.TrySetAntiCheatSafeMode(enabled); }
+            catch (Exception ex) { AppLogger.Error($"[AntiCheatSafeMode] Apply failed: {ex.Message}"); }
+
+            if (_directEcOverrideActive)
+            {
+                if (switched)
+                {
+                    // Fans are back in EC Auto; the next tick re-applies the curve through WMI.
+                    InvalidateFanOwnershipAfterFirmwareModeSwitch();
+                }
+                else
+                {
+                    // The release may have partly succeeded, so force the next tick to rewrite the levels.
+                    _sentDirectEcCpuLevel = null;
+                    _sentDirectEcGpuLevel = null;
+                }
+            }
+            return switched;
         }
     }
 

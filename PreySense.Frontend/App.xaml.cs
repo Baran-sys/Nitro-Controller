@@ -350,32 +350,16 @@ namespace PreySense.Frontend
                 return;
             }
 
-            if (PreySense.Core.Services.CliCommandParser.TryParse(e.Args, out var cliCmd))
+            if (PreySense.Core.Services.CliCommandParser.TryParseAll(e.Args, out var cliCommands))
             {
-                if (cliCmd.Kind == PreySense.Core.Services.CliCommandKind.Help)
-                {
-                    WriteCliOutput(PreySense.Core.Services.CliCommandParser.GetHelpText());
-                    Shutdown(0);
-                    return;
-                }
-                if (cliCmd.Kind == PreySense.Core.Services.CliCommandKind.Invalid)
-                {
-                    WriteCliOutput($"{cliCmd.Error}\n\n{PreySense.Core.Services.CliCommandParser.GetHelpText()}");
-                    Shutdown(1);
-                    return;
-                }
-
-                var (connected, response) = PreySense.Core.Services.CliIpcService.SendCommandAsync(cliCmd).GetAwaiter().GetResult();
-                WriteCliOutput(connected
-                    ? response
-                    : "ERROR: Could not connect to running PreySense instance.");
-                Shutdown(connected ? 0 : 2);
-                return;
-            }
-
-            if (TryHandleHeadlessCli(e.Args))
-            {
-                Shutdown(0);
+                var (exitCode, output) = PreySense.Core.Services.CliCommandRunner.Run(
+                    cliCommands,
+                    IsAnotherInstanceRunning(),
+                    // Mode switches can take several seconds while the EC settles.
+                    cmd => PreySense.Core.Services.CliIpcService.SendCommandAsync(cmd, timeoutMs: 10_000).GetAwaiter().GetResult(),
+                    ExecuteHeadlessCliCommand);
+                WriteCliOutput(output);
+                Shutdown(exitCode);
                 return;
             }
 
@@ -704,54 +688,48 @@ namespace PreySense.Frontend
             }
         }
 
-        private static bool TryHandleHeadlessCli(string[] args)
+        private static bool IsAnotherInstanceRunning()
         {
-            string? modeArg = null;
-            string? fanArg = null;
-            string? batteryLimitArg = null;
-
-            for (int i = 0; i < args.Length; i++)
-            {
-                if (args[i].Equals("--mode", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-                    modeArg = args[++i];
-                else if (args[i].Equals("--fan", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-                    fanArg = args[++i];
-                else if (args[i].Equals("--battery-limit", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-                    batteryLimitArg = args[++i];
-            }
-
-            if (modeArg is null && fanArg is null && batteryLimitArg is null)
-                return false;
-
             try
             {
-                using var wmi = new PreySense.Helpers.WmiController();
-                if (modeArg is not null && TryParseModeCliArg(modeArg, out byte mode))
-                {
-                    wmi.SetPowerMode(mode);
-                    AppLogger.Log($"[CLI] Set power mode to 0x{mode:X2} ({modeArg}).");
-                }
-                if (fanArg is not null)
-                {
-                    string f = fanArg.Trim().ToLowerInvariant();
-                    if (f == "auto") wmi.SetFanBehavior(0);
-                    else if (f == "max") wmi.SetFanBehavior(1);
-                    AppLogger.Log($"[CLI] Set fan mode to {f}.");
-                }
-                if (batteryLimitArg is not null)
-                {
-                    string b = batteryLimitArg.Trim().ToLowerInvariant();
-                    int limitMode = b is "on" or "80" or "1" or "true" ? 1 : 0;
-                    PreySense.Battery.BatteryControl.SetBatteryLimit(wmi, limitMode);
-                    AppLogger.Log($"[CLI] Set battery charge limit to {(limitMode == 1 ? "80%" : "100%")}.");
-                }
+                if (!Mutex.TryOpenExisting(SingleInstanceMutexName, out var mutex))
+                    return false;
+                mutex.Dispose();
+                return true;
             }
-            catch (Exception ex)
+            catch (UnauthorizedAccessException)
             {
-                AppLogger.Error($"[CLI] Headless command failed: {ex.Message}");
+                return true; // Exists, but owned by a differently privileged instance.
+            }
+        }
+
+        /// <summary>Applies one CLI command directly to the hardware. Only valid when no app instance is running.</summary>
+        private static string ExecuteHeadlessCliCommand(PreySense.Core.Services.CliCommand cmd)
+        {
+            using var wmi = new PreySense.Helpers.WmiController();
+            string value = cmd.Value ?? string.Empty;
+            bool ok;
+            string label;
+            switch (cmd.Kind)
+            {
+                case PreySense.Core.Services.CliCommandKind.SetMode when TryParseModeCliArg(value, out byte mode):
+                    ok = wmi.SetPowerMode(mode);
+                    label = $"Mode={value}";
+                    break;
+                case PreySense.Core.Services.CliCommandKind.SetFan when value is "Auto" or "Max":
+                    ok = wmi.SetFanBehavior(value == "Max" ? (byte)1 : (byte)0);
+                    label = $"Fan={value}";
+                    break;
+                case PreySense.Core.Services.CliCommandKind.SetBatteryLimit:
+                    ok = PreySense.Battery.BatteryControl.SetBatteryLimit(wmi, value == "80" ? 1 : 0);
+                    label = $"BatteryLimit={value}%";
+                    break;
+                default:
+                    return $"ERROR: Unsupported headless command '{cmd.Kind}'.";
             }
 
-            return true;
+            AppLogger.Log($"[CLI] Headless {label}: {(ok ? "applied" : "rejected by firmware")}.");
+            return ok ? $"OK: {label}" : $"ERROR: Firmware did not accept {label}.";
         }
     }
 }

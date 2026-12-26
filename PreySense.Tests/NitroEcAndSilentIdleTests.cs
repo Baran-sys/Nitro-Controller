@@ -895,4 +895,31 @@ public class NitroEcAndSilentIdleTests
             Assert.AreEqual((byte)0x00, mem[0x12D], "GPU override bit cleared.");
         }
     }
+
+    [TestMethod]
+    public void CompalDirectEcFanController_RestoreAutoFailure_ExplainsWhichStepFailed()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio(cpuTempC: 60);
+        mem[CompalEcMmioReader.OffsetControlFlags] = 0x00;
+        mem[0x106] = 0x15;
+        mem[0x12D] = 0x10;
+
+        using var fake = new ReadWriteFakeMemory(CompalEcMmioReader.ExpectedAn51558Base, mem);
+        var qual = CompalDirectEcFanController.TryCreate(fake, "Nitro AN515-58", "Jimny_ADH", "2.12", out var ctrl, 0xFE0B0800UL, 0x1000UL);
+        Assert.IsTrue(qual.Qualified, qual.Reason);
+        Assert.IsNotNull(ctrl);
+
+        using (ctrl)
+        {
+            fake.BusyDurationMs = int.MaxValue;
+            Assert.IsFalse(ctrl.RestoreAuto());
+            Assert.IsTrue(ctrl.IsOverrideActive, "A failed release must keep being retried.");
+            StringAssert.Contains(ctrl.LastRestoreError ?? string.Empty, "CPU flags write: ECCD mailbox busy timeout");
+            StringAssert.Contains(ctrl.LastRestoreError ?? string.Empty, "GPU flags write: ECCD mailbox busy timeout");
+
+            fake.BusyDurationMs = 0;
+            Assert.IsTrue(ctrl.RestoreAuto());
+            Assert.IsNull(ctrl.LastRestoreError);
+        }
+    }
 }
