@@ -422,9 +422,10 @@ namespace PreySense.Frontend.ViewModels
             };
         }
 
-        public async Task ApplyQuickFanModeAsync(string modeName)
+        /// <summary>Saves and applies a fan mode. Returns false when the hardware did not accept it.</summary>
+        public async Task<bool> ApplyQuickFanModeAsync(string modeName)
         {
-            if (_disposed) return;
+            if (_disposed) return false;
             var mode = modeName switch
             {
                 "Max" => PreySense.Mode.FanControlMode.Max,
@@ -435,8 +436,16 @@ namespace PreySense.Frontend.ViewModels
             var profile = PreySense.Mode.FanCurveStorage.Load(active);
             profile.ControlMode = mode;
             PreySense.Mode.FanCurveStorage.Save(active, profile);
-            try { await ApplyFanProfileAsync(); }
-            catch (Exception ex) { AppLogger.Log($"ApplyQuickFanModeAsync({modeName}): {ex.Message}"); }
+            try
+            {
+                await ApplyFanProfileAsync();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"ApplyQuickFanModeAsync({modeName}): {ex.Message}");
+                return false;
+            }
         }
 
         public IReadOnlyList<string> ModeKeyActionOptions { get; } =

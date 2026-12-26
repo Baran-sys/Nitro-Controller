@@ -140,15 +140,20 @@ namespace PreySense.Frontend.ViewModels
                             };
                             if (!modeByte.HasValue)
                                 return $"ERROR: Invalid mode '{cmd.Value}'.";
-                            await SetModeAsync(modeByte.Value);
-                            return $"OK: Mode={cmd.Value}";
+                            if (!IsPowerModeSupported(modeByte.Value))
+                                return $"ERROR: Mode={cmd.Value} is not supported on this device.";
+                            // Not SetModeAsync: it only queues the mode while a previous switch settles.
+                            return await ApplyModeSwitchAsync(modeByte.Value)
+                                ? $"OK: Mode={cmd.Value}"
+                                : $"ERROR: Mode={cmd.Value} was not applied. {DiagnosticMessage}";
                         }
 
                         case CliCommandKind.SetFan:
                         {
                             string fanMode = string.IsNullOrWhiteSpace(cmd.Value) ? "Auto" : cmd.Value.Trim();
-                            await ApplyQuickFanModeAsync(fanMode);
-                            return $"OK: Fan={fanMode}";
+                            return await ApplyQuickFanModeAsync(fanMode)
+                                ? $"OK: Fan={fanMode}"
+                                : $"ERROR: Fan={fanMode} was saved but could not be applied.";
                         }
 
                         case CliCommandKind.SetRgb:
