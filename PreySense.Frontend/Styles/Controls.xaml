@@ -212,7 +212,7 @@
     </Setter>
   </Style>
   <Style x:Key="OriginalRButtonActionActiveStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource OriginalRButtonActionStyle}">
-    <Setter Property="BorderBrush" Value="{DynamicResource ControlSelectedBorderBrush}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
     <Setter Property="BorderThickness" Value="2" />
     <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}" />
   </Style>

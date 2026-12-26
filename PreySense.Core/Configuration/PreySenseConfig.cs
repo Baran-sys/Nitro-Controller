@@ -736,6 +736,12 @@ namespace PreySense.Core.Configuration
                 return safeAc;
             return Math.Clamp(batterySeconds, 0, 120);
         }
+
+        /// <summary>Brightness and idle timeout to apply for the given power source, honouring the battery options.</summary>
+        public (byte Brightness, int TimeoutSeconds) ResolveForPowerSource(bool onBattery, int brightness) =>
+            (IsOff || (onBattery && TurnOffOnBattery) ? (byte)0 : (byte)Math.Clamp(brightness, 0, 100),
+             ResolveEffectiveBacklightTimeoutSeconds(onBattery, BacklightTimeoutSeconds, BacklightTimeoutBatterySeconds));
+
         public bool TurnOffWithDisplay { get; set; } = false;
         /// <summary>Keep the keyboard dark while on battery and restore it on AC.</summary>
         public bool TurnOffOnBattery { get; set; } = false;

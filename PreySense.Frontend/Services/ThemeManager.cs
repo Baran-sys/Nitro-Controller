@@ -142,7 +142,11 @@ public static class ThemeManager
             SetBrush("ControlActiveBrush", TintWhite(accent, 0.20));
         }
         if (IsGlassEffectEnabled)
+        {
             SetBrush("PopupItemSelectedBrush", Color.FromArgb(0x45, accent.R, accent.G, accent.B));
+            SetBrush("SelectedTileGradientBrush", BuildGlassSelectedTileBrush(
+                IsLightTheme ? accent : ReadWindowsAccentColor(IsLightTheme, paletteIndex: 3), IsLightTheme));
+        }
         else if (IsLightTheme)
         {
             SetBrush("PopupItemSelectedBrush", TintWhite(accent, 0.18));
@@ -150,21 +154,38 @@ public static class ThemeManager
         }
     }
 
+    /// <summary>Fill of a selected button in glass mode: the accent colour, darker towards the bottom.</summary>
+    internal static Brush BuildGlassSelectedTileBrush(Color accent, bool isLight)
+    {
+        Color Shade(byte alpha, double factor) => Color.FromArgb(
+            alpha, (byte)(accent.R * factor), (byte)(accent.G * factor), (byte)(accent.B * factor));
+        return new LinearGradientBrush(
+            isLight ? Shade(70, 1.0) : Shade(130, 0.9),
+            isLight ? Shade(100, 1.0) : Shade(120, 0.55),
+            new Point(0, 0), new Point(0, 1));
+    }
+
     private static Color TintWhite(Color color, double amount) => Color.FromRgb(
         (byte)Math.Round(255 + (color.R - 255) * amount),
         (byte)Math.Round(255 + (color.G - 255) * amount),
         (byte)Math.Round(255 + (color.B - 255) * amount));
 
-    private static Color ReadWindowsAccentColor(bool isLight)
+    /// <summary>Current Windows accent palette; tests replace it to simulate another Windows color.</summary>
+    internal static Func<byte[]?> AccentPaletteReader { get; set; } = () =>
+    {
+        using var accentKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent");
+        return accentKey?.GetValue("AccentPalette") as byte[];
+    };
+
+    private static Color ReadWindowsAccentColor(bool isLight, int? paletteIndex = null)
     {
         try
         {
-            using var accentKey = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent");
-            if (accentKey?.GetValue("AccentPalette") is byte[] palette && palette.Length >= 28)
+            if (AccentPaletteReader() is { Length: >= 28 } palette)
             {
                 // WinUI 3 AccentPalette layout (4 bytes RGBA each):
                 // [0]=Light3, [1]=Light2 (Win11 Dark accent), [2]=Light1, [3]=Base, [4]=Dark1 (Win11 Light accent), [5]=Dark2
-                int idx = isLight ? 4 : 1;
+                int idx = paletteIndex ?? (isLight ? 4 : 1);
                 int offset = idx * 4;
                 return Color.FromArgb(255, palette[offset], palette[offset + 1], palette[offset + 2]);
             }
@@ -360,22 +381,6 @@ public static class ThemeManager
                         },
                         new Point(0, 0), new Point(0, 1));
 
-                Brush glassSelectedTile = isLight
-                    ? new LinearGradientBrush(
-                        new GradientStopCollection
-                        {
-                            new GradientStop(Color.FromArgb(160, 220, 240, 255), 0.0),
-                            new GradientStop(Color.FromArgb(120, 180, 220, 250), 1.0)
-                        },
-                        new Point(0, 0), new Point(0, 1))
-                    : new LinearGradientBrush(
-                        new GradientStopCollection
-                        {
-                            new GradientStop(Color.FromArgb(90, 35, 120, 190), 0.0),
-                            new GradientStop(Color.FromArgb(80, 15, 60, 110), 1.0)
-                        },
-                        new Point(0, 0), new Point(0, 1));
-
                 var glassButtonSecond = isLight ? Parse("#55FFFFFF") : Parse("#300A0B10");
                 var glassButtonMain = isLight ? Parse("#70FFFFFF") : Parse("#2414151C");
 
@@ -429,7 +434,6 @@ public static class ThemeManager
                 SetBrush("ButtonHoverBrush", glassButtonHover);
                 SetBrush("ButtonRaisedBgBrush", glassButtonRaised);
                 SetBrush("ButtonRaisedBorderBrush", glassButtonRaisedBorder);
-                SetBrush("SelectedTileGradientBrush", glassSelectedTile);
                 SetBrush("WindowBorderBrush", glassWindowBorder);
             }
             else

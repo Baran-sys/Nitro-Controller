@@ -133,7 +133,7 @@
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">
                     <Style.Triggers>
                       <DataTrigger Value="True" Binding="{Binding IsEcoActive}">
-                        <Setter Property="BorderBrush" Value="{DynamicResource ModeEcoBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         <Setter Property="BorderThickness" Value="2" />
                         <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}" />
                       </DataTrigger>
@@ -152,7 +152,7 @@
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">
                     <Style.Triggers>
                       <DataTrigger Value="True" Binding="{Binding IsQuietActive}">
-                        <Setter Property="BorderBrush" Value="{DynamicResource ModeQuietBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         <Setter Property="BorderThickness" Value="2" />
                         <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}" />
                       </DataTrigger>
@@ -190,7 +190,7 @@
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">
                     <Style.Triggers>
                       <DataTrigger Value="True" Binding="{Binding IsPerformActive}">
-                        <Setter Property="BorderBrush" Value="{DynamicResource ModePerformanceBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         <Setter Property="BorderThickness" Value="2" />
                         <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}" />
                       </DataTrigger>
@@ -209,7 +209,7 @@
                   <Style BasedOn="{StaticResource OriginalRButtonTileStyle}" TargetType="{x:Type Button}">
                     <Style.Triggers>
                       <DataTrigger Value="True" Binding="{Binding IsTurboActive}">
-                        <Setter Property="BorderBrush" Value="{DynamicResource ModeTurboBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         <Setter Property="BorderThickness" Value="2" />
                         <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}" />
                       </DataTrigger>
@@ -314,7 +314,7 @@
                   <Style BasedOn="{StaticResource OriginalRButtonActionStyle}" TargetType="{x:Type Button}">
                     <Style.Triggers>
                       <DataTrigger Value="True" Binding="{Binding IsGpuAdvancedOptimusActive}">
-                        <Setter Property="BorderBrush" Value="{DynamicResource ModePerformanceBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         <Setter Property="BorderThickness" Value="2" />
                         <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}" />
                       </DataTrigger>
@@ -332,7 +332,7 @@
                   <Style BasedOn="{StaticResource OriginalRButtonActionStyle}" TargetType="{x:Type Button}">
                     <Style.Triggers>
                       <DataTrigger Value="True" Binding="{Binding IsBiosDiscreteGpuActive}">
-                        <Setter Property="BorderBrush" Value="{DynamicResource ModePerformanceBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         <Setter Property="BorderThickness" Value="2" />
                         <Setter Property="Background" Value="{DynamicResource SelectedTileGradientBrush}" />
                       </DataTrigger>

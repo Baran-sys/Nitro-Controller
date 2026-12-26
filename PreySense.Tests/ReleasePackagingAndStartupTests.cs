@@ -151,6 +151,15 @@ public class ReleasePackagingAndStartupTests
     }
 
     [TestMethod]
+    public void Installer_UsesTheAppVersion()
+    {
+        string repoRoot = FindRepoRoot();
+        string version = XDocument.Load(Path.Combine(repoRoot, "Directory.Build.props")).Descendants("Version").First().Value.Trim();
+        StringAssert.Contains(File.ReadAllText(Path.Combine(repoRoot, "installer", "PreySense.iss")),
+            $"#define MyAppVersion \"{version}\"");
+    }
+
+    [TestMethod]
     public void PublishedReleaseExecutables_EmbedNativeWpfRuntime_WithNoLooseDlls()
     {
         string repoRoot = FindRepoRoot();

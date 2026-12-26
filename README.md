@@ -10,7 +10,7 @@
 [![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Baran-sys/Nitro-Controller/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
-**Replace heavy OEM NitroSense & PredatorSense background services with a single, ultra-fast `.NET 10` executable featuring Direct-EC 0 RPM fan curves, SmartBoost thermal protection, zero-CPU display keyboard lighting, native Windows 11 Blur & WinUI 3 OSDs, DTS:X Ultra audio, and an anti-cheat-safe HUD.**
+**Replace heavy OEM NitroSense & PredatorSense background services with a single, ultra-fast `.NET 10` executable featuring Direct-EC 0 RPM fan curves, SmartBoost thermal protection, zero-CPU display keyboard lighting, native Windows 11 Blur & WinUI 3 OSDs, DTS:X Ultra audio, and an injection-free HUD.**
 
 [Download Latest Release](https://github.com/Baran-sys/Nitro-Controller/releases/latest) · [Features](#core-features) · [vs OEM Software](#why-nitro-controller) · [Installation](#installation) · [Hotkeys & CLI](#hotkeys--cli) · [Build from Source](#building--testing-from-source)
 
@@ -24,17 +24,17 @@
 
 ## Why Nitro-Controller?
 
-| Feature | Acer NitroSense / PredatorSense | **Nitro-Controller (v3.6.0)** |
+| Feature | Acer NitroSense / PredatorSense | **Nitro-Controller** |
 | :--- | :---: | :---: |
 | **Background Services** | 4–6 heavy OEM services + webview bloat | **Single lightweight process** (on-demand helpers) |
-| **Silent 0 RPM & Sub-2000 RPM Fans** | Locked to 2400–3000+ RPM minimums | **True 0 RPM Idle & smooth Direct-EC PWM curves** |
+| **Silent 0 RPM & Sub-2000 RPM Fans** | Locked to 2400–3000+ RPM minimums | **0 RPM idle & smooth Direct-EC PWM curves** ([supported ECs only](#supported-hardware)) |
 | **Fan Curve Calibration** | Fixed coarse 10% gears | **Bi-directional RPM probing + cubic spline curves** |
 | **Dynamic Thermal Guard** | None | **SmartBoost v3.6** (5s sustain, median filter, PROCHOT-aware) |
 | **External PROCHOT / ThrottleStop** | Conflicts or ignored | **Automatically adapts thresholds (`< 90°C`)** |
 | **Keyboard Off With Display** | Fixed 30s timeout only | **Zero-CPU `powrprof.dll` instant display-off sync** |
 | **Windows 11 UI & OSDs** | Heavy Electron/UWP shell | **Native Acrylic/Mica/Aero Blur + WinUI 3 OSD & Media Flyout** |
-| **Feature Detection** | Often broken or hardcoded | **100% dynamic hardware & audio capability probing** |
-| **In-Game Telemetry HUD** | None | **Anti-cheat-safe DWM HUD (ETW FPS, 1%/0.1% lows)** |
+| **Feature Detection** | Often broken or hardcoded | **Dynamic hardware & audio capability probing** |
+| **In-Game Telemetry HUD** | None | **DWM HUD without game injection (ETW FPS, 1%/0.1% lows)** |
 | **Open Source & Privacy** | Closed source, telemetry | **MIT License, zero telemetry, SHA-256 verified** |
 
 ---
@@ -42,12 +42,12 @@
 ## Highlights in v3.6.0
 
 > [!TIP]
-> **Upgrading from PreySense-Nitro v3.5.x?** All existing `preysense.json` configs, fan curves, scheduled tasks, and auto-updates remain **100% compatible**.
+> **Upgrading from PreySense-Nitro v3.5.x?** All existing `preysense.json` configs, fan curves, scheduled tasks, and auto-updates keep working.
 
 - **SmartBoost v3.6 Thermal Guard** — Rebuilt from the ground up with a **5-second sustain window** (blocks transient spikes), **3-sample median temperature filter**, **external PROCHOT (`< 90°C` / ThrottleStop) awareness**, **power-mode-scaled CPU fan floor** (Quiet/Eco stays quiet — no more sudden 4500 RPM blasts), jitter-tolerant fast recovery, and guaranteed boost-mode restoration.
 - **Zero-CPU "Turn Off With Display" Keyboard Lighting** — Event-driven `powrprof.dll` (`GUID_CONSOLE_DISPLAY_STATE`) watcher kills keyboard RGB the instant your display sleeps and restores your exact saved brightness & effect on wake with **0% CPU polling**.
 - **Windows 11 Blur & Native WinUI 3 OSD Suite** — Simplified **Blur** toggle + **Blur Style** selector (`Acrylic`, `Mica`, `Mica Alt`, `Aero`) with a clean 5% smoked-glass tint, automatic crisp **WinUI 3 solid fallback** when Blur is off, native Mode/Lock-Key/Brightness toasts, and a top-left **Media Player Flyout** (Spotify, browsers, SMTC) with optional auto-show on track change.
-- **Dynamic Hardware Detection & DTS:X Ultra** — Zero hardcoded feature flags: probes LCD Overdrive, attached monitors, **DTS:X Ultra / TrueHarmony** (including dynamic `APO4-*` endpoint presets), BIOS Boot Sound, USB Power-Off Charging, and NVIDIA DDS/MUX live.
+- **Dynamic Hardware Detection & DTS:X Ultra** — Probes LCD Overdrive, attached monitors, **DTS:X Ultra / TrueHarmony** (including dynamic `APO4-*` endpoint presets), BIOS Boot Sound, USB Power-Off Charging, and NVIDIA DDS/MUX live.
 - **Ultra-Low Background Footprint** — On-demand `FanGuard` watchdog (runs only during Direct-EC overrides), sleeping SMTC media watcher when disabled, 45s/60s idle release for popups & hidden tool windows, passive boot GPU/MUX discovery recovery, and EC fan cache invalidation after firmware mode switches.
 
 ---
@@ -69,7 +69,7 @@
 </p>
 
 - **Intel Core & AMD Ryzen**: Supports Intel Core (10th–14th Gen, Core Ultra) and AMD Ryzen mobile CPUs for EC modes, fan curves, boost policies, and power telemetry.
-- **Anti-Cheat-Safe PawnIO Driver**: One-click installer for the official Microsoft-signed **PawnIO** driver enabling Intel MSR/MCHBAR PL1/PL2 power limits, **PROCHOT Offset (`MSR 0x1A2`)**, and AMD SMU power limits where supported — with native Windows `CallNtPowerInformation` fallback.
+- **PawnIO Driver (optional)**: One-click installer for the official Microsoft-signed **PawnIO** driver enabling Intel MSR/MCHBAR PL1/PL2 power limits, **PROCHOT Offset (`MSR 0x1A2`)**, and AMD SMU power limits where supported — with native Windows `CallNtPowerInformation` fallback. Some anti-cheats block it; see [Anti-Cheat](#anti-cheat).
 - **GPU MUX & Lazy NVAPI Tuning**: Full **Auto (DDS)**, **Hybrid (Optimus)**, **Advanced Optimus**, **dGPU Only** (with black-screen safety guard), and **iGPU Only** support. Core/VRAM clock offsets and NVML frequency ceilings apply lazily without waking a sleeping discrete GPU from D3cold.
 
 ### 3. RGB Keyboard & Display-Synced Lighting
@@ -91,26 +91,43 @@
 - **Auto Refresh Rate & LCD Overdrive**: Drops panel refresh rate to 60 Hz on battery, restores 144/165/240 Hz on AC; toggles LCD Overdrive on supported panels.
 - **Acer OEM Debloater & Per-Game Profiles**: Disables heavy OEM services (`AcerCareCenter`, `PredatorSenseService`, `AcerAgent`); auto-scans Steam, Epic, GOG, and Xbox games to apply per-game modes, fan profiles, Win-Key Lock, and lighting automatically.
 
-### 5. Anti-Cheat-Safe HUD Overlay & Telemetry
+### 5. HUD Overlay & Telemetry
 <p align="center">
   <img src="pics/Overlay.png" alt="Nitro-Controller In-Game HUD Overlay" width="420"/>
   <img src="pics/Metrics.png" alt="Nitro-Controller Overlay Configuration" width="420"/>
 </p>
 
-- Borderless Win32/DWM layered HUD — **zero DLL injection, zero Direct3D hooking** (safe for Vanguard, EAC, BattlEye, VAC).
+- Borderless Win32/DWM layered HUD — **no DLL injection, no Direct3D hooking**.
 - Live CPU/GPU temps, clocks, fan RPM, wattage, VRAM, ETW FPS, **1% / 0.1% lows**, and frametime graph.
 
 ---
 
 ## Supported Hardware
 
-| Series | Verified Models |
+| Series | Recognized Models |
 | :--- | :--- |
-| **Acer Nitro** | Nitro 5 (`AN515`), Nitro 16 (`AN16`), Nitro 17 (`AN17`), Nitro V 15 (`ANV15`), Nitro V 16 (`ANV16-41`) |
+| **Acer Nitro** | Nitro 5 (`AN515`), Nitro 16 (`AN16`), Nitro 17 (`AN17`), Nitro V 15 (`ANV15`), Nitro V 16 (`ANV16`, `ANV16S`) |
 | **Acer Predator** | Predator Helios (`PH16`, `PH18`, `PHN16`, `PHN16S`) |
 | **CPUs** | Intel Core 10th–14th Gen & Core Ultra · AMD Ryzen Mobile |
 | **GPUs** | NVIDIA GeForce GTX / RTX Laptop GPUs + Intel / AMD iGPUs |
 | **Languages** | English (`en-US`), Türkçe (`tr-TR`), 简体中文 (`zh-CN`), हिन्दी (`hi-IN`), Español (`es-ES`), Français (`fr-FR`) |
+
+"Recognized" means the app knows the model and probes what its firmware offers. It does not mean every feature was tested on it:
+
+| Level | Models |
+| :--- | :--- |
+| **Tested on real hardware, including 0 RPM fans** | Nitro 5 `AN515-58` (board `Jimny_ADH`, EC 2.12) |
+| **0 RPM candidate, not yet tested by us; stays off until it passes a self-test on your laptop** | `AN515-45`, `AN515-55`, `AN515-57`, `AN515-58` (EC 2.10, 2.14), `AN517-54`, `AN517-55`, `AN16-51`, `ANV16-41`, `ANV16-71`, `PH315-55`, `PH317-56`, `PHN16-71`, `PHN16-72` (specific EC versions only) |
+| **Recognized; fans use Acer's own firmware interface, so no 0 RPM** | All other models above |
+
+Tried it on another model? Please [open an issue](https://github.com/Baran-sys/Nitro-Controller/issues) with your model, BIOS version, and what works.
+
+### Anti-Cheat
+
+- The HUD does not inject into or hook games.
+- Direct-EC fan control and power limits use **kernel drivers**, and an anti-cheat may block those or refuse to start a game. FACEIT is known to block PawnIO.
+- **Settings → Anti-Cheat Safe Mode** unloads these drivers. Direct-EC fan curves, 0 RPM, and driver-based power limits are unavailable while it is on.
+- No tool can promise it will never be flagged. Turn Safe Mode on before playing protected games.
 
 ---
 
@@ -144,8 +161,8 @@
 Built with **.NET 10** and **C# 13**:
 - **`PreySense.Core`** — Hardware abstraction layer, Acer WMI & Compal Direct-EC PWM controllers, NVML/NVAPI GPU control, PawnIO MSR/SMU telemetry, SmartBoost engine, `DisplayPowerWatcher`, `FanGuardWatchdog`, fan calibration, and cubic spline solvers.
 - **`PreySense.Frontend`** — Modern WPF UI (CommunityToolkit MVVM), Windows 11 DWM Acrylic/Mica/Aero blur & WinUI 3 solid fallback, native OSD toasts & SMTC Media Flyout, and 6-language localization.
-- **`PreySense.Overlay`** — Anti-cheat-safe Win32/DWM borderless HUD with ETW FPS and frametime graph.
-- **`PreySense.Tests`** — **895+ automated MSTests** covering thermal/fan/SmartBoost safety bounds, Direct-EC/WMI protocols, GPU MUX, config serialization, localization completeness, and release packaging.
+- **`PreySense.Overlay`** — Injection-free Win32/DWM borderless HUD with ETW FPS and frametime graph.
+- **`PreySense.Tests`** — Automated MSTests covering thermal/fan/SmartBoost safety bounds, Direct-EC/WMI protocols, GPU MUX, config serialization, localization completeness, and release packaging.
 
 ---
 

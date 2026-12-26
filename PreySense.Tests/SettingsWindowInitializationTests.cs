@@ -1,6 +1,8 @@
 using System.Runtime.ExceptionServices;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Media;
+using PreySense.Frontend.Services;
 using PreySense.Frontend.Controls;
 using PreySense.Frontend.Views;
 
@@ -46,6 +48,7 @@ public class SettingsWindowInitializationTests
             {
                 // Load the real resource dictionaries without running application startup/hardware.
                 app.InitializeComponent();
+                AssertSelectionFollowsWindowsAccent(app);
                 var window = new SettingsWindow();
                 try
                 {
@@ -69,6 +72,30 @@ public class SettingsWindowInitializationTests
         thread.Start();
         Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(20)), "Settings window initialization timed out.");
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+
+    private static void AssertSelectionFollowsWindowsAccent(Application app)
+    {
+        var original = ThemeManager.AccentPaletteReader;
+        try
+        {
+            foreach (byte[] rgb in new byte[][] { [200, 20, 20], [20, 200, 20] })
+            {
+                ThemeManager.AccentPaletteReader = () =>
+                    Enumerable.Repeat(new byte[] { rgb[0], rgb[1], rgb[2], 0 }, 8).SelectMany(c => c).ToArray();
+                ThemeManager.ApplyGlassEffect(true, persist: false);
+
+                var border = ((SolidColorBrush)app.Resources["AccentBrush"]).Color;
+                Assert.AreEqual(Color.FromRgb(rgb[0], rgb[1], rgb[2]), border, "The border must be the Windows accent.");
+                foreach (var stop in ((GradientBrush)app.Resources["SelectedTileGradientBrush"]).GradientStops)
+                    Assert.AreEqual(rgb[0] > rgb[1], stop.Color.R > stop.Color.G, $"{stop.Color} does not follow the Windows accent.");
+            }
+        }
+        finally
+        {
+            ThemeManager.AccentPaletteReader = original;
+            ThemeManager.ApplyGlassEffect(false, persist: false);
+        }
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]

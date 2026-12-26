@@ -56,6 +56,22 @@ public sealed class GHelperParityFeaturesTests
     }
 
     [TestMethod]
+    [DataRow(false, false, true, 80, 60)]  // On AC the battery options have no effect.
+    [DataRow(true, false, false, 80, 15)]
+    [DataRow(true, false, true, 0, 15)]
+    [DataRow(false, true, false, 0, 60)]
+    public void KeyboardLighting_ResolvesBrightnessAndTimeoutForPowerSource(
+        bool onBattery, bool isOff, bool turnOffOnBattery, int expectedBrightness, int expectedTimeout)
+    {
+        var keyboard = new KeyboardLightingConfig
+        {
+            IsOff = isOff, TurnOffOnBattery = turnOffOnBattery,
+            BacklightTimeoutSeconds = 60, BacklightTimeoutBatterySeconds = 15
+        };
+        Assert.AreEqual(((byte)expectedBrightness, expectedTimeout), keyboard.ResolveForPowerSource(onBattery, 80));
+    }
+
+    [TestMethod]
     public void PreySenseConfig_RoundTripsGHelperParitySettings()
     {
         var cfg = new PreySenseConfig();

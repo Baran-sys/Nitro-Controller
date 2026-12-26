@@ -247,13 +247,16 @@ namespace PreySense.Frontend
                     System.Threading.Thread.Sleep(400);
                 }
 
+                byte appliedBrightness = 0;
                 void ApplyOnce()
                 {
                     bool isMode = string.Equals(keyboard.EffectTag, "MODE", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(keyboard.EffectTag, "HW:Mode", StringComparison.OrdinalIgnoreCase);
-                    byte brightness = keyboard.IsOff
-                        ? (byte)0
-                        : (byte)Math.Clamp(isMode ? cfg.Lighting.ModeBrightness : keyboard.Brightness, 0, 100);
+                    // Read on every pass: the charger can be unplugged while Windows starts.
+                    bool onBattery = wmi.TryGetPowerStatus(out bool onAc, out _) && !onAc;
+                    var (brightness, timeoutSeconds) = keyboard.ResolveForPowerSource(
+                        onBattery, isMode ? cfg.Lighting.ModeBrightness : keyboard.Brightness);
+                    appliedBrightness = brightness;
 
                     if (isMode)
                     {
@@ -285,7 +288,7 @@ namespace PreySense.Frontend
                         wmi.SetZoneColors(keyboard.BuildEffectiveZoneColors(), brightness);
                     }
 
-                    wmi.SetLedTimeoutSeconds(keyboard.BacklightTimeoutSeconds);
+                    wmi.SetLedTimeoutSeconds(timeoutSeconds);
 
                     if (cover.Enabled && cover.Brightness > 0)
                     {
@@ -300,7 +303,7 @@ namespace PreySense.Frontend
                 System.Threading.Thread.Sleep(2500);
                 ApplyOnce();
 
-                AppLogger.Log($"[BootLighting] Applied pre-logon lighting with 2-pass verification (effect={keyboard.EffectTag}, brightness={(keyboard.IsOff ? 0 : keyboard.Brightness)}%, wait={sw.ElapsedMilliseconds}ms).");
+                AppLogger.Log($"[BootLighting] Applied pre-logon lighting with 2-pass verification (effect={keyboard.EffectTag}, brightness={appliedBrightness}%, wait={sw.ElapsedMilliseconds}ms).");
             }
             catch (Exception ex)
             {
