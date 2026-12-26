@@ -697,7 +697,7 @@
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="Nitro-Controller" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                 <Border Background="{DynamicResource AccentBrush}" CornerRadius="3" Margin="8,0,0,0" Padding="5,1,5,1" VerticalAlignment="Center">
-                                    <TextBlock Text="{x:Static services:UpdateCheckService.DisplayVersion}" FontSize="11" FontWeight="Bold" Foreground="White"/>
+                                    <TextBlock Text="{x:Static services:UpdateCheckService.DisplayVersion}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource WindowsAccentForegroundBrush}"/>
                                 </Border>
                             </StackPanel>
                             <Button Grid.Column="1" Content="Check for Updates"

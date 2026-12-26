@@ -7,7 +7,7 @@
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
-      <controls:WindowTitleBar xmlns:services="clr-namespace:PreySense.Frontend.Services" Grid.Row="0" Subtitle="{x:Static services:UpdateCheckService.DisplayVersion}">
+      <controls:WindowTitleBar xmlns:services="clr-namespace:PreySense.Frontend.Services" xmlns:hardware="clr-namespace:PreySense.Core.Hardware;assembly=PreySense.Core" Grid.Row="0" Title="{x:Static hardware:AcerModel.DisplayName}" Subtitle="{x:Static services:UpdateCheckService.DisplayVersion}">
         <controls:WindowTitleBar.Actions>
           <StackPanel Orientation="Horizontal">
             <Button AutomationProperties.AutomationId="BtnPinWindow"
