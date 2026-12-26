@@ -76,7 +76,6 @@ public partial class HardwareOverlay
                     if (fgPid != _shownPid)
                         ResetFpsDisplayState();
                     _fps.TargetPid = fgPid;
-                    _fgDesktop = desktopFg;
                 }
             }
 

@@ -5,34 +5,6 @@ namespace PreySense.Helpers;
 
 public partial class WmiController
 {
-    public void StartPowerSourceWatch()
-    {
-        lock (_lock)
-        {
-            if (_powerSourceWatcher != null)
-                return;
-
-            ManagementEventWatcher? watcher = null;
-            try
-            {
-                watcher = new ManagementEventWatcher(new ManagementScope(@"root\wmi"), new WqlEventQuery("SELECT * FROM APGeEvent"));
-                watcher.EventArrived += OnAcerPowerEvent;
-                watcher.Start();
-                _powerSourceWatcher = watcher;
-                watcher = null;
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Log($"Power source watch: {ex.Message}");
-                if (watcher != null)
-                {
-                    watcher.EventArrived -= OnAcerPowerEvent;
-                    try { watcher.Dispose(); } catch { }
-                }
-            }
-        }
-    }
-
     public static bool TryParseAcerPowerEvent(byte[]? detail, out PowerSourceKind source)
     {
         source = default;

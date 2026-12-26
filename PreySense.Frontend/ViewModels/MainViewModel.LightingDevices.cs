@@ -723,12 +723,6 @@ public partial class MainViewModel
         ScheduleDeviceLighting();
     }
 
-    public void SelectModePowerModeColor(ModePowerModeColorEditor? editor)
-    {
-        if (editor == null) return;
-        SelectedModePowerModeColor = editor;
-    }
-
     private async Task SubmitExtendedAfterLegacyAsync(ExtendedLightingRequest request, Task previousWrites)
     {
         await previousWrites.ConfigureAwait(false);

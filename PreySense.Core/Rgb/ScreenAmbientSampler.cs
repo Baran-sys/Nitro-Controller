@@ -161,24 +161,6 @@ public sealed class ScreenAmbientSampler : IDisposable
         return true;
     }
 
-    /// <summary>
-    /// Samples the latest captured screen buffer into <paramref name="columnCount"/> columns
-    /// for per-key RGB keyboards (e.g. 16-22 key columns) with smooth spatial blending.
-    /// </summary>
-    public bool TrySamplePerKeyColumns(Span<Color> destination)
-    {
-        if (_disposed || destination.Length == 0) return false;
-        long now = Stopwatch.GetTimestamp();
-        if (!_hasTarget || Stopwatch.GetElapsedTime(_lastCaptureTicks, now).TotalMilliseconds >= Math.Max(60, CaptureIntervalMs))
-        {
-            if (!CaptureScreenToBuffer() && !_hasTarget) return false;
-            _hasTarget = true;
-            _lastCaptureTicks = now;
-        }
-        ComputeColumnColorsFromBgra(_pixelBuffer, SampleWidth, SampleHeight, destination, SaturationBoost);
-        return true;
-    }
-
     private bool CaptureScreenToBuffer()
     {
         int screenW = GetSystemMetrics(SM_CXSCREEN);

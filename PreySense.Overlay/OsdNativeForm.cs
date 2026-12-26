@@ -100,12 +100,6 @@ namespace PreySense.Overlay
             NativeMethods.ShowWindow(Handle, NativeMethods.SW_HIDE);
         }
 
-        protected void EnsureHandleCreated()
-        {
-            if (Handle == IntPtr.Zero)
-                CreateWindowOnly();
-        }
-
         public virtual void Close()
         {
             Hide();

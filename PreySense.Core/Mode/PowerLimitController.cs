@@ -57,14 +57,6 @@ namespace PreySense.Mode
             }
         }
 
-        public static string GetCpuPowerLimitDiagnostic(
-            int pl1Watts,
-            int pl2Watts,
-            bool pl2Enable = true)
-        {
-            return LastCpuPowerLimitStatus;
-        }
-
         /// <summary>
         /// Sets Windows PERFBOOSTMODE on the active scheme (AC + DC).
         /// 0 Disabled, 1 Enabled, 2 Aggressive, 3 Efficient Enabled, 4 Efficient Aggressive,

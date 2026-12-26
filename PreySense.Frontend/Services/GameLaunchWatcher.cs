@@ -22,7 +22,6 @@ namespace PreySense.Frontend.Services
         private IntPtr _foregroundEventHook;
         private Process? _activeProcess;
         private uint _activeProcessId;
-        private string? _activeExe;
         private int _disposed;
         private int _foregroundQueued, _foregroundRunning;
 
@@ -91,8 +90,6 @@ namespace PreySense.Frontend.Services
             });
         }
 
-        public Task RecheckForegroundAfterResumeAsync() => EvaluateForegroundAsync(reapplyTrackedGame: true);
-
         private async Task EvaluateForegroundAsync(bool reapplyTrackedGame = false)
         {
             if (Volatile.Read(ref _disposed) != 0) return;
@@ -132,7 +129,6 @@ namespace PreySense.Frontend.Services
                 {
                     DetachActiveProcess();
                     _activeProcessId = 0;
-                    _activeExe = null;
                     await RunCallbackAsync(_onExit, "profile switch").ConfigureAwait(false);
                 }
 
@@ -144,13 +140,11 @@ namespace PreySense.Frontend.Services
 
                 _activeProcess = process;
                 _activeProcessId = pid;
-                _activeExe = profile.ExeName;
                 process.Exited += ActiveProcessExited;
                 if (process.HasExited)
                 {
                     DetachActiveProcess();
                     _activeProcessId = 0;
-                    _activeExe = null;
                     return;
                 }
 
@@ -186,7 +180,6 @@ namespace PreySense.Frontend.Services
                 if (Volatile.Read(ref _disposed) != 0 || !ReferenceEquals(_activeProcess, process)) return;
                 DetachActiveProcess();
                 _activeProcessId = 0;
-                _activeExe = null;
                 await RunCallbackAsync(_onExit, "game exit").ConfigureAwait(false);
             }
             catch (Exception ex)

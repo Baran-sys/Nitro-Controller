@@ -38,22 +38,6 @@ namespace PreySense.Battery
             }
         }
 
-        public static bool ApplyBatteryLimit(WmiController wmi, int mode)
-        {
-            int normalizedMode = NormalizeMode(mode);
-            try
-            {
-                bool applied = wmi.SetBatteryMode(normalizedMode);
-                AppLogger.Log($"BatteryControl: {(applied ? "applied" : "failed to apply")} battery charge limit mode {normalizedMode} ({GetLimitLabel(normalizedMode)}).");
-                return applied;
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Log($"BatteryControl: failed to apply battery charge limit mode {normalizedMode}: {ex.Message}");
-                return false;
-            }
-        }
-
         /// <summary>
         /// Applies the battery charge limit and verifies readback from Acer EC/WMI,
         /// retrying up to <paramref name="maxAttempts"/> times with backoff when the EC

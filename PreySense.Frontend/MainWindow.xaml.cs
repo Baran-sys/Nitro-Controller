@@ -338,11 +338,6 @@ namespace PreySense.Frontend
             Top = Math.Max(workArea.Top + 40, workArea.Top + (workArea.Height - h) / 2);
         }
 
-        private void MinimizeButton_Click(object sender, RoutedEventArgs e)
-        {
-            HideApplicationWindowsForAutoHide();
-        }
-
         private void SettingsButton_Click(object sender, RoutedEventArgs e)
         {
             ShowToolWindow<Views.SettingsWindow>();

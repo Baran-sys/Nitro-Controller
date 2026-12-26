@@ -480,72 +480,7 @@ public static class WindowSystemShadow
     }
 
     private const int WmWindowPosChanging = 0x0046;
-    private const int WmNcCalcSize = 0x0083;
     private const int WmNcActivate = 0x0086;
-    private const uint SwpShowWindow = 0x0040;
-    private const uint MonitorDefaultToNearest = 2;
-
-    private static IntPtr BorderlessWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (msg == WmWindowPosChanging && lParam != IntPtr.Zero)
-        {
-            ClampWindowPosition(hwnd, lParam);
-            return IntPtr.Zero;
-        }
-        if (msg == WmNcCalcSize && wParam != IntPtr.Zero)
-        {
-            handled = true;
-            return IntPtr.Zero;
-        }
-        if (msg == WmNcActivate)
-        {
-            handled = true;
-            return DefWindowProc(hwnd, msg, wParam, (IntPtr)(-1));
-        }
-        return IntPtr.Zero;
-    }
-
-    private static void ClampWindowPosition(IntPtr hwnd, IntPtr data)
-    {
-        var position = Marshal.PtrToStructure<WindowPosition>(data);
-        bool showing = (position.Flags & SwpShowWindow) != 0;
-        bool sizing = (position.Flags & SwpNoSize) == 0;
-        if ((!showing && (!sizing || !IsWindowVisible(hwnd))) || !GetWindowRect(hwnd, out RectNative current))
-            return;
-
-        bool moving = (position.Flags & SwpNoMove) == 0;
-        int left = moving ? position.X : current.Left;
-        int top = moving ? position.Y : current.Top;
-        int width = sizing ? position.Width : current.Right - current.Left;
-        int height = sizing ? position.Height : current.Bottom - current.Top;
-        if (width <= 0 || height <= 0)
-            return;
-
-        var proposed = new RectNative { Left = left, Top = top, Right = left + width, Bottom = top + height };
-        IntPtr monitor = MonitorFromRect(ref proposed, MonitorDefaultToNearest);
-        if (!TryGetWorkArea(monitor, out RectNative work))
-            return;
-
-        int clampedLeft = Math.Clamp(left, work.Left, Math.Max(work.Left, work.Right - width));
-        int clampedTop = Math.Clamp(top, work.Top, Math.Max(work.Top, work.Bottom - height));
-        if (clampedLeft == left && clampedTop == top)
-            return;
-
-        position.X = clampedLeft;
-        position.Y = clampedTop;
-        position.Flags &= ~SwpNoMove;
-        Marshal.StructureToPtr(position, data, false);
-    }
-
-    private static bool TryGetWorkArea(IntPtr monitor, out RectNative work)
-    {
-        work = default;
-        var info = new MonitorInfo { cbSize = Marshal.SizeOf<MonitorInfo>() };
-        if (monitor == IntPtr.Zero || !GetMonitorInfo(monitor, ref info))
-            return false;
-        work = info.rcWork;
-        return true;
-    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct RectNative { public int Left, Top, Right, Bottom; }

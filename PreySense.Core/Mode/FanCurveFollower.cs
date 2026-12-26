@@ -50,79 +50,6 @@ public sealed class FanCurveFollower
         return (duty, duty, applied);
     }
 
-    public (int CpuPercent, int GpuPercent, int Stage) EvaluateIndependent(
-        int cpuTemp, int gpuTemp, FanStage[] stages, int delaySeconds = 0, long nowMs = 0)
-    {
-        if (stages == null || stages.Length == 0)
-            return (0, 0, 0);
-
-        int cpuStage = EvaluateSingleSensorStage(ref _cpuStage, ref _pendingCpuStage, ref _pendingCpuSince,
-            cpuTemp, stages, gpu: false, delaySeconds, nowMs);
-        int gpuStage = gpuTemp > 0
-            ? EvaluateSingleSensorStage(ref _gpuStage, ref _pendingGpuStage, ref _pendingGpuSince,
-                gpuTemp, stages, gpu: true, delaySeconds, nowMs)
-            : 0;
-
-        int cpuDuty = stages[cpuStage].CpuDutyPercent;
-        bool fixedDutyStages = stages[0].CpuRiseC >= FanStage.DisabledTripCelsius && stages[0].GpuRiseC >= FanStage.DisabledTripCelsius;
-        int gpuDuty = gpuTemp > 0
-            ? stages[gpuStage].GpuDutyPercent
-            : fixedDutyStages
-                ? Math.Max(stages[cpuStage].CpuDutyPercent, stages[cpuStage].GpuDutyPercent)
-                : (cpuTemp >= 85 ? stages[cpuStage].GpuDutyPercent : stages[0].GpuDutyPercent);
-        return (cpuDuty, gpuDuty, Math.Max(cpuStage, gpuStage));
-    }
-
-    private int? _cpuStage, _gpuStage;
-    private int? _pendingCpuStage, _pendingGpuStage;
-    private long _pendingCpuSince, _pendingGpuSince;
-
-    private int EvaluateSingleSensorStage(
-        ref int? currentStageField, ref int? pendingStageField, ref long pendingSinceField,
-        int temp, FanStage[] stages, bool gpu, int delaySeconds, long nowMs)
-    {
-        int stage = Math.Clamp(currentStageField ?? 0, 0, stages.Length - 1);
-        int desired = stage;
-        while (desired < stages.Length - 1)
-        {
-            int rise = stages[desired].RiseCelsius(gpu);
-            if (rise < FanStage.DisabledTripCelsius && temp >= rise)
-                desired++;
-            else
-                break;
-        }
-        int hyst = Math.Max(0, RetreatHysteresisCelsius);
-        while (desired > 0)
-        {
-            int prevRise = stages[desired - 1].RiseCelsius(gpu);
-            if (prevRise >= FanStage.DisabledTripCelsius || temp < (prevRise - hyst))
-                desired--;
-            else
-                break;
-        }
-
-        int delay = Math.Clamp(delaySeconds, 0, 5);
-        if (delay <= 0 || desired == stage)
-        {
-            pendingStageField = null;
-            currentStageField = desired;
-        }
-        else
-        {
-            if (pendingStageField != desired)
-            {
-                pendingStageField = desired;
-                pendingSinceField = nowMs;
-            }
-            if (nowMs - pendingSinceField >= delay * 1000L)
-            {
-                currentStageField = desired;
-                pendingStageField = null;
-            }
-        }
-
-        return Math.Clamp(currentStageField ?? desired, 0, stages.Length - 1);
-    }
 
     private static bool ShouldAdvance(int cpu, int gpu, FanStage stage)
     {
@@ -1788,12 +1715,6 @@ public sealed class FanCurveFollower
         _stage = null;
         _pendingStage = null;
         _pendingSince = 0;
-        _cpuStage = null;
-        _gpuStage = null;
-        _pendingCpuStage = null;
-        _pendingGpuStage = null;
-        _pendingCpuSince = 0;
-        _pendingGpuSince = 0;
         _smoothedCpuTemp = double.NaN;
         _smoothedGpuTemp = double.NaN;
         _currentSmoothCpuDuty = double.NaN;

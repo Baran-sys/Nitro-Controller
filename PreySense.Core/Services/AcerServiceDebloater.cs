@@ -209,38 +209,6 @@ namespace PreySense.Core.Services
                 .ToList();
         }
 
-        public static List<ServiceStatusInfo> GetServicesStatus()
-        {
-            var list = new List<ServiceStatusInfo>();
-            var allNames = GetAllAcerServiceNames();
-            foreach (var name in allNames)
-            {
-                try
-                {
-                    using var sc = new ServiceController(name);
-                    list.Add(new ServiceStatusInfo
-                    {
-                        ServiceName = name,
-                        DisplayName = sc.DisplayName,
-                        IsInstalled = true,
-                        IsRunning = sc.Status == ServiceControllerStatus.Running,
-                        StartType = sc.StartType
-                    });
-                }
-                catch
-                {
-                    list.Add(new ServiceStatusInfo
-                    {
-                        ServiceName = name,
-                        DisplayName = name,
-                        IsInstalled = false,
-                        IsRunning = false
-                    });
-                }
-            }
-            return list;
-        }
-
         public static bool AreAllServicesDisabled()
         {
             var allNames = GetAllAcerServiceNames();
@@ -642,20 +610,6 @@ namespace PreySense.Core.Services
             catch (Exception ex)
             {
                 AppLogger.Log($"AcerServiceDebloater: Failed to write configuration state: {ex.Message}");
-            }
-        }
-
-        /// <summary>Reads the JSON preference. Returns false if config cannot be loaded.</summary>
-        public static bool GetSavedState()
-        {
-            try
-            {
-                return Configuration.ConfigurationService.Instance.GetCurrent().General.AcerServicesDebloated;
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Log($"AcerServiceDebloater: Failed to read configuration state: {ex.Message}");
-                return false;
             }
         }
 

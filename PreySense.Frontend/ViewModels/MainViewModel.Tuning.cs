@@ -87,15 +87,6 @@ namespace PreySense.Frontend.ViewModels
             _ => (CustomQuietGpuCore, CustomQuietGpuMemory)
         };
 
-        public (int Core, int Memory) GpuClocksForModeIndex(int modeIndex) => modeIndex switch
-        {
-            0 => (CustomEcoGpuCore, CustomEcoGpuMemory),
-            1 => (CustomQuietGpuCore, CustomQuietGpuMemory),
-            2 => (CustomBalancedGpuCore, CustomBalancedGpuMemory),
-            3 => (CustomPerfGpuCore, CustomPerfGpuMemory),
-            _ => (CustomTurboGpuCore, CustomTurboGpuMemory)
-        };
-
         public void SetGpuClocksForModeIndex(int modeIndex, int core, int memory)
         {
             int c = Math.Clamp(core, PreySense.Gpu.NvidiaGpuControl.MinCoreOffset, PreySense.Gpu.NvidiaGpuControl.MaxCoreOffset);

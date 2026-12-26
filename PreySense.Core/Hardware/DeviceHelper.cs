@@ -33,8 +33,6 @@ namespace PreySense.Helpers
         private const uint DICS_ENABLE = 0x00000001;
         private const uint DICS_DISABLE = 0x00000002;
         private const uint DICS_PROPCHANGE = 0x00000003;
-        private const uint DICS_START = 0x00000004;
-        private const uint DICS_STOP = 0x00000005;
         private const uint DICS_FLAG_GLOBAL = 0x00000001;
         private const uint DIGCF_PRESENT = 0x00000002;
 
@@ -470,26 +468,6 @@ namespace PreySense.Helpers
                     || desc.Contains("B5", StringComparison.OrdinalIgnoreCase)))
                 return DiscreteGpuVendor.IntelArc;
 
-            return DiscreteGpuVendor.None;
-        }
-
-        /// <summary>
-        /// Detects the primary discrete GPU vendor installed in this laptop via pure User32 EnumDisplayDevices.
-        /// </summary>
-        public static DiscreteGpuVendor DetectDiscreteGpuVendor()
-        {
-            try
-            {
-                var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
-                for (uint i = 0; EnumDisplayDevices(null, i, ref dd, 0); i++)
-                {
-                    var vendor = ClassifyDiscreteGpuVendor(dd.DeviceID, dd.DeviceString);
-                    if (vendor != DiscreteGpuVendor.None)
-                        return vendor;
-                    dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf<DISPLAY_DEVICE>() };
-                }
-            }
-            catch { }
             return DiscreteGpuVendor.None;
         }
 

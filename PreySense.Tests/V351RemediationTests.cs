@@ -242,20 +242,6 @@ public class V351RemediationTests
             PreySense.Helpers.DeviceHelper.ClassifyDiscreteGpuVendor(@"PCI\VEN_8086&DEV_46A6", "Intel(R) Iris(R) Xe Graphics"));
     }
 
-    [TestMethod]
-    public void OpenRgbSdkClient_BuildPacketHeader_EncodesMagicAndLittleEndianFields()
-    {
-        byte[] hdr = PreySense.Core.Rgb.OpenRgbSdkClient.BuildPacketHeader(2, 50, 10);
-        Assert.HasCount(16, hdr);
-        Assert.AreEqual((byte)'O', hdr[0]);
-        Assert.AreEqual((byte)'R', hdr[1]);
-        Assert.AreEqual((byte)'G', hdr[2]);
-        Assert.AreEqual((byte)'B', hdr[3]);
-        Assert.AreEqual(2u, BitConverter.ToUInt32(hdr, 4));
-        Assert.AreEqual(50u, BitConverter.ToUInt32(hdr, 8));
-        Assert.AreEqual(10u, BitConverter.ToUInt32(hdr, 12));
-    }
-
     private sealed class FakeByteMemory : IPhysicalMemoryByteAccess
     {
         private readonly Dictionary<ulong, byte> _mem = new();

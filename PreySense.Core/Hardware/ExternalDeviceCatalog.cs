@@ -185,16 +185,6 @@ public static class ExternalDeviceCatalog
         }
     }
 
-    public static void ReloadDefault()
-    {
-        lock (Gate)
-        {
-            _defaultLoaded = false;
-            _entries = [];
-            EnsureDefaultLoadedLocked();
-        }
-    }
-
     private static void EnsureDefaultLoadedLocked()
     {
         if (_defaultLoaded)

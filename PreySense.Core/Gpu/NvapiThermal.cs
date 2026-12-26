@@ -16,7 +16,6 @@ public static class NvapiThermal
     private static readonly byte[] ChannelRequest = new byte[0x34c8];
     private static readonly uint[] SensorIds = { 0xad0a90, 0xad0a94, 0xad0a98, 0xad0a9c, 0xad0aa0, 0xad0aa4 };
     private static bool _initialized;
-    private static IntPtr _gpu;
     private static Read? _readSensors, _readChannels;
 
     private static void EnsureInitialized()
@@ -30,7 +29,6 @@ public static class NvapiThermal
             if (initialize == IntPtr.Zero || enumerate == IntPtr.Zero || Marshal.GetDelegateForFunctionPointer<Initialize>(initialize)() != 0) return;
             var handles = new IntPtr[64];
             if (Marshal.GetDelegateForFunctionPointer<Enumerate>(enumerate)(handles, out int count) != 0 || count == 0) return;
-            _gpu = handles[0];
             var sensors = Query(0x2eb3c140);
             var channels = Query(0x65fe3aad);
             if (sensors != IntPtr.Zero) _readSensors = Marshal.GetDelegateForFunctionPointer<Read>(sensors);

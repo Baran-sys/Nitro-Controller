@@ -21,11 +21,6 @@ namespace PreySense.Overlay
             _ => empty
         };
 
-        public static bool Is(string name)
-        {
-            return Get(name) == 1;
-        }
-
         public static string GetString(string name, string empty = "") => name switch
         {
             "overlay_pos_horizontal" => Cfg.Overlay.PositionHorizontal,
@@ -103,11 +98,6 @@ namespace PreySense.Overlay
         public static bool IsOverlay()
         {
             return Cfg.Overlay.Enabled;
-        }
-
-        public static bool IsOverlayGameOnly()
-        {
-            return false;
         }
 
         public static bool ShouldRunOverlay()

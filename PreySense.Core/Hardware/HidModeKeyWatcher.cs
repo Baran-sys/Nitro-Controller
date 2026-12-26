@@ -119,9 +119,6 @@ namespace PreySense
                 || path.EndsWith(@"\mou", StringComparison.OrdinalIgnoreCase);
         }
 
-        public static bool IsModeKeyReport(byte[] buffer, int length) =>
-            ClassifyReport(buffer, length) == HotkeyKind.Mode;
-
         /// <summary>
         /// Formats up to the first 8 bytes of a HID report as uppercase space-separated hex
         /// (e.g. "04 85 FF"), trimming trailing 0x00 padding bytes while keeping at least 1 byte

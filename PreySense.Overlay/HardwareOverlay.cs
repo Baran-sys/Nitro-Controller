@@ -98,8 +98,6 @@ namespace PreySense.Overlay
         private EtwFpsMonitor? _fps;
         private volatile int _currentFps = -1;
         private volatile int _currentOnePercentLowFps = -1;
-        private volatile int _currentPointOnePercentLowFps = -1;
-        private float _currentFrameTimeMs = float.NaN;
         private long _fpsZeroSinceTick;
         private long _fpsPositiveSinceTick;
         private bool _fpsWasVisible;
@@ -112,10 +110,8 @@ namespace PreySense.Overlay
         private int _shownPid;
         private int _classifiedPid;
         private string? _classifiedProcessName;
-        private bool _fgDesktop;
         private bool _wasOwnWindow;
         private bool _keepOverlayAfterUiHide;
-        private const int MinGameFps = 6;
         private string[] _columnCpu = [];
         private readonly List<(string Metric, bool Gpu)> _graphMetrics = new();
         private string[] _columnGpu = [];
@@ -313,8 +309,6 @@ namespace PreySense.Overlay
                 fps.FlushPendingFrames();
                 var stats = fps.SampleFrameStats();
                 _currentOnePercentLowFps = double.IsFinite(stats.OnePercentLowFps) && stats.OnePercentLowFps > 0 ? (int)Math.Round(stats.OnePercentLowFps) : -1;
-                _currentPointOnePercentLowFps = double.IsFinite(stats.PointOnePercentLowFps) && stats.PointOnePercentLowFps > 0 ? (int)Math.Round(stats.PointOnePercentLowFps) : -1;
-                _currentFrameTimeMs = double.IsFinite(stats.AvgFrameTimeMs) ? (float)stats.AvgFrameTimeMs : float.NaN;
                 double sample = double.IsFinite(stats.Fps) ? stats.Fps : fps.SampleFps();
                 double? value = double.IsFinite(sample) && sample >= 0 ? sample : null;
                 return new(value, value > 0 ? 1000d / value : null, fps.TargetPid > 0 ? fps.TargetPid : null);
@@ -594,8 +588,6 @@ namespace PreySense.Overlay
         {
             _currentFps = -1;
             _currentOnePercentLowFps = -1;
-            _currentPointOnePercentLowFps = -1;
-            _currentFrameTimeMs = float.NaN;
             _fpsZeroSinceTick = 0;
             _fpsPositiveSinceTick = 0;
             _fpsWasVisible = false;

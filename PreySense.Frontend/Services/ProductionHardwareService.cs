@@ -710,12 +710,6 @@ namespace PreySense.Frontend.Services
             _wmi.SetRgbMode(mode, r, g, b, brightness, speed, direction);
         }
 
-        public void SetRgbSpeed(byte speed)
-        {
-            LightingEngine.SetSpeed(speed);
-            _wmi.SetSpeed(speed);
-        }
-
         public void SetRgbBrightness(byte brightness)
         {
             byte scaled = (byte)Math.Clamp((int)brightness, 0, 100);

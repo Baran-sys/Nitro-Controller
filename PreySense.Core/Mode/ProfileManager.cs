@@ -171,31 +171,5 @@ namespace PreySense.Mode
                 return false;
             }
         }
-
-        public static void ClearUserProfileValues(byte mode)
-        {
-            try
-            {
-                Store.Update(cfg =>
-                {
-                    var modeCfg = GetModeTuningConfig(cfg, mode);
-                    modeCfg.CpuPl1Watts = null;
-                    modeCfg.CpuPl2Watts = null;
-                    modeCfg.TauSeconds = null;
-                    modeCfg.CpuBoost = null;
-                    modeCfg.CpuBoostMode = null;
-                    modeCfg.GpuWatts = null;
-                    modeCfg.GpuDeltaWatts = null;
-                    modeCfg.GpuDynamicBoostWatts = null;
-                    modeCfg.PlatformPowerOffsetWatts = null;
-                    modeCfg.ApplyCpuLimits = false;
-                    modeCfg.ApplyGpuLimits = false;
-                });
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Log($"ProfileManager: Failed to clear user profile values for mode 0x{mode:X2}: {ex.Message}");
-            }
-        }
     }
 }

@@ -16,7 +16,6 @@ namespace PreySense.Frontend.Views;
 
 public partial class FanCurveWindow : Window
 {
-    private static readonly byte[] Modes = [6, 0, 1, 4, 5];
     private readonly Dictionary<byte, FanCurveProfile> _drafts = new();
     private readonly List<int> _visibleStageIndices = new();
     private int[] _dutyValues = Array.Empty<int>();

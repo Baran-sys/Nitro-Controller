@@ -63,8 +63,6 @@ namespace PreySense.Frontend.ViewModels
             OnPropertyChanged(nameof(HasDiagnosticMessage));
         }
 
-        private void CancelDiagnosticAutoDismiss() { }
-
         private void TrySurfaceDiagnosticAsToast(string message)
         {
             if (string.IsNullOrWhiteSpace(message) || _disposed || _isRestoringSession || _hw is MockHardwareService)

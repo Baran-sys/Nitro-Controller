@@ -132,30 +132,12 @@ namespace PreySense.Rgb
             set { lock (_lock) _activeBrushColor = value; }
         }
 
-        /// <summary>
-        /// Signals that a direct user lighting write occurred, cancelling any pending static mode-flash restore.
-        /// </summary>
-        public void InvalidateStaticFlash() => Interlocked.Increment(ref _lightingGeneration);
-
         public CustomLightingEffectsEngine(WmiController wmi)
         {
             _wmi = wmi;
             for (int i = 0; i < 4; i++)
             {
                 _zoneColors[i] = _wmi.ZoneColors[i];
-            }
-        }
-
-        public void SetParameters(byte brightness, int speed, Color activeBrush)
-        {
-            lock (_lock)
-            {
-                _brightness = Math.Clamp(brightness, (byte)0, (byte)100);
-                _speed = Math.Clamp(speed, 0, 100);
-                if (!activeBrush.IsEmpty)
-                {
-                    _activeBrushColor = activeBrush;
-                }
             }
         }
 

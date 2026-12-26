@@ -239,26 +239,6 @@ public sealed class CpuTelemetryReader : IDisposable
     }
 
     /// <summary>
-    /// Reads the live CPU thermal throttle limit (TjMax - TCC offset) from MSR 0x1A2.
-    /// </summary>
-    public int? ReadThrottleLimitCelsius()
-    {
-        lock (_syncLock)
-        {
-            if (!_backend.IsInitialized) return _lastThrottleLimitCelsius;
-
-            if (_backend.ReadMsr(MSR_TEMPERATURE_TARGET, out ulong targetRaw))
-            {
-                int? throttleLimit = IntelCpuTemperature.DecodeThrottleLimitCelsius(targetRaw);
-                if (throttleLimit.HasValue)
-                    _lastThrottleLimitCelsius = throttleLimit.Value;
-            }
-
-            return _lastThrottleLimitCelsius;
-        }
-    }
-
-    /// <summary>
     /// Reads CPU requested Core Voltage (VID) explicitly via IA32_PERF_STATUS (MSR 0x198 bits [47:32]), scaled by 1/8192V.
     /// Can target a specific logical core via affinity pinning if provided.
     /// </summary>

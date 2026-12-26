@@ -23,11 +23,6 @@ namespace PreySense
             return _enek.SetLogoLighting(mode, color, brightness, speed);
         }
 
-        public bool TurnOff()
-        {
-            return SetLogoLighting(0, Color.Black, 0, 1);
-        }
-
         public void Dispose()
         {
             if (_isDisposed) return;

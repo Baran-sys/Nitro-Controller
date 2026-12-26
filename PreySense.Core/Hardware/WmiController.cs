@@ -30,7 +30,6 @@ namespace PreySense.Helpers
             Array.AsReadOnly(new byte[] { 0x06, 0x00, 0x01, 0x04 });
         private bool? _dustDefenderSupported;
         private ulong? _resolvedGpuTempSensorId;
-        private System.Collections.Generic.IReadOnlyList<AcerSensorId>? _cachedSupportedSensors;
         private System.Collections.Generic.IReadOnlyList<AcerFanChannel>? _cachedDiscoveredFans;
         private AcerFirmwareProfile? _cachedFirmwareProfile;
         private readonly Lazy<AcerEcHidClient> _ecHidClient = new(() => new AcerEcHidClient(), true);
@@ -172,7 +171,6 @@ namespace PreySense.Helpers
                 _wmiSupportedMaskConfirmed = false;
                 _dustDefenderSupported = null;
                 _resolvedGpuTempSensorId = null;
-                _cachedSupportedSensors = null;
                 _cachedDiscoveredFans = null;
                 _cachedFirmwareProfile = null;
             }
@@ -379,29 +377,6 @@ namespace PreySense.Helpers
             ApplyLightingMode(mode);
         }
 
-        public void SetCachedRgbState(int mode, byte r, byte g, byte b, byte brightness, byte speed, byte direction, Color[] colors)
-        {
-            _lastMode = mode;
-            _lastR = r; _lastG = g; _lastB = b;
-            _brightness = brightness;
-            _speed = speed;
-            _direction = direction;
-            if (colors != null && colors.Length >= 4)
-                _zoneColors = colors;
-        }
-
-        public void ApplyRgbState()
-        {
-            if (_lastMode == 0)
-            {
-                ApplyZoneLighting();
-            }
-            else
-            {
-                ApplyLightingMode(_lastMode);
-            }
-        }
-
 
 
 
@@ -456,23 +431,6 @@ namespace PreySense.Helpers
         {
             _speed = speed;
             ApplyLightingMode(_lastMode);
-        }
-
-        public void SetDirection(byte direction)
-        {
-            _direction = direction;
-            ApplyLightingMode(_lastMode);
-        }
-
-        public void SetStaticColor(byte r, byte g, byte b, byte brightness)
-        {
-            _lastR = r; _lastG = g; _lastB = b;
-            _brightness = (byte)Math.Clamp((int)brightness, 0, 100);
-            _lastMode = 0;
-            Color c = Color.FromArgb(r, g, b);
-            for (int i = 0; i < 4; i++)
-                _zoneColors[i] = c;
-            ApplyZoneLighting();
         }
 
         public void SetLogoLighting(int mode, byte r, byte g, byte b, byte brightness, byte speed, bool enabled = true)
@@ -644,41 +602,6 @@ namespace PreySense.Helpers
         }
 
 
-
-        public readonly record struct ThermalSnapshot(int CpuTemp, int GpuTemp, int CpuRpm, int GpuRpm);
-
-        /// <summary>
-        /// One WMI parameter object and one lock for the four live thermal sensors.
-        /// </summary>
-        public ThermalSnapshot ReadThermalSensors(bool includeTemperatures = true, bool readCpuRpm = true, bool readGpuRpm = true)
-        {
-            lock (_lock)
-            {
-                try
-                {
-                    var obj = GetWmiObject();
-                    if (obj == null)
-                        return new ThermalSnapshot(-1, -1, -1, -1);
-
-                    using var inParams = obj.GetMethodParameters(AcerWmi.GamingMethods.GetSystemInfo);
-                    int cpuTemp = includeTemperatures ? ReadSensor(obj, inParams, AcerWmi.Sensors.CpuTemperature) : -1;
-                    if (_cachedObj is null)
-                        return new ThermalSnapshot(cpuTemp, -1, -1, -1);
-                    // GPU temperature comes from NVIDIA NVML/NVAPI; report -1 (unavailable) rather than a bogus 0°C.
-                    int gpuTemp = -1;
-                    int cpuRpm = readCpuRpm ? RoundToNearest100(ReadSensor(obj, inParams, AcerWmi.Sensors.CpuFanRpm)) : -1;
-                    if (_cachedObj is null)
-                        return new ThermalSnapshot(cpuTemp, gpuTemp, cpuRpm, -1);
-                    int gpuRpm = readGpuRpm ? RoundToNearest100(ReadSensor(obj, inParams, AcerWmi.Sensors.GpuFanRpm)) : -1;
-                    return new ThermalSnapshot(cpuTemp, gpuTemp, cpuRpm, gpuRpm);
-                }
-                catch
-                {
-                    InvalidateCache();
-                    return new ThermalSnapshot(-1, -1, -1, -1);
-                }
-            }
-        }
 
         /// <summary>
         /// Reads exact unrounded tachometer RPMs for CPU and GPU fans directly from Acer WMI sensors.
@@ -1220,14 +1143,6 @@ namespace PreySense.Helpers
             return true;
         }
 
-        public byte GetPowerProfile()
-        {
-            if (TryGetPowerProfileWmi(out byte wmiMode))
-                return wmiMode;
-
-            return 0x01;
-        }
-
         public bool TryGetPowerProfile(out byte mode)
         {
             if (TryGetPowerProfileWmi(out mode))
@@ -1348,7 +1263,6 @@ namespace PreySense.Helpers
 
                 var (success, rawMask) = SendCommand(AcerWmi.GamingMethods.GetSystemInfo, AcerWmi.Sensors.SupportedSensorsQuery);
                 var sensors = success ? AcerSensorDiscovery.DecodeSupportedSensorMask(rawMask) : Array.Empty<AcerSensorId>();
-                _cachedSupportedSensors = sensors;
                 _cachedDiscoveredFans = AcerSensorDiscovery.DiscoverFans(sensors);
                 return _cachedDiscoveredFans;
             }
@@ -1528,11 +1442,6 @@ namespace PreySense.Helpers
             ulong? status = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, 0x88401ul);
             if (!status.HasValue) throw new InvalidOperationException("Keyboard timeout: N/A.");
             return status != 0x80000ul && status != 0;
-        }
-
-        public void SetLedTimeout(bool enabled)
-        {
-            SetLedTimeoutSeconds(enabled ? 30 : 0);
         }
 
         public void SetLedTimeoutSeconds(int seconds)

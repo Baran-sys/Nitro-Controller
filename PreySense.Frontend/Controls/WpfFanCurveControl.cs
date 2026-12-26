@@ -276,14 +276,6 @@ public sealed class WpfFanCurveControl : FrameworkElement
         values[index] = Math.Clamp(duty, min, max);
     }
 
-    public static (int Min, int Max) DutyBounds(int[] values, int index)
-    {
-        if (values is null || index < 0 || index >= values.Length) return (0, 100);
-        int min = index == 0 ? 0 : values[index - 1];
-        int max = index == values.Length - 1 ? 100 : values[index + 1];
-        return min <= max ? (min, max) : (max, min);
-    }
-
     public static void SetTemperature(int[] temperatures, int index, int celsius)
     {
         if (temperatures is null || index < 0 || index >= temperatures.Length) return;
@@ -316,15 +308,6 @@ public sealed class WpfFanCurveControl : FrameworkElement
         if (r.Height <= 0) return 0;
         double t = (r.Bottom - y) / r.Height;
         return (int)Math.Round(Math.Clamp(t, 0, 1) * 100.0);
-    }
-
-    /// <summary>Raise any descending duties so the visible curve stays nondecreasing.</summary>
-    public static void EnforceNondecreasing(int[] values)
-    {
-        if (values is null || values.Length == 0) return;
-        values[0] = Math.Clamp(values[0], 0, 100);
-        for (int i = 1; i < values.Length; i++)
-            values[i] = Math.Clamp(values[i], values[i - 1], 100);
     }
 
     private bool BeginPointEdit(Point p)

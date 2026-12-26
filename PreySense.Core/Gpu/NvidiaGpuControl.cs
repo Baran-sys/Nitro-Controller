@@ -117,35 +117,6 @@ namespace PreySense.Gpu
             }
         }
 
-        /// <summary>
-        /// True when something other than this process is using the discrete GPU
-        /// (or an active display is directly driven by it).
-        /// A powered-off or unconsumed GPU is left in D3/RTD3: NVML is released and not opened.
-        /// </summary>
-        public bool IsDiscreteGpuInUse()
-        {
-            if (!IsNvidiaPnpAwake())
-            {
-                ClearRtd3SleepBackoff();
-                NvmlHelper.Shutdown();
-                return false;
-            }
-            if (IsInRtd3SleepBackoff())
-            {
-                NvmlHelper.Shutdown();
-                return false;
-            }
-            if (GetGpuState(out _) != GpuState.Active)
-            {
-                NvmlHelper.Shutdown();
-                return false;
-            }
-            return IsGpuConsumedOrStartRtd3Backoff();
-        }
-
-        private static bool IsIdlePerformanceState(PerformanceStateId state)
-            => state is >= PerformanceStateId.P8_HDVideoPlayback and <= PerformanceStateId.Undefined;
-
         private bool HasUserGpuClient()
         {
             if (!IsValid || _internalGpu is null) return false;

@@ -226,11 +226,6 @@ public sealed class FanGuardHost : IDisposable
         }
     }
 
-    public void SendGracefulShutdown()
-    {
-        TryWriteControlLineSync("BYE\n");
-    }
-
     /// <summary>
     /// Stops the watchdog child process cleanly without disposing the host,
     /// allowing <see cref="TryStart"/> to relaunch it later if custom fan control resumes.

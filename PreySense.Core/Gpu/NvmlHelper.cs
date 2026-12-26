@@ -141,25 +141,6 @@ namespace PreySense.Gpu
             }
         }
 
-        public static int? GetGpuTemperature(uint gpuIndex = 0)
-        {
-            lock (_lock)
-            {
-                Init();
-                if (!_init) return null;
-                try
-                {
-                    if (nvmlDeviceGetHandleByIndex_v2(gpuIndex, out IntPtr device) != NVML_SUCCESS) return null;
-                    if (!_cachedSlowdownTempC.HasValue)
-                        TryCacheSlowdownThresholdLocked(device);
-                    if (nvmlDeviceGetTemperature(device, 0, out uint tempC) != NVML_SUCCESS) return null;
-                    if (tempC == 0 || tempC > 120) return null;
-                    return (int)tempC;
-                }
-                catch { return null; }
-            }
-        }
-
         /// <summary>
         /// Returns the cached GPU slowdown/thermal-target temperature without waking a sleeping dGPU.
         /// </summary>

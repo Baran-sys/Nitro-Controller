@@ -65,7 +65,7 @@ public partial class HardwareOverlay
         var config = LoadDisplayConfiguration();
         HardwareControl.ResetMetrics();
         _active = true; _lastFgPid = 0; _hidden = false;
-        _shownPid = 0; _classifiedPid = 0; _classifiedProcessName = null; _fgDesktop = false;
+        _shownPid = 0; _classifiedPid = 0; _classifiedProcessName = null;
         _wasOwnWindow = false; _keepOverlayAfterUiHide = false;
         _scalePercent = Math.Clamp(config.ScalePercent, MinScalePercent, MaxScalePercent);
         ApplyColors(config); SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
