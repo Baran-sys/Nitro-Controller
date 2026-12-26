@@ -72,6 +72,8 @@ public partial class MainViewModel
     private DateTime? _lastWatchdogRewriteUtc;
     private double _watchdogCpuRefTargetRpm = double.NaN;
     private double _watchdogGpuRefTargetRpm = double.NaN;
+    private OverSpeedAttempt? _lastOverSpeedRewrite;
+    private OverSpeedAttempt? _lastOverSpeedReset;
     private DateTime? _directEcZeroCpuLatchStartUtc;
     private DateTime? _directEcZeroGpuLatchStartUtc;
     private DateTime? _hotZeroRpmLockStartUtc;
@@ -435,6 +437,8 @@ public partial class MainViewModel
         _lastWatchdogRewriteUtc = null;
         _watchdogCpuRefTargetRpm = double.NaN;
         _watchdogGpuRefTargetRpm = double.NaN;
+        _lastOverSpeedRewrite = null;
+        _lastOverSpeedReset = null;
         _directEcZeroCpuLatchStartUtc = null;
         _directEcZeroGpuLatchStartUtc = null;
         _hotZeroRpmLockStartUtc = null;
@@ -1285,6 +1289,7 @@ public partial class MainViewModel
                 && telemetry.CpuTemp < 75
                 && (gpuTemp <= 0 || gpuTemp < 55);
 
+            ForgetOverSpeedAttemptsOnceSettled(telemetry);
             bool forceOverSpeedUnlatch = !_fanFollower.EmergencyActive
                 && !_sentManualZero
                 && !wantManualZero
@@ -1302,6 +1307,19 @@ public partial class MainViewModel
                 telemetry.GpuRpm,
                 minCpuDuty: LowestManualDuty(cal?.Cpu),
                 minGpuDuty: LowestManualDuty(cal?.Gpu));
+            if (forceWatchdogRewrite)
+            {
+                if (AlreadyTriedForOverSpeed(_lastOverSpeedRewrite, nowUtc, cpu, gpu, telemetry))
+                {
+                    forceWatchdogRewrite = false;
+                    _watchdogCpuDivergeStartUtc = null;
+                    _watchdogGpuDivergeStartUtc = null;
+                }
+                else
+                {
+                    _lastOverSpeedRewrite = new OverSpeedAttempt(nowUtc, cpu, gpu, telemetry.CpuRpm, telemetry.GpuRpm);
+                }
+            }
 
             bool forceQuietIdleExitRewrite = _reapplyFanAfterQuietIdleExit && (cpu > 0 || gpu > 0) && !wantManualZero;
             if (forceQuietIdleExitRewrite)
@@ -1843,6 +1861,14 @@ public partial class MainViewModel
         if (_lastOverSpeedUnlatchUtc.HasValue && (nowUtc - _lastOverSpeedUnlatchUtc.Value).TotalSeconds < 15.0)
             return false;
 
+        bool onlyManualLatch = !cpuAutoLatched && !gpuAutoLatched;
+        if (onlyManualLatch && AlreadyTriedForOverSpeed(_lastOverSpeedReset, nowUtc, cpuDuty, gpuDuty, telemetry))
+        {
+            _overSpeedLatchStartUtc = null;
+            return false;
+        }
+        _lastOverSpeedReset = new OverSpeedAttempt(nowUtc, cpuDuty, gpuDuty, telemetry.CpuRpm, telemetry.GpuRpm);
+
         AppLogger.Log($"[FanControl] EC over-speed latch detected (CPU {telemetry.CpuRpm}/{_fanFollower.LastTargetCpuRpm:F0} RPM @{cpuDuty}%, GPU {telemetry.GpuRpm}/{_fanFollower.LastTargetGpuRpm:F0} RPM @{gpuDuty}%); engaging Balanced EC base + Auto reset.");
         if (mode is 0x04 or 0x05 && _runningFanProfile is { SafeQuietIdleBase: true })
         {
@@ -1913,6 +1939,47 @@ public partial class MainViewModel
         fan is { IsCalibrated: true }
             ? Math.Max(1, fan.MinQuietDuty > 0 ? fan.MinQuietDuty : fan.MinStableDuty)
             : 1;
+
+    /// <summary>Duties and fan speeds at the moment a too-fast fan was last rewritten or reset.</summary>
+    private readonly record struct OverSpeedAttempt(DateTime AtUtc, int CpuDuty, int GpuDuty, int CpuRpm, int GpuRpm);
+
+    /// <summary>How long an attempt that did not slow the fans down is held back before it is tried again.</summary>
+    private const double OverSpeedRetrySeconds = 300.0;
+
+    /// <summary>
+    /// The EC can hold the fans above a low duty. If the same correction was already made at about the same duty and
+    /// the fans still run about as fast, repeating it every few seconds changes nothing. A fan that is stopped or too
+    /// slow, a severe over-speed, a new duty and a clearly higher speed are never held back.
+    /// </summary>
+    private bool AlreadyTriedForOverSpeed(
+        OverSpeedAttempt? lastAttempt,
+        DateTime nowUtc,
+        int cpuDuty,
+        int gpuDuty,
+        HardwareTelemetry telemetry)
+    {
+        if (lastAttempt is not { } last || (nowUtc - last.AtUtc).TotalSeconds is < 0.0 or >= OverSpeedRetrySeconds)
+            return false;
+
+        return FanUnchanged(cpuDuty, last.CpuDuty, telemetry.CpuRpm, last.CpuRpm, _fanFollower.LastTargetCpuRpm)
+            && FanUnchanged(gpuDuty, last.GpuDuty, telemetry.GpuRpm, last.GpuRpm, _fanFollower.LastTargetGpuRpm);
+
+        static bool FanUnchanged(int duty, int lastDuty, int rpm, int lastRpm, double targetRpm) =>
+            Math.Abs(duty - lastDuty) <= 2
+            && rpm < SevereOverSpeedRpm
+            && rpm <= lastRpm + 300
+            && (duty == 0 || (rpm > 0 && rpm >= targetRpm - 600.0));
+    }
+
+    private void ForgetOverSpeedAttemptsOnceSettled(HardwareTelemetry telemetry)
+    {
+        if (telemetry.CpuRpm <= _fanFollower.LastTargetCpuRpm + 600.0
+            && telemetry.GpuRpm <= _fanFollower.LastTargetGpuRpm + 600.0)
+        {
+            _lastOverSpeedRewrite = null;
+            _lastOverSpeedReset = null;
+        }
+    }
 
     private bool EvaluateWatchdog(
         DateTime nowUtc,
