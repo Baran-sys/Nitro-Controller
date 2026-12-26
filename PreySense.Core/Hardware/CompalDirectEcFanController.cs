@@ -438,6 +438,13 @@ public sealed class CompalDirectEcFanController : IDisposable
         }
     }
 
+    /// <summary>Why the last <see cref="RestoreAuto"/> failed, or null after a verified release.</summary>
+    public string? LastRestoreError
+    {
+        get { lock (_gate) return _lastRestoreError; }
+    }
+    private string? _lastRestoreError;
+
     /// <summary>Number of orphaned host ECTB (0x01) busy locks recovered while ECTE (0x02) was idle.</summary>
     public int StaleBusyRecoveryCount => Volatile.Read(ref _staleBusyRecoveryCount);
     private int _staleBusyRecoveryCount;
@@ -887,6 +894,51 @@ public sealed class CompalDirectEcFanController : IDisposable
         }
     }
 
+    private bool TryClearOverrideBitLocked(string fan, ushort flagsXram, out string? failure)
+    {
+        if (!ReadEcXramByteLocked(flagsXram, out byte flags, out string? readError))
+        {
+            failure = $"{fan} flags read: {readError}";
+            return false;
+        }
+
+        failure = null;
+        byte cleared = (byte)(flags & ~DirectOverrideBit);
+        if (cleared == flags)
+            return true;
+
+        if (!WriteEcXramByteViaMailboxLocked(flagsXram, cleared, out string? writeError))
+            failure = $"{fan} flags write: {writeError}";
+        else if (!ReadEcXramByteLocked(flagsXram, out byte post, out string? verifyError))
+            failure = $"{fan} flags verify: {verifyError}";
+        else if ((post & DirectOverrideBit) != 0)
+            failure = $"{fan} override bit still set (0x{flags:X2} -> 0x{post:X2})";
+        return failure is null;
+    }
+
+    private bool TryRestoreInitLocked(out string? failure)
+    {
+        failure = null;
+        ulong address = _mmioBase + CompalEcMmioReader.OffsetControlFlags;
+        if (!_memory.ReadPhysicalByte(address, out byte controlFlags))
+        {
+            failure = "INIT read failed";
+            return false;
+        }
+
+        byte restored = (byte)(controlFlags | InitAutoBit);
+        if (restored == controlFlags)
+            return true;
+
+        if (!_memory.WritePhysicalByte(address, restored))
+            failure = "INIT write failed";
+        else if (!_memory.ReadPhysicalByte(address, out byte post))
+            failure = "INIT verify read failed";
+        else if ((post & InitAutoBit) == 0)
+            failure = $"INIT still 0 (0x{controlFlags:X2} -> 0x{post:X2})";
+        return failure is null;
+    }
+
     private bool RestoreAutoLocked(out string? error)
     {
         error = null;
@@ -897,44 +949,14 @@ public sealed class CompalDirectEcFanController : IDisposable
         // a single failed write must NEVER clear _overrideActive and leave INIT=0 / 0 RPM latched.
         const int maxAttempts = 3;
         bool verifiedClean = false;
+        string failures = string.Empty;
 
         for (int attempt = 1; attempt <= maxAttempts; attempt++)
         {
-            bool cpuCleared = false;
-            if (ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte cpuFlags, out _))
-            {
-                byte cleared = (byte)(cpuFlags & ~DirectOverrideBit);
-                if (cleared == cpuFlags)
-                    cpuCleared = true;
-                else if (WriteEcXramByteViaMailboxLocked(_profile.CpuFlagsXram, cleared, out _)
-                    && ReadEcXramByteLocked(_profile.CpuFlagsXram, out byte postCpu, out _)
-                    && (postCpu & DirectOverrideBit) == 0)
-                    cpuCleared = true;
-            }
-
-            bool gpuCleared = false;
-            if (ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gpuFlags, out _))
-            {
-                byte cleared = (byte)(gpuFlags & ~DirectOverrideBit);
-                if (cleared == gpuFlags)
-                    gpuCleared = true;
-                else if (WriteEcXramByteViaMailboxLocked(_profile.GpuFlagsXram, cleared, out _)
-                    && ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte postGpu, out _)
-                    && (postGpu & DirectOverrideBit) == 0)
-                    gpuCleared = true;
-            }
-
-            bool initRestored = false;
-            if (_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte controlFlags))
-            {
-                byte restored = (byte)(controlFlags | InitAutoBit);
-                if (restored == controlFlags)
-                    initRestored = true;
-                else if (_memory.WritePhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, restored)
-                    && _memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte postCtrl)
-                    && (postCtrl & InitAutoBit) != 0)
-                    initRestored = true;
-            }
+            bool cpuCleared = TryClearOverrideBitLocked("CPU", _profile.CpuFlagsXram, out string? cpuFailure);
+            bool gpuCleared = TryClearOverrideBitLocked("GPU", _profile.GpuFlagsXram, out string? gpuFailure);
+            bool initRestored = TryRestoreInitLocked(out string? initFailure);
+            failures = string.Join("; ", new[] { cpuFailure, gpuFailure, initFailure }.Where(f => f is not null));
 
             if (cpuCleared && gpuCleared && initRestored)
             {
@@ -950,13 +972,15 @@ public sealed class CompalDirectEcFanController : IDisposable
         _lastVerifiedGpuLevel = null;
         if (verifiedClean)
         {
+            _lastRestoreError = null;
             _overrideActive = false;
             return true;
         }
 
         // Keep _overrideActive = true so subsequent ticks/restores keep retrying until EC truly releases INIT=1.
         _overrideActive = true;
-        error = "Failed to verify Direct-EC Auto restore (INIT=1 / override bits clear) after retries.";
+        error = $"Failed to verify Direct-EC Auto restore after {maxAttempts} attempts: {failures}.";
+        _lastRestoreError = error;
         return false;
     }
 
