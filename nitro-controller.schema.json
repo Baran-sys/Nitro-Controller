@@ -43,6 +43,11 @@
           "type": "boolean",
           "description": "Enables optional driver-based tuning controls; this is not a measured hardware state.",
           "title": "Hardware Tuning Enabled"
+        },
+        "ShowAdvancedSettings": {
+          "type": "boolean",
+          "description": "True if the settings window lists the advanced settings too.",
+          "title": "Show Advanced Settings"
         }
       },
       "title": "General"

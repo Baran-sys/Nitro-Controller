@@ -14,118 +14,39 @@
         FontFamily="{StaticResource AppFontFamily}"
         ResizeMode="NoResize">
 
-    <Window.Resources>
-        <!-- WinUI 3 style collapsible settings group card -->
-        <Style x:Key="SettingsGroupExpanderStyle" TargetType="{x:Type Expander}">
-            <Setter Property="Margin" Value="0,0,0,7"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
-            <Setter Property="Background" Value="{DynamicResource CardBgBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderMainBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="{x:Type Expander}">
-                        <Border Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
-                                SnapsToDevicePixels="True">
-                            <StackPanel>
-                                <ToggleButton x:Name="HeaderToggle"
-                                              IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
-                                              Focusable="False"
-                                              Cursor="Hand"
-                                              Background="Transparent"
-                                              BorderThickness="0"
-                                              HorizontalContentAlignment="Stretch">
-                                    <ToggleButton.Template>
-                                        <ControlTemplate TargetType="{x:Type ToggleButton}">
-                                            <Border x:Name="HeaderBorder"
-                                                    Background="Transparent"
-                                                    CornerRadius="5"
-                                                    Padding="12,10,12,10">
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <Path Grid.Column="0"
-                                                          Data="{Binding Tag, RelativeSource={RelativeSource AncestorType=Expander}}"
-                                                          Width="15" Height="15"
-                                                          Stretch="Uniform"
-                                                          Fill="{DynamicResource IconForegroundBrush}"
-                                                          Opacity="0.88"
-                                                          VerticalAlignment="Center"
-                                                          Margin="0,0,11,0"/>
-                                                    <ContentPresenter Grid.Column="1"
-                                                                      ContentSource="Content"
-                                                                      VerticalAlignment="Center"/>
-                                                    <Path x:Name="Chevron"
-                                                          Grid.Column="2"
-                                                          Data="M 0,1 L 4.5,5.5 L 9,1"
-                                                          Width="10" Height="7"
-                                                          Stretch="Uniform"
-                                                          Stroke="{DynamicResource TextSecondaryBrush}"
-                                                          StrokeThickness="1.4"
-                                                          StrokeStartLineCap="Round"
-                                                          StrokeEndLineCap="Round"
-                                                          StrokeLineJoin="Round"
-                                                          VerticalAlignment="Center"
-                                                          Margin="10,0,2,0"/>
-                                                </Grid>
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="HeaderBorder" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
-                                                    <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource TextPrimaryBrush}"/>
-                                                </Trigger>
-                                                <Trigger Property="IsChecked" Value="True">
-                                                    <Setter TargetName="Chevron" Property="Data" Value="M 0,5.5 L 4.5,1 L 9,5.5"/>
-                                                    <Setter TargetName="HeaderBorder" Property="CornerRadius" Value="5,5,0,0"/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </ToggleButton.Template>
-                                    <ContentPresenter ContentSource="Header"/>
-                                </ToggleButton>
-
-                                <Border x:Name="ExpandSite"
-                                        Visibility="Collapsed"
-                                        BorderBrush="{DynamicResource BorderSecondBrush}"
-                                        BorderThickness="0,1,0,0"
-                                        Padding="6,6,6,8">
-                                    <ContentPresenter ContentSource="Content"/>
-                                </Border>
-                            </StackPanel>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsExpanded" Value="True">
-                                <Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
 
     <Border Style="{DynamicResource AppWindowShellStyle}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto"/> <!-- Row 0: Custom Title Bar -->
-                <RowDefinition Height="Auto"/> <!-- Row 1: Settings Content -->
+                <RowDefinition Height="Auto"/> <!-- Row 1: Search -->
+                <RowDefinition Height="Auto"/> <!-- Row 2: Settings Content -->
             </Grid.RowDefinitions>
 
             <!-- Custom Title Bar -->
             <controls:WindowTitleBar Grid.Row="0" Title="Settings"/>
 
+            <!-- Search covers every setting, including the advanced ones that are hidden -->
+            <Grid Grid.Row="1" Margin="12,8,12,0">
+                <TextBox x:Name="SearchBox" Style="{StaticResource CompactValueTextBoxStyle}"
+                         Width="Auto" Height="32" Padding="5,3" HorizontalContentAlignment="Left"
+                         AutomationProperties.Name="Search settings"
+                         TextChanged="SearchBox_TextChanged"/>
+                <TextBlock x:Name="SearchPlaceholder" Text="Search settings" Margin="13,0,0,0" VerticalAlignment="Center"
+                           IsHitTestVisible="False" Foreground="{DynamicResource TextSecondaryBrush}"/>
+            </Grid>
+
             <!-- Content Area with collapsible dropdown groups -->
-            <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Margin="{StaticResource WindowContentMargin}">
+            <ScrollViewer x:Name="SettingsScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel x:Name="SettingsGroups" Margin="{StaticResource WindowContentMargin}">
                     <ProgressBar Height="2" IsIndeterminate="True" Margin="0,0,0,6"
                                  Foreground="{DynamicResource AccentBrush}" Background="Transparent" BorderThickness="0"
                                  Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
+
+                    <controls:SettingSwitchRow x:Name="ShowAdvancedRow" Title="Show Advanced Settings" Margin="0,0,0,6"
+                                               ToolTip="Also list tuning, diagnostics, and other special settings, in every window. Hidden settings keep working."/>
+                    <TextBlock x:Name="NoSearchResults" Text="No settings found." Visibility="Collapsed" Margin="4,6,4,12"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
 
                     <!-- Group 1: General & Appearance (Expanded by default) -->
                     <Expander Style="{StaticResource SettingsGroupExpanderStyle}"
@@ -185,7 +106,7 @@
                                                       ToolTip="Enable Windows DWM translucent blur backdrop across all Nitro-Controller windows, dropdowns, tooltips, toasts, and tray menus."
                                                       IsChecked="{Binding IsGlassEffectEnabled, Mode=TwoWay}"/>
 
-                            <StackPanel Visibility="{Binding IsGlassEffectEnabled, Converter={StaticResource BoolToVis}}">
+                            <StackPanel services:SettingsFilter.IsAdvanced="True" Visibility="{Binding IsGlassEffectEnabled, Converter={StaticResource BoolToVis}}">
                                 <controls:SettingDropdownRow Title="Blur Style"
                                                              ToolTip="Choose the Windows DWM blur material: Acrylic (frosted glass), Mica / Mica Alt (Win11 wallpaper tint), or Aero Blur (clear glass)."
                                                              DropdownWidth="190"
@@ -249,7 +170,7 @@
                                         Height="22" Padding="8,0" Margin="8,0,0,0" FontSize="11"/>
                             </Grid>
 
-                            <controls:SettingActionRow Title="Battery Calibration"
+                            <controls:SettingActionRow Title="Battery Calibration" services:SettingsFilter.IsAdvanced="True"
                                                        ActionText="{Binding BatteryCalibrationActionText}"
                                                        ToolTip="Run Acer firmware battery gauge calibration (keeps system awake until finished; requires AC adapter)."
                                                        Command="{Binding ToggleBatteryCalibrationCommand}">
@@ -279,7 +200,7 @@
                                 </TextBlock.Style>
                             </TextBlock>
 
-                            <controls:SettingSliderRow x:Name="UsbChargingSlider" Title="USB Power-Off Charging"
+                            <controls:SettingSliderRow x:Name="UsbChargingSlider" Title="USB Power-Off Charging" services:SettingsFilter.IsAdvanced="True"
                                                        ToolTip="Allow supported USB ports to charge devices while the laptop is off until battery reaches the chosen cutoff."
                                                        Minimum="0" Maximum="30" SmallChange="10" LargeChange="10"
                                                        TickFrequency="10" IsSnapToTickEnabled="True"
@@ -332,15 +253,15 @@
                                                          SelectedItem="{Binding SelectedBatteryPowerModeName, Mode=TwoWay}"
                                                          DropdownWidth="155"/>
 
-                            <controls:SettingSwitchRow Title="Energy Saver on Battery"
+                            <controls:SettingSwitchRow Title="Energy Saver on Battery" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Automatically enable Windows Energy Saver whenever the charger is disconnected."
                                                       IsChecked="{Binding IsBatteryEnergySaverEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
 
-                            <controls:SettingSwitchRow Title="Power-Loss Safe Downgrade"
+                            <controls:SettingSwitchRow Title="Power-Loss Safe Downgrade" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Opt-in: if AC power drops while in Performance or Turbo, immediately switch to Balanced (keeping fan settings) and restore when AC returns."
                                                       IsChecked="{Binding IsAutoDowngradeOnPowerLossEnabled, Mode=TwoWay}"/>
 
-                            <controls:SettingDropdownRow Title="Auto-Hibernate on Battery"
+                            <controls:SettingDropdownRow Title="Auto-Hibernate on Battery" services:SettingsFilter.IsAdvanced="True"
                                                          ToolTip="Automatically hibernate after sleeping on battery for the selected duration to prevent Modern Standby battery drain and backpack overheating."
                                                          ItemsSource="{Binding HibernateAfterBatteryOptions}"
                                                          SelectedItem="{Binding SelectedHibernateAfterBatteryOption, Mode=TwoWay}"
@@ -453,7 +374,7 @@
                                 </controls:SettingSwitchRow.Style>
                             </controls:SettingSwitchRow>
 
-                            <controls:SettingDropdownRow Title="Battery Backlight Timeout"
+                            <controls:SettingDropdownRow Title="Battery Backlight Timeout" services:SettingsFilter.IsAdvanced="True"
                                                          ToolTip="Separate keyboard backlight idle timeout while running on battery (select Same as AC to inherit your main timeout)."
                                                          ItemsSource="{Binding BatteryBacklightTimeoutOptions}"
                                                          SelectedItem="{Binding SelectedBatteryBacklightTimeoutOption, Mode=TwoWay}"
@@ -499,7 +420,7 @@
                             </StackPanel>
                         </Expander.Header>
                         <StackPanel>
-                            <controls:SettingSwitchRow Title="Keep Awake"
+                            <controls:SettingSwitchRow Title="Keep Awake" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Prevent Windows from putting the screen or system to sleep while enabled."
                                                       IsChecked="{Binding IsKeepAwakeEnabled, Mode=TwoWay}"/>
 
@@ -507,11 +428,11 @@
                                                       ToolTip="Disable the Windows key while gaming to prevent accidental Start menu popups."
                                                       IsChecked="{Binding IsWinKeyLocked, Mode=TwoWay}"/>
 
-                            <controls:SettingSwitchRow Title="Global Hotkey (Ctrl+Alt+P)"
+                            <controls:SettingSwitchRow Title="Global Hotkey (Ctrl+Alt+P)" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Allow toggling Nitro-Controller from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."
                                                       IsChecked="{Binding IsGlobalHotkeyEnabled, Mode=TwoWay}"/>
 
-                            <controls:SettingSwitchRow Title="Global Mode Cycle (Ctrl+Shift+F5)"
+                            <controls:SettingSwitchRow Title="Global Mode Cycle (Ctrl+Shift+F5)" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Cycle performance modes from any external keyboard using Ctrl+Shift+F5 (G-Helper style) with instant OSD toast."
                                                       IsChecked="{Binding IsGlobalModeCycleHotkeyEnabled, Mode=TwoWay}"/>
 
@@ -534,7 +455,7 @@
                                            FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                             </StackPanel>
 
-                            <controls:SettingActionRow Title="Learn Mode Key"
+                            <controls:SettingActionRow Title="Learn Mode Key" services:SettingsFilter.IsAdvanced="True"
                                                        ActionText="{Binding LearnModeKeyActionText}"
                                                        Command="{Binding StartModeKeyLearnCommand}"
                                                        SecondaryActionText="Clear"
@@ -553,11 +474,11 @@
                                                       ToolTip="Show a top-left frosted glass media player card when media keys are pressed."
                                                       IsChecked="{Binding IsMediaFlyoutEnabled, Mode=TwoWay}"/>
 
-                            <controls:SettingSwitchRow Title="Auto-Show Media on Track Change"
+                            <controls:SettingSwitchRow Title="Auto-Show Media on Track Change" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Automatically pop up the media flyout when a track changes on its own. When off, it only appears on media key presses."
                                                       IsChecked="{Binding IsMediaFlyoutAutoShowEnabled, Mode=TwoWay}"/>
 
-                            <controls:SettingSwitchRow Title="Mode Change Flash"
+                            <controls:SettingSwitchRow Title="Mode Change Flash" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Briefly flash the keyboard in the selected power mode's color when switching modes."
                                                       IsChecked="{Binding IsModeFlashEnabled, Mode=TwoWay}">
                                 <controls:SettingSwitchRow.Style>
@@ -572,13 +493,13 @@
                                 </controls:SettingSwitchRow.Style>
                             </controls:SettingSwitchRow>
 
-                            <controls:SettingDropdownRow Title="Mode Toast Position"
+                            <controls:SettingDropdownRow Title="Mode Toast Position" services:SettingsFilter.IsAdvanced="True"
                                                          ToolTip="Choose where the power mode notification toast appears on screen, or turn it off."
                                                          ItemsSource="{Binding ModeToastPositionOptions}"
                                                          SelectedItem="{Binding SelectedModeToastPosition, Mode=TwoWay}"
                                                          DropdownWidth="145"/>
 
-                            <controls:SettingDropdownRow Title="Mode Toast Duration"
+                            <controls:SettingDropdownRow Title="Mode Toast Duration" services:SettingsFilter.IsAdvanced="True"
                                                          ToolTip="Choose how long the power mode notification toast stays visible."
                                                          ItemsSource="{Binding ModeToastDurationOptions}"
                                                          SelectedItem="{Binding SelectedModeToastDuration, Mode=TwoWay}"
@@ -599,13 +520,13 @@
                         </Expander.Header>
                         <StackPanel>
                             <controls:SettingActionRow x:Name="RowHardwareDiagnostics"
-                                                       Title="Hardware Diagnostics"
+                                                       Title="Hardware Diagnostics" services:SettingsFilter.IsAdvanced="True"
                                                        ActionText="Open"
                                                        ToolTip="View and export a sanitized report of EC modes, MUX capabilities, CPU registers, and battery telemetry."
                                                        Click="BtnOpenHardwareDiagnostics_Click"/>
 
                             <!-- dGPU Battery Sentinel: active processes holding dGPU awake -->
-                            <Border Margin="4,6,4,6" Padding="8,6" CornerRadius="4" Background="{DynamicResource ControlTrackBrush}">
+                            <Border services:SettingsFilter.IsAdvanced="True" Margin="4,6,4,6" Padding="8,6" CornerRadius="4" Background="{DynamicResource ControlTrackBrush}">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,4">
                                         <TextBlock Text="Active dGPU Processes" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
@@ -637,7 +558,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <controls:SettingSwitchRow Title="Fan Diagnostic Log"
+                            <controls:SettingSwitchRow Title="Fan Diagnostic Log" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Record detailed fan RPM, duty cycle, and temperature samples to fanlog.csv for troubleshooting."
                                                       IsChecked="{Binding IsFanDiagnosticsLogEnabled, Mode=TwoWay}"/>
 
@@ -647,7 +568,7 @@
                                                        ToolTip="Export fanlog.csv, debug.log, hardware report, and active settings into one ZIP package for troubleshooting."
                                                        Click="BtnExportDiagnosticBundle_Click"/>
 
-                            <controls:SettingSwitchRow Title="Acer Services"
+                            <controls:SettingSwitchRow Title="Acer Services" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Enable or stop/disable background Acer OEM services to save memory and avoid EC conflicts."
                                                       IsChecked="{Binding IsAcerServicesEnabled, Mode=OneWay}"
                                                       Command="{Binding ToggleAcerServicesDebloaterCommand}"
@@ -657,7 +578,7 @@
                             <TextBlock Text="{Binding DebloaterStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
                                        FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
 
-                            <controls:SettingSwitchRow Title="Adaptive Idle Polling"
+                            <controls:SettingSwitchRow Title="Adaptive Idle Polling" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Use 1s polling while open, 3s when hidden, and 5s when hidden and cool/stable below 70°C."
                                                       IsChecked="{Binding IsAdaptiveIdlePollingEnabled, Mode=TwoWay}"/>
 
@@ -665,14 +586,14 @@
                                                       ToolTip="Run in pure userspace without loading any kernel drivers (disables PawnIO MSR and Direct-EC MMIO) for maximum compatibility with strict kernel anti-cheat systems."
                                                       IsChecked="{Binding IsAntiCheatSafeModeEnabled, Mode=TwoWay}"/>
 
-                            <controls:SettingSwitchRow Title="Automation Rules"
+                            <controls:SettingSwitchRow Title="Automation Rules" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Automatically run saved power, refresh rate, fan, and lighting rules based on AC power, external monitor, time window, or running apps."
                                                       IsChecked="{Binding IsAutomationEnabled, Mode=TwoWay}"/>
                             <TextBlock Text="{Binding AutomationStatusSummary}" TextWrapping="Wrap" Margin="12,0,12,6"
                                        FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                                        Visibility="{Binding IsAutomationEnabled, Converter={StaticResource BoolToVis}}"/>
 
-                            <controls:SettingSwitchRow Title="Disable Tray Icon"
+                            <controls:SettingSwitchRow Title="Disable Tray Icon" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Hide the Nitro-Controller icon from the Windows notification area."
                                                       IsChecked="{Binding IsTrayIconDisabled, Mode=TwoWay}"/>
 

@@ -90,6 +90,9 @@ namespace NitroController.Core.Configuration
         /// <summary>Whether dynamic CPU thermal throttle prevention (Smart Boost) is enabled.</summary>
         public bool SmartBoostEnabled { get; set; } = true;
 
+        /// <summary>Whether the settings window lists the advanced settings too.</summary>
+        public bool ShowAdvancedSettings { get; set; } = false;
+
         /// <summary>Whether fan profile edits are synced across all performance modes.</summary>
         public bool SyncAllFanModes { get; set; } = false;
 

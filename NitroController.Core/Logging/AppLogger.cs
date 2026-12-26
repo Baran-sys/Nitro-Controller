@@ -24,6 +24,7 @@ namespace NitroController
             "[FanControl]",
             "[SafeQuietIdle]",
             "[FanWatchdog]",
+            "[FanGuard]",
             "[SetPowerMode-Diag]",
             "[DirectEC]",
             "[PowerMode]",

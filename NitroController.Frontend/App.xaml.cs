@@ -151,6 +151,8 @@ namespace NitroController.Frontend
                 return;
             if (window is Views.CustomModalDialog modal && !modal.AllowClose)
                 return;
+            if (window is Views.SettingsWindow { IsSearching: true })
+                return; // The window clears its search first.
 
             // If a ComboBox dropdown is open, let Escape close the dropdown first rather than the window.
             if (e.OriginalSource is DependencyObject src)
@@ -187,6 +189,7 @@ namespace NitroController.Frontend
             // Press Escape in any active Nitro-Controller window to close (or hide MainWindow) cleanly.
             EventManager.RegisterClassHandler(typeof(Window), UIElement.PreviewKeyDownEvent,
                 new System.Windows.Input.KeyEventHandler(OnAnyWindowPreviewKeyDown));
+            Services.DropdownWheelGuard.Register();
             // Install before InitializeComponent/OnStartup can load resources or configuration.
             DispatcherUnhandledException += (_, args) =>
             {
@@ -331,6 +334,12 @@ namespace NitroController.Frontend
                     Directory.SetCurrentDirectory(exeDir);
             }
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
+
+            if (NitroController.Core.Audio.DtsHelperProcess.TryHandle(e.Args, Console.Out))
+            {
+                Shutdown(0);
+                return;
+            }
 
             // Enforce Anti-Cheat Safe Mode (pure userspace) BEFORE any hardware or driver initialization.
             try

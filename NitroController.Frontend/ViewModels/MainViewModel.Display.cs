@@ -30,6 +30,7 @@ namespace NitroController.Frontend.ViewModels
         [ObservableProperty] private NitroController.Core.Audio.DtsPresetOption? _selectedDtsPreset;
         public ObservableCollection<NitroController.Core.Audio.DtsPresetOption> DtsPresets { get; } = new();
         private bool _updatingDtsPreset;
+        private readonly Services.LatestRequest _dtsRequests = new();
 
         // Multi-monitor EDID awareness
         public ObservableCollection<NitroController.Helpers.DisplayManager.AttachedMonitorInfo> AttachedMonitors { get; } = new();
@@ -124,16 +125,20 @@ namespace NitroController.Frontend.ViewModels
         public async Task RefreshDtsStateAsync()
         {
             if (_disposed) return;
+            int version = _dtsRequests.Version;
+            bool changing = _dtsRequests.IsBusy;
             var probe = await Task.Run(() =>
             {
                 bool installed = NitroController.Core.Audio.DtsTrueHarmonyController.IsInstalled();
                 bool svcStopped = installed && NitroController.Core.Audio.DtsTrueHarmonyController.IsDtsServiceStoppedOrDisabled(out _);
-                var state = installed ? NitroController.Core.Audio.DtsTrueHarmonyController.TryRead() : null;
+                var state = installed ? NitroController.Core.Audio.DtsHelperProcess.TryRead() : null;
                 return (installed, svcStopped, state);
             });
             if (_disposed) return;
             IsDtsInstalled = probe.installed;
             IsDtsServiceStopped = probe.installed && probe.svcStopped && probe.state is null;
+            // A choice made meanwhile is newer than what was just read and reports its own result.
+            if (changing || version != _dtsRequests.Version) return;
             ApplyDtsState(probe.state);
             if (IsDtsServiceStopped)
                 DtsStatusText = "DTS service is stopped — click Enable to unlock presets.";
@@ -171,16 +176,21 @@ namespace NitroController.Frontend.ViewModels
         {
             if (_updatingDtsPreset || _disposed || value is null || !IsDtsAvailable) return;
             string key = value.Key;
-            _ = Task.Run(() =>
+            _ = SetDtsPresetAsync(key);
+        }
+
+        private async Task SetDtsPresetAsync(string key)
+        {
+            var (isNewest, result) = await _dtsRequests.RunAsync(() => NitroController.Core.Audio.DtsHelperProcess.TrySetPreset(key)).ConfigureAwait(false);
+            if (!isNewest) return;
+            _ = _dispatcher.BeginInvoke(() =>
             {
-                var result = NitroController.Core.Audio.DtsTrueHarmonyController.TrySetPreset(key);
-                _dispatcher.BeginInvoke(() =>
-                {
-                    if (_disposed) return;
-                    if (result.State is not null)
-                        ApplyDtsState(result.State);
-                    DiagnosticMessage = result.Message;
-                });
+                if (_disposed || _dtsRequests.IsBusy) return;
+                DiagnosticMessage = result.Message;
+                if (result.State is not null)
+                    ApplyDtsState(result.State);
+                else
+                    _ = RefreshDtsStateAsync(); // Show what is really active, not the choice that failed.
             });
         }
 

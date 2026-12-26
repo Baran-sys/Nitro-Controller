@@ -17,6 +17,8 @@ namespace NitroController.Frontend.Views;
 public partial class FanCurveWindow : Window
 {
     private readonly Dictionary<byte, FanCurveProfile> _drafts = new();
+    // The curve each mode had before a preset was picked, until the user applies or saves the preset.
+    private readonly Dictionary<byte, FanCurveProfile> _beforePreset = new();
     private readonly List<int> _visibleStageIndices = new();
     private int[] _dutyValues = Array.Empty<int>();
     private int[] _temperatureLabels = Array.Empty<int>();
@@ -330,6 +332,7 @@ public partial class FanCurveWindow : Window
 
             // Reload profiles from storage so auto-activated Direct-EC or WMI best settings appear immediately.
             _drafts.Clear();
+        _beforePreset.Clear();
             RefreshDirectEcControlPresentation();
             LoadProfile();
             var cal = GetActiveCalibration();
@@ -550,6 +553,7 @@ public partial class FanCurveWindow : Window
         Curve.SelectedIndex = visible;
         Curve.InvalidateVisual();
         SyncSelectedStage();
+        SyncPresetSelection();
     }
 
     private int SelectedStageIndex
@@ -596,6 +600,7 @@ public partial class FanCurveWindow : Window
         Curve.InvalidateVisual();
         SyncSelectedStage();
         SaveDraft();
+        SyncPresetSelection();
     }
 
     private void OnPointAddRequested(int celsius, int duty)
@@ -743,9 +748,11 @@ public partial class FanCurveWindow : Window
         if (_loading || _applying) return;
         if (_testCurveActive)
             CancelTestCurveWithoutRevert();
+        DropUnappliedPreset();
         SaveDraft();
         UpdateEditor();
         SyncSelectedStage();
+        SyncPresetSelection();
         if (Vm != null && !_applying)
         {
             SetApplying(true);
@@ -758,6 +765,36 @@ public partial class FanCurveWindow : Window
             catch (Exception ex) { AppLogger.Error($"Fan operation failed: {ex}"); }
             finally { SetApplying(false); }
         }
+    }
+
+    private void Preset_Click(object sender, RoutedEventArgs e)
+    {
+        if (_applying || sender is not FrameworkElement { Tag: string name } || !Enum.TryParse(name, out FanCurvePreset preset))
+            return;
+
+        CommitActiveFields();
+        SaveDraft();
+        _beforePreset.TryAdd(_mode, Vm?.LoadFanProfile(_mode).Copy() ?? _profile.Copy());
+        FanCurvePresets.Apply(_profile, preset, GetActiveCalibration());
+        LoadProfile();
+    }
+
+    /// <summary>Switching to Auto or Max must not overwrite the user's own curve with a preset they only looked at.</summary>
+    private void DropUnappliedPreset()
+    {
+        if (!_beforePreset.Remove(_mode, out var previous)) return;
+        previous.ControlMode = MaxOption.IsChecked == true ? FanControlMode.Max
+            : CustomOption.IsChecked == true ? FanControlMode.Custom : FanControlMode.Auto;
+        _drafts[_mode] = previous;
+        LoadProfile();
+    }
+
+    private void SyncPresetSelection()
+    {
+        FanCurvePreset? active = FanCurvePresets.Find(_profile, GetActiveCalibration());
+        PresetQuiet.IsChecked = active == FanCurvePreset.Quiet;
+        PresetBalanced.IsChecked = active == FanCurvePreset.Balanced;
+        PresetCool.IsChecked = active == FanCurvePreset.Cool;
     }
 
     private void ConstrainWindowHeight()
@@ -838,6 +875,7 @@ public partial class FanCurveWindow : Window
             var defaultProfile = FanCurveProfile.CreateDefault(_mode);
             defaultProfile.ControlMode = FanControlMode.Custom;
             _drafts[_mode] = defaultProfile;
+            _beforePreset.Remove(_mode);
             if (SyncAllModesRow.IsChecked == true)
             {
                 foreach (byte m in Vm.GetSupportedPowerModesSafe())
@@ -863,7 +901,7 @@ public partial class FanCurveWindow : Window
     {
         _applying = applying;
         ProfileRow.IsEnabled = AutoOption.IsEnabled = MaxOption.IsEnabled = CustomOption.IsEnabled = !applying;
-        SyncAllModesRow.IsEnabled = !applying;
+        SyncAllModesRow.IsEnabled = PresetPanel.IsEnabled = !applying;
         if (CalibrationRow != null)
             CalibrationRow.IsEnabled = !applying || _calibrationCts != null;
         FooterPanel.IsEnabled = !applying;
@@ -911,6 +949,7 @@ public partial class FanCurveWindow : Window
             foreach (var (mode, profile) in snapshots) vm.SaveFanProfile(mode, profile);
         });
         _drafts.Clear();
+        _beforePreset.Clear();
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e)

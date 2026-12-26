@@ -91,3 +91,7 @@ Firmware **Auto** remains the way to run Acer's coupled factory fan policy.
 Custom curves use derived percentage presets or user edits; they are not a
 byte-for-byte recreation of the EC table. Acer's live fan-table getter does not
 export usable temperature/duty points on this chassis.
+
+## Ready-made curves
+
+The Fans window offers three curves: **Quiet**, **Balanced**, and **Cool**. Speeds are shares of the fan's own (calibrated) top speed, and every curve reaches full speed before the default safety override (93 °C CPU, 86 °C GPU). Picking one only loads it into the editor. It takes effect with **Apply** or **Test Curve**, and your 0 RPM, Direct-EC, and sensor choices stay as they are.

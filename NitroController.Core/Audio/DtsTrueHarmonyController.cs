@@ -563,7 +563,8 @@ public static class DtsTrueHarmonyController
             }
         });
 
-        if (!done.Wait(TimeSpan.FromSeconds(4)))
+        // Setting a preset reads the endpoint twice at about 2 s each; the helper must not quit halfway.
+        if (!done.Wait(TimeSpan.FromSeconds(10)))
         {
             Volatile.Write(ref cancelled, 1);
             throw new TimeoutException("DTS APO4 controller timed out.");

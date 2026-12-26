@@ -26,6 +26,7 @@
             <!-- Main Content -->
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Margin="{StaticResource WindowContentMargin}">
+                <controls:AdvancedHint Margin="0,0,0,8"/>
 
                 <!-- Display & Appearance Options -->
                 <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0,0,0,8">
@@ -80,28 +81,32 @@
                         </Grid>
 
                         <!-- Text Opacity -->
-                        <Grid Background="Transparent" Margin="0,4"
-                              ToolTip="Adjust the opacity of overlay metric labels and numbers.">
-                            <StackPanel>
-                                <Grid>
-                                    <TextBlock Text="Text Opacity" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="LabelTextOpacity" Text="100%" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                </Grid>
-                                <Slider x:Name="SliderTextOpacity" Minimum="0" Maximum="100" Value="100" SmallChange="10" LargeChange="10" TickFrequency="10" IsSnapToTickEnabled="True" Margin="0,3,0,0" ValueChanged="SliderTextOpacity_ValueChanged"/>
-                            </StackPanel>
-                        </Grid>
+                        <controls:AdvancedOnly>
+                            <Grid Background="Transparent" Margin="0,4"
+                                  ToolTip="Adjust the opacity of overlay metric labels and numbers.">
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock Text="Text Opacity" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="LabelTextOpacity" Text="100%" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </Grid>
+                                    <Slider x:Name="SliderTextOpacity" Minimum="0" Maximum="100" Value="100" SmallChange="10" LargeChange="10" TickFrequency="10" IsSnapToTickEnabled="True" Margin="0,3,0,0" ValueChanged="SliderTextOpacity_ValueChanged"/>
+                                </StackPanel>
+                            </Grid>
+                        </controls:AdvancedOnly>
 
                         <!-- Corner Radius -->
-                        <Grid Background="Transparent" Margin="0,4"
-                              ToolTip="Adjust how rounded the corners of the overlay panel appear (0 to 16 px).">
-                            <StackPanel>
-                                <Grid>
-                                    <TextBlock Text="Corner Radius" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="LabelCornerRadius" Text="6" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                </Grid>
-                                <Slider x:Name="SliderCornerRadius" Minimum="0" Maximum="16" Value="6" SmallChange="1" LargeChange="2" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,3,0,0" ValueChanged="SliderCornerRadius_ValueChanged"/>
-                            </StackPanel>
-                        </Grid>
+                        <controls:AdvancedOnly>
+                            <Grid Background="Transparent" Margin="0,4"
+                                  ToolTip="Adjust how rounded the corners of the overlay panel appear (0 to 16 px).">
+                                <StackPanel>
+                                    <Grid>
+                                        <TextBlock Text="Corner Radius" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="LabelCornerRadius" Text="6" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </Grid>
+                                    <Slider x:Name="SliderCornerRadius" Minimum="0" Maximum="16" Value="6" SmallChange="1" LargeChange="2" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,3,0,0" ValueChanged="SliderCornerRadius_ValueChanged"/>
+                                </StackPanel>
+                            </Grid>
+                        </controls:AdvancedOnly>
 
                         <Separator Margin="0,4,0,8"/>
 

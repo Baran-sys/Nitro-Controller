@@ -16,16 +16,12 @@
             <controls:WindowTitleBar Grid.Row="0" Title="Fans"/>
             <ScrollViewer x:Name="ContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Margin="{StaticResource WindowContentMargin}">
+                    <controls:AdvancedHint Margin="0,0,0,6"/>
                     <controls:SettingDropdownRow x:Name="ProfileRow" Title="Profile Mode"
                         ToolTip="Choose which performance mode's fan curve and behavior you are editing."
                         ItemsSource="{Binding FanCurveModeNames}" DropdownWidth="140" Margin="0,0,0,4"/>
                     <controls:SettingSwitchRow x:Name="SyncAllModesRow" Title="Sync All Modes" Margin="0,0,0,4"
                         ToolTip="Copy the active fan curve and timing settings to all performance modes when saving."/>
-                    <controls:SettingActionRow x:Name="CalibrationRow" Title="Fan Calibration"
-                        ToolTip="Automatically verify your laptop's best supported fan control (Compal Direct-EC PWM or WMI) and calibrate real RPM-to-duty response with zero extra setup."
-                        ActionText="Calibrate Fans" Click="CalibrateFans_Click" Margin="0,0,0,2"/>
-                    <TextBlock x:Name="CalibrationStatusText" Text="Not calibrated - click Calibrate Fans"
-                        TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
                     <UniformGrid Columns="3" Margin="{StaticResource StandardSectionMargin}">
                         <RadioButton x:Name="AutoOption" Content="Auto" GroupName="FanControl" Style="{StaticResource SegmentedTabRadioStyle}" Checked="FanMode_Changed"
                                      ToolTip="Let the laptop Embedded Controller manage fan speeds automatically."/>
@@ -33,6 +29,15 @@
                                      ToolTip="Run CPU and GPU fans at full speed for maximum cooling."/>
                         <RadioButton x:Name="CustomOption" Content="Custom" GroupName="FanControl" Style="{StaticResource SegmentedTabRadioStyle}" Checked="FanMode_Changed"
                                      ToolTip="Follow your custom temperature-to-RPM fan curve using closed-loop speed control."/>
+                    </UniformGrid>
+                    <TextBlock Text="Ready-Made Curves" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <UniformGrid x:Name="PresetPanel" Columns="3" Margin="{StaticResource StandardSectionMargin}">
+                        <RadioButton x:Name="PresetQuiet" Tag="Quiet" Content="Quiet" GroupName="FanPreset" Style="{StaticResource SegmentedTabRadioStyle}" Click="Preset_Click"
+                                     ToolTip="Slow fans for everyday work; full speed only when hot. Nothing changes until you press Apply."/>
+                        <RadioButton x:Name="PresetBalanced" Tag="Balanced" Content="Balanced" GroupName="FanPreset" Style="{StaticResource SegmentedTabRadioStyle}" Click="Preset_Click"
+                                     ToolTip="A middle ground between noise and cooling. Nothing changes until you press Apply."/>
+                        <RadioButton x:Name="PresetCool" Tag="Cool" Content="Cool" GroupName="FanPreset" Style="{StaticResource SegmentedTabRadioStyle}" Click="Preset_Click"
+                                     ToolTip="Fans speed up early for the lowest temperatures, with more noise. Nothing changes until you press Apply."/>
                     </UniformGrid>
                     <controls:LabeledTabSwitcher x:Name="FanTabs" Margin="{StaticResource StandardSectionMargin}"
                         LeftText="CPU Fan" RightText="GPU Fan"
@@ -78,46 +83,6 @@
                                    Foreground="{DynamicResource AccentBrush}" DockPanel.Dock="Right"/>
                     </DockPanel>
                     <StackPanel x:Name="CurveEditor">
-                        <controls:SettingSliderRow x:Name="RampUpRow" Title="Ramp Up"
-                            ToolTip="Time window to smoothly accelerate fans when temperature rises, preventing sudden fan spikes."
-                            Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" TickFrequency="1"
-                            IsSnapToTickEnabled="True" Value="2" ValueText="2 s"
-                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
-                        <controls:SettingSliderRow x:Name="RampDownRow" Title="Ramp Down"
-                            ToolTip="Time window to gradually slow fans down as temperatures cool, avoiding abrupt noise drops."
-                            Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" TickFrequency="1"
-                            IsSnapToTickEnabled="True" Value="4" ValueText="4 s"
-                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
-                        <controls:SettingSliderRow x:Name="HysteresisRow" Title="Hysteresis"
-                            ToolTip="Temperature buffer (°C) that must drop before lowering fan speed, stopping rapid revving at threshold boundaries."
-                            Minimum="0" Maximum="5" SmallChange="1" LargeChange="1" TickFrequency="1"
-                            IsSnapToTickEnabled="True" Value="2" ValueText="2 °C"
-                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,4"/>
-                        <controls:SettingDropdownRow x:Name="IdleBehaviorRow" Title="Idle Fan Behavior"
-                            ToolTip="Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM."
-                            DropdownWidth="175" Margin="0,0,0,2"/>
-                        <controls:SettingSwitchRow x:Name="SafeQuietIdleBaseRow" Title="Step Down EC Mode at Idle"
-                            ToolTip="In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."
-                            IsChecked="True" Margin="0,0,0,2"/>
-                        <controls:SettingSwitchRow x:Name="UseDirectEcFanControlRow" Title="Direct EC Smooth Fan Control"
-                            ToolTip="Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified Compal EC laptops with smooth N-step PWM control and automatic thermal/exit safety restore."
-                            IsChecked="False" Visibility="Collapsed" Margin="0,0,0,2"/>
-                        <controls:SettingSwitchRow x:Name="AcousticFanBalancingRow" Title="Acoustic Fan Balancing (Cross-Cooling)"
-                            ToolTip="Asymmetrically raises the slower fan to assist cooling across shared heatpipes and gently trims peak fan RPM for quieter acoustics, keeping a 200 RPM anti-beat offset and disengaging trim at high temperatures (CPU ≥ 88°C / GPU ≥ 82°C)."
-                            IsChecked="False" Margin="0,0,0,2"/>
-                        <controls:SettingSwitchRow x:Name="UseMaxCpuGpuSensorRow" Title="Link CPU &amp; GPU Temp (Max Sensor)"
-                            ToolTip="Both CPU and GPU fan curves track Max(CPU, GPU) temperature so shared heatpipes cool together when either chip heats up."
-                            IsChecked="False" Margin="0,0,0,4"/>
-                        <controls:SettingSliderRow x:Name="HardOverrideCpuRow" Title="CPU Hard Override"
-                            ToolTip="CPU temperature (°C) where thermal protection overrides dwell/smoothing and accelerates the fan (default 93°C)."
-                            Minimum="75" Maximum="100" SmallChange="1" LargeChange="1" TickFrequency="1"
-                            IsSnapToTickEnabled="True" Value="93" ValueText="93 °C"
-                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
-                        <controls:SettingSliderRow x:Name="HardOverrideGpuRow" Title="GPU Hard Override"
-                            ToolTip="GPU temperature (°C) where thermal protection overrides dwell/smoothing and accelerates the fan (default 86°C)."
-                            Minimum="68" Maximum="95" SmallChange="1" LargeChange="1" TickFrequency="1"
-                            IsSnapToTickEnabled="True" Value="86" ValueText="86 °C"
-                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,6"/>
                         <Border BorderBrush="{DynamicResource BorderSecondBrush}" BorderThickness="1" CornerRadius="4" Padding="4"
                                 ToolTip="Solid line = your custom curve; dashed line = factory EC reference. Drag points to adjust; double-click to add, right-click to remove.">
                             <controls:WpfFanCurveControl x:Name="Curve" Height="215"/>
@@ -126,9 +91,110 @@
                             ToolTip="Temperature trigger point (°C) for the selected curve node."/>
                         <controls:SettingValueRow x:Name="RowRpm" Title="RPM" Minimum="0" Maximum="6400" Unit="RPM" ValueCommitted="StageField_Committed"
                             ToolTip="Target fan speed (RPM) for the selected curve node (0 = silent idle)."/>
-                        <controls:SettingValueRow x:Name="RowDuty" Title="Duty" Minimum="0" Maximum="100" Unit="%" IsValueEnabled="False"
-                            ToolTip="Estimated EC duty percentage mapped from your fan calibration."/>
+                        <controls:AdvancedOnly>
+                            <StackPanel>
+                                <controls:SettingValueRow x:Name="RowDuty" Title="Duty" Minimum="0" Maximum="100" Unit="%" IsValueEnabled="False"
+                                    ToolTip="Estimated EC duty percentage mapped from your fan calibration."/>
+                            </StackPanel>
+                        </controls:AdvancedOnly>
+                        <Expander x:Name="TimingFolder" Style="{StaticResource SettingsGroupExpanderStyle}" IsExpanded="False" Margin="0,10,0,7"
+                                  Tag="M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z">
+                            <Expander.Header>
+                                <StackPanel>
+                                    <TextBlock Text="Speed Changes" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="How quickly fans speed up and slow down" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                                </StackPanel>
+                            </Expander.Header>
+                            <StackPanel>
+                                <controls:SettingSliderRow x:Name="RampUpRow" Title="Ramp Up"
+                                    ToolTip="Time window to smoothly accelerate fans when temperature rises, preventing sudden fan spikes."
+                                    Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" TickFrequency="1"
+                                    IsSnapToTickEnabled="True" Value="2" ValueText="2 s"
+                                    ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
+                                <controls:SettingSliderRow x:Name="RampDownRow" Title="Ramp Down"
+                                    ToolTip="Time window to gradually slow fans down as temperatures cool, avoiding abrupt noise drops."
+                                    Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" TickFrequency="1"
+                                    IsSnapToTickEnabled="True" Value="4" ValueText="4 s"
+                                    ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
+                                <controls:AdvancedOnly>
+                                    <StackPanel>
+                                        <controls:SettingSliderRow x:Name="HysteresisRow" Title="Hysteresis"
+                                            ToolTip="Temperature buffer (°C) that must drop before lowering fan speed, stopping rapid revving at threshold boundaries."
+                                            Minimum="0" Maximum="5" SmallChange="1" LargeChange="1" TickFrequency="1"
+                                            IsSnapToTickEnabled="True" Value="2" ValueText="2 °C"
+                                            ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,4"/>
+                                    </StackPanel>
+                                </controls:AdvancedOnly>
+                            </StackPanel>
+                        </Expander>
+                        <Expander x:Name="IdleFolder" Style="{StaticResource SettingsGroupExpanderStyle}" IsExpanded="False"
+                                  Tag="M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95Z">
+                            <Expander.Header>
+                                <StackPanel>
+                                    <TextBlock Text="Idle &amp; Noise" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="What fans do when the laptop is cool" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                                </StackPanel>
+                            </Expander.Header>
+                            <StackPanel>
+                                <controls:SettingDropdownRow x:Name="IdleBehaviorRow" Title="Idle Fan Behavior"
+                                    ToolTip="Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM."
+                                    DropdownWidth="175" Margin="0,0,0,2"/>
+                                <controls:AdvancedOnly>
+                                    <StackPanel>
+                                        <controls:SettingSwitchRow x:Name="SafeQuietIdleBaseRow" Title="Step Down EC Mode at Idle"
+                                            ToolTip="In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."
+                                            IsChecked="True" Margin="0,0,0,2"/>
+                                        <controls:SettingSwitchRow x:Name="AcousticFanBalancingRow" Title="Acoustic Fan Balancing (Cross-Cooling)"
+                                            ToolTip="Asymmetrically raises the slower fan to assist cooling across shared heatpipes and gently trims peak fan RPM for quieter acoustics, keeping a 200 RPM anti-beat offset and disengaging trim at high temperatures (CPU ≥ 88°C / GPU ≥ 82°C)."
+                                            IsChecked="False" Margin="0,0,0,2"/>
+                                    </StackPanel>
+                                </controls:AdvancedOnly>
+                            </StackPanel>
+                        </Expander>
+                        <controls:AdvancedOnly>
+                            <Expander x:Name="SafetyFolder" Style="{StaticResource SettingsGroupExpanderStyle}" IsExpanded="False"
+                                      Tag="M12,1L3,5V11C3,16.55 6.84,21.74 12,23C17.16,21.74 21,16.55 21,11V5L12,1Z">
+                                <Expander.Header>
+                                    <StackPanel>
+                                        <TextBlock Text="Safety &amp; Sensors" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <TextBlock Text="Temperature limits, linked sensors, direct control" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                                    </StackPanel>
+                                </Expander.Header>
+                                <StackPanel>
+                                    <controls:SettingSliderRow x:Name="HardOverrideCpuRow" Title="CPU Hard Override"
+                                        ToolTip="CPU temperature (°C) where thermal protection overrides dwell/smoothing and accelerates the fan (default 93°C)."
+                                        Minimum="75" Maximum="100" SmallChange="1" LargeChange="1" TickFrequency="1"
+                                        IsSnapToTickEnabled="True" Value="93" ValueText="93 °C"
+                                        ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,2"/>
+                                    <controls:SettingSliderRow x:Name="HardOverrideGpuRow" Title="GPU Hard Override"
+                                        ToolTip="GPU temperature (°C) where thermal protection overrides dwell/smoothing and accelerates the fan (default 86°C)."
+                                        Minimum="68" Maximum="95" SmallChange="1" LargeChange="1" TickFrequency="1"
+                                        IsSnapToTickEnabled="True" Value="86" ValueText="86 °C"
+                                        ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,6"/>
+                                    <controls:SettingSwitchRow x:Name="UseMaxCpuGpuSensorRow" Title="Link CPU &amp; GPU Temp (Max Sensor)"
+                                        ToolTip="Both CPU and GPU fan curves track Max(CPU, GPU) temperature so shared heatpipes cool together when either chip heats up."
+                                        IsChecked="False" Margin="0,0,0,4"/>
+                                    <controls:SettingSwitchRow x:Name="UseDirectEcFanControlRow" Title="Direct EC Smooth Fan Control"
+                                        ToolTip="Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified Compal EC laptops with smooth N-step PWM control and automatic thermal/exit safety restore."
+                                        IsChecked="False" Visibility="Collapsed" Margin="0,0,0,2"/>
+                                </StackPanel>
+                            </Expander>
+                        </controls:AdvancedOnly>
                     </StackPanel>
+                    <Expander x:Name="CalibrationFolder" Style="{StaticResource SettingsGroupExpanderStyle}" IsExpanded="False"
+                              Tag="M3,17V19H9V17H3M3,5V7H13V5H3M13,21V19H21V17H13V15H11V21H13M7,9V11H3V13H7V15H9V9H7M21,13V11H11V13H21M15,9H17V7H21V5H17V3H15V9Z">
+                        <Expander.Header>
+                            <StackPanel>
+                                <TextBlock Text="Calibration" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <TextBlock x:Name="CalibrationStatusText" Text="Not calibrated - click Calibrate Fans" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </Expander.Header>
+                        <StackPanel>
+                            <controls:SettingActionRow x:Name="CalibrationRow" Title="Fan Calibration"
+                            ToolTip="Automatically verify your laptop's best supported fan control (Compal Direct-EC PWM or WMI) and calibrate real RPM-to-duty response with zero extra setup."
+                            ActionText="Calibrate Fans" Click="CalibrateFans_Click" Margin="0,0,0,2"/>
+                        </StackPanel>
+                    </Expander>
                 </StackPanel>
             </ScrollViewer>
             <UniformGrid x:Name="FooterPanel" Grid.Row="2" Columns="4" Style="{StaticResource WindowFooterPanelStyle}">

@@ -12,7 +12,7 @@ namespace NitroController.Frontend.Services;
 
 public static class LocalizationService
 {
-    private static readonly string[] TitlePrefixes = ["Nitro-Controller • ", "Nitro-Controller — ", "NitroController • ", "NitroController — ", " • ", " — "];
+    private static readonly string[] TitlePrefixes = ["Nitro-Controller • ", "Nitro-Controller — ", " • ", " — "];
     private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, string>> Originals = new();
 
     public static string CurrentLanguage { get; private set; } = "en-US";
@@ -153,6 +153,10 @@ public static class LocalizationService
                     LocalizeInlines(text.Inlines);
                 else if (!BindingOperations.IsDataBound(text, TextBlock.TextProperty))
                     Apply(text, TextBlock.TextProperty);
+                break;
+            case Expander folder:
+                // A closed folder has not created its content's visuals yet, so walk the content itself.
+                if (folder.Content is DependencyObject inside) LocalizeTree(inside);
                 break;
             case HeaderedContentControl header when !BindingOperations.IsDataBound(header, HeaderedContentControl.HeaderProperty):
                 Apply(header, HeaderedContentControl.HeaderProperty); break;
