@@ -2,7 +2,7 @@
 
 # Nitro-Controller
 
-### Lightweight, Open-Source Hardware Control Suite for Acer Nitro & Predator Laptops
+### Open-Source NitroSense & PredatorSense Alternative for Windows
 
 [![Latest Release](https://img.shields.io/github/v/release/Baran-sys/Nitro-Controller?style=for-the-badge&color=00A8E8&label=Release)](https://github.com/Baran-sys/Nitro-Controller/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Baran-sys/Nitro-Controller/total?style=for-the-badge&color=2EA043)](https://github.com/Baran-sys/Nitro-Controller/releases)
@@ -10,9 +10,9 @@
 [![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Baran-sys/Nitro-Controller/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](LICENSE)
 
-**Replace heavy OEM NitroSense & PredatorSense background services with a single, ultra-fast `.NET 10` executable featuring Direct-EC 0 RPM fan curves, SmartBoost thermal protection, zero-CPU display keyboard lighting, native Windows 11 Blur & WinUI 3 OSDs, DTS:X Ultra audio, and an injection-free HUD.**
+**Nitro-Controller is a free Windows app that controls fans, performance modes, keyboard lighting, battery charging, and the GPU on Acer Nitro and Predator laptops. It is one lightweight program, with custom fan curves and 0 RPM silent fans on [supported models](#supported-hardware).**
 
-[Download Latest Release](https://github.com/Baran-sys/Nitro-Controller/releases/latest) · [Features](#core-features) · [vs OEM Software](#why-nitro-controller) · [Installation](#installation) · [Hotkeys & CLI](#hotkeys--cli) · [Build from Source](#building--testing-from-source)
+[Download Latest Release](https://github.com/Baran-sys/Nitro-Controller/releases/latest) · [Features](#core-features) · [vs OEM Software](#why-nitro-controller) · [Installation](#installation) · [FAQ](#faq) · [Hotkeys & CLI](#hotkeys--cli) · [Build from Source](#building--testing-from-source)
 
 <br/>
 
@@ -39,16 +39,18 @@
 
 ---
 
-## Highlights in v3.6.0
+## What's New in v3.7.0
 
 > [!TIP]
 > **Upgrading from PreySense?** Your settings (`preysense.json`), fan curves, startup task, and auto-updates carry over automatically.
 
-- **SmartBoost v3.6 Thermal Guard** — Rebuilt from the ground up with a **5-second sustain window** (blocks transient spikes), **3-sample median temperature filter**, **external PROCHOT (`< 90°C` / ThrottleStop) awareness**, **power-mode-scaled CPU fan floor** (Quiet/Eco stays quiet — no more sudden 4500 RPM blasts), jitter-tolerant fast recovery, and guaranteed boost-mode restoration.
-- **Zero-CPU "Turn Off With Display" Keyboard Lighting** — Event-driven `powrprof.dll` (`GUID_CONSOLE_DISPLAY_STATE`) watcher kills keyboard RGB the instant your display sleeps and restores your exact saved brightness & effect on wake with **0% CPU polling**.
-- **Windows 11 Blur & Native WinUI 3 OSD Suite** — Simplified **Blur** toggle + **Blur Style** selector (`Acrylic`, `Mica`, `Mica Alt`, `Aero`) with a clean 5% smoked-glass tint, automatic crisp **WinUI 3 solid fallback** when Blur is off, native Mode/Lock-Key/Brightness toasts, and a top-left **Media Player Flyout** (Spotify, browsers, SMTC) with optional auto-show on track change.
-- **Dynamic Hardware Detection & DTS:X Ultra** — Probes LCD Overdrive, attached monitors, **DTS:X Ultra / TrueHarmony** (including dynamic `APO4-*` endpoint presets), BIOS Boot Sound, USB Power-Off Charging, and NVIDIA DDS/MUX live.
-- **Ultra-Low Background Footprint** — On-demand `FanGuard` watchdog (runs only during Direct-EC overrides), sleeping SMTC media watcher when disabled, 45s/60s idle release for popups & hidden tool windows, passive boot GPU/MUX discovery recovery, and EC fan cache invalidation after firmware mode switches.
+- **Simpler settings**: search, and advanced settings that stay hidden until you switch on **Show Advanced Settings**.
+- **Ready-made fan curves**: Quiet, Balanced, and Cool.
+- **Mode/Turbo key actions**: max fans, microphone, overlay, keyboard light, show or hide the app, or open a program.
+- **Keyboard light off on battery**, and highlights that follow the Windows accent color.
+- **Fixes**: fans stuck after switching on Anti-Cheat Safe Mode, GPU fan curves on laptops whose firmware reports no GPU temperature, and a DTS crash that closed the app.
+
+See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/latest) for the full list.
 
 ---
 
@@ -142,6 +144,31 @@ Tried it on another model? Please [open an issue](https://github.com/Baran-sys/N
 
 ---
 
+## FAQ
+
+### Is there an open-source alternative to NitroSense or PredatorSense on Windows?
+Yes. Nitro-Controller covers performance modes, fan control, keyboard lighting, the battery charge limit, and GPU modes, depending on what your laptop's firmware offers.
+
+### Can I set a custom fan curve on an Acer Nitro 5?
+Yes. Each performance mode has its own CPU and GPU fan curve. It is tested on the Nitro 5 `AN515-58`. Other models are listed under [Supported Hardware](#supported-hardware).
+
+### Can the fans stop completely (0 RPM)?
+On supported embedded controllers, yes. It is confirmed on the `AN515-58` (EC 2.12). On other candidate models it stays off until your laptop passes a self-test, and the remaining models use Acer's own fan interface, which has no 0 RPM.
+
+### Can I limit battery charging to 80%?
+Yes, if your laptop's firmware supports it. There is also a one-time 100% charge for travel. Acer's firmware offers only 80% or 100%, nothing in between.
+
+### Is it safe with anti-cheat?
+No tool can promise that. Turn on **Anti-Cheat Safe Mode** before playing protected games. See [Anti-Cheat](#anti-cheat).
+
+### Does it work on Linux?
+No, it runs on Windows 10 and 11 (x64) only.
+
+### Is this an official Acer app?
+No. It is an independent project, not affiliated with Acer. Acer, Nitro, Predator, NitroSense, and PredatorSense are trademarks of Acer.
+
+---
+
 ## Hotkeys & CLI
 
 | Shortcut / Command | Action |
@@ -183,4 +210,6 @@ dotnet test NitroController.slnx -c Release
 ## License & Credits
 
 Licensed under the **MIT License** — see [LICENSE](LICENSE).  
+Nitro-Controller started as a fork of [PreySense](https://github.com/hammadzaigham/PreySense) by Hammad Ahmed and is now developed separately.
+
 Built with gratitude to the Acer hardware reverse-engineering community, LibreHardwareMonitor, PawnIO, and NVAPI contributors.

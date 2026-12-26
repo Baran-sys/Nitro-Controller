@@ -352,6 +352,41 @@ namespace NitroController.Tests
             Assert.Contains("Turbo mode", vm.DiagnosticMessage);
         }
 
+        [TestMethod]
+        [DataRow(3, 6, 1, 3)] // found on the third check: stops there
+        [DataRow(99, 4, -1, 4)] // never found: gives up after the last check
+        public void Test_StartupGpuModeSearch_StopsWhenFoundOrAfterLastCheck(
+            int foundOnCheck, int maxChecks, int expectedMode, int expectedReads)
+        {
+            var hw = new LateGpuHardware();
+            var vm = new NitroController.Frontend.ViewModels.MainViewModel(hw);
+            Assert.AreEqual(-1, vm.ActiveGpuMuxMode);
+            hw.StartCounting(foundOnCheck);
+
+            // Results are applied through the dispatcher, so it has to run while the search does.
+            var search = vm.SearchGpuModeAtStartupAsync(System.TimeSpan.FromMilliseconds(5), maxChecks);
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            _ = System.Threading.Tasks.Task.WhenAny(search, System.Threading.Tasks.Task.Delay(10_000))
+                .ContinueWith(_ => frame.Continue = false);
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            Assert.IsTrue(search.IsCompletedSuccessfully);
+
+            Assert.AreEqual(expectedMode, vm.ActiveGpuMuxMode);
+            Assert.AreEqual(expectedReads, hw.Reads);
+        }
+
+        private sealed class LateGpuHardware : MockHardwareService, IHardwareService
+        {
+            private int _foundOnRead = int.MaxValue;
+            public int Reads { get; private set; }
+
+            public void StartCounting(int foundOnRead) => (Reads, _foundOnRead) = (0, foundOnRead);
+
+            DdsStatus? IHardwareService.GetDdsStatus() =>
+                ++Reads >= _foundOnRead ? new DdsStatus(true, true, DdsActiveMux.Optimus, 0, 0) : null;
+            bool IHardwareService.IsNvidiaGpuAwake() => true;
+        }
+
         private sealed class TurboRejectingHardware : MockHardwareService, IHardwareService
         {
             private byte _mode = 0x01;
