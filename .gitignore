@@ -29,6 +29,7 @@ scratch/
 
 # Local reports, settings, firmware research, and development tools
 outputs/
+nitro-controller.json
 preysense.json
 Throttlestop/
 tools/rea/

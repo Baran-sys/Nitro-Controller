@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
-    Captures high-resolution PNG screenshot of PreySense windows using native GDI and PrintWindow.
+    Captures high-resolution PNG screenshot of NitroController windows using native GDI and PrintWindow.
 .PARAMETER WindowTitle
-    Filter for specific window (default: 'PreySense', or '*' for all).
+    Filter for specific window (default: 'NitroController', or '*' for all).
 .PARAMETER OutputPath
     Custom path to save the screenshot.
 .PARAMETER Open
@@ -11,7 +11,7 @@
 [CmdletBinding()]
 param(
     [long]$Hwnd = 0,
-    [string]$WindowTitle = "PreySense",
+    [string]$WindowTitle = "NitroController",
     [string]$OutputPath,
     [switch]$Open
 )
@@ -24,29 +24,29 @@ if (-not (Test-Path $capturesDir)) {
     New-Item -ItemType Directory -Path $capturesDir -Force | Out-Null
 }
 
-$wins = [System.Collections.Generic.List[PreySense.TestTools.WindowInfo]]::new()
+$wins = [System.Collections.Generic.List[NitroController.TestTools.WindowInfo]]::new()
 if ($Hwnd -ne 0) {
-    $info = [PreySense.TestTools.WindowHelper]::GetWindowInfo([IntPtr]$Hwnd)
+    $info = [NitroController.TestTools.WindowHelper]::GetWindowInfo([IntPtr]$Hwnd)
     if ($info) {
         $wins.Add($info)
     }
 } else {
-    $found = [PreySense.TestTools.WindowHelper]::FindPreySenseWindows($WindowTitle)
+    $found = [NitroController.TestTools.WindowHelper]::FindNitroControllerWindows($WindowTitle)
     if ($found.Count -eq 0 -and $WindowTitle -ne "*") {
-        $found = [PreySense.TestTools.WindowHelper]::FindPreySenseWindows("*")
+        $found = [NitroController.TestTools.WindowHelper]::FindNitroControllerWindows("*")
     }
     foreach ($w in $found) { $wins.Add($w) }
 }
 
 if ($wins.Count -eq 0) {
-    Write-Warning "No capture-ready PreySense windows found. Launch it with: .\test_tools\Restart-PreySense.ps1"
+    Write-Warning "No capture-ready NitroController windows found. Launch it with: .\test_tools\Restart-NitroController.ps1"
     return
 }
 
 $results = [System.Collections.Generic.List[PSCustomObject]]::new()
 
 foreach ($w in $wins) {
-    $cleanTitle = if ($w.Title) { ($w.Title -replace '[^a-zA-Z0-9_\-]', '_') } else { "PreySense_Window" }
+    $cleanTitle = if ($w.Title) { ($w.Title -replace '[^a-zA-Z0-9_\-]', '_') } else { "NitroController_Window" }
     $timestamp = (Get-Date).ToString("yyyyMMdd_HHmmss")
     $targetFile = if ($OutputPath) { $OutputPath } else { "$capturesDir\${cleanTitle}_${timestamp}.png" }
     $latestFile = "$capturesDir\latest.png"
@@ -54,8 +54,8 @@ foreach ($w in $wins) {
     Write-Host "[*] Capturing HWND $($w.HWnd) ('$($w.Title)')..." -ForegroundColor Gray
     $capWidth = 0
     $capHeight = 0
-    $shadow = New-Object 'PreySense.TestTools.WindowHelper+ShadowInsets'
-    $hBmp = [PreySense.TestTools.WindowHelper]::CaptureHBitmap($w.HWnd, [ref]$capWidth, [ref]$capHeight, [ref]$shadow)
+    $shadow = New-Object 'NitroController.TestTools.WindowHelper+ShadowInsets'
+    $hBmp = [NitroController.TestTools.WindowHelper]::CaptureHBitmap($w.HWnd, [ref]$capWidth, [ref]$capHeight, [ref]$shadow)
 
     if ($hBmp -ne [IntPtr]::Zero) {
         try {
@@ -64,7 +64,7 @@ foreach ($w in $wins) {
             $bmp.Dispose()
             Copy-Item -Path $targetFile -Destination $latestFile -Force
         } finally {
-            [PreySense.TestTools.WindowHelper]::DeleteObject($hBmp) | Out-Null
+            [NitroController.TestTools.WindowHelper]::DeleteObject($hBmp) | Out-Null
         }
 
         $fileUri = (Resolve-Path $targetFile).Path -replace '\\', '/'

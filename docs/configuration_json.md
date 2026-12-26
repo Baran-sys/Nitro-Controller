@@ -1,6 +1,6 @@
-# PreySense settings (`preysense.json`)
+# Nitro-Controller settings (`nitro-controller.json`)
 
-`ConfigurationService` reads and writes `preysense.json` in the current working directory. In a normal deployment this is alongside the executable. The file stores typed settings, custom tuning values and captured factory defaults. Current application preferences use this JSON store rather than PreySense registry keys. Windows-owned state remains separate: Run on Startup is a scheduled task, and display/driver/service integrations still access operating-system settings. This file is not an export of that Windows state.
+`ConfigurationService` reads and writes `nitro-controller.json` in the current working directory. In a normal deployment this is alongside the executable. The file stores typed settings, custom tuning values and captured factory defaults. Current application preferences use this JSON store rather than Nitro-Controller registry keys. Windows-owned state remains separate: Run on Startup is a scheduled task, and display/driver/service integrations still access operating-system settings. This file is not an export of that Windows state.
 
 ## Format and compatibility
 
@@ -80,7 +80,7 @@ Example of an unset user profile (an excerpt, not a complete configuration):
 `ScalePercent` is 50–200. `BackgroundOpacityPercent` and `TextOpacityPercent` are 0–100, where 0 is transparent. Position presets use Left/Center/Right and Top/Center/Bottom. Each entry in `Slots` chooses `CpuMetric`, `GpuMetric` and `ShowGraph`. `None` requests no sensor for that column. Turning a graph off does not disable its numeric metric's collection. Missing sensor readings display N/A.
 
 
-Advanced appearance settings live only in `Overlay` in JSON; there are no corresponding UI controls. Close PreySense before editing the file, then restart it. Colors use `#RRGGBB` and opacity stays controlled by the existing opacity fields.
+Advanced appearance settings live only in `Overlay` in JSON; there are no corresponding UI controls. Close Nitro-Controller before editing the file, then restart it. Colors use `#RRGGBB` and opacity stays controlled by the existing opacity fields.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -93,4 +93,4 @@ Advanced appearance settings live only in `Overlay` in JSON; there are no corres
 
 The overlay uses per-pixel transparency; pixels outside the rounded boundary remain transparent, including when dragging. Invalid colors or ranges are rejected rather than silently replaced.
 
-The accompanying `preysense.schema.json` lists supported fields, descriptive titles, units, nullability and validation ranges. It describes the canonical version 2 file format.
+The accompanying `nitro-controller.schema.json` lists supported fields, descriptive titles, units, nullability and validation ranges. It describes the canonical version 2 file format.

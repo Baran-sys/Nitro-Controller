@@ -1,0 +1,57 @@
+; Nitro-Controller Inno Setup Installer Script
+; Installs Nitro-Controller into Program Files with Admin/SYSTEM ACL protection
+; so pre-logon SYSTEM boot lighting operates with zero Local Privilege Escalation risk.
+
+#define MyAppName "Nitro-Controller"
+#define MyAppVersion "3.7.0"
+#define MyAppPublisher "Baran-sys"
+#define MyAppURL "https://github.com/Baran-sys/Nitro-Controller"
+#define MyAppExeName "NitroController.exe"
+
+[Setup]
+AppId={{8D6B5F7A-9C3E-4A21-A01E-77F5C1E90A4B}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}/issues
+DefaultDirName={autopf}\{#MyAppName}
+DefaultGroupName={#MyAppName}
+AllowNoIcons=yes
+PrivilegesRequired=admin
+OutputDir=..\dist\installer
+OutputBaseFilename=NitroController-{#MyAppVersion}-Setup
+Compression=lzma2/ultra64
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+UninstallDisplayIcon={app}\{#MyAppExeName}
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Files]
+Source: "..\dist\NitroController.exe"; DestDir: "{app}"; Flags: ignoreversion
+
+; The exe had another name up to 3.6.4.
+[InstallDelete]
+Type: files; Name: "{app}\PreySense.exe"
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""Nitro-Controller"""; Flags: runhidden; RunOnceId: "RemoveMainTask"
+Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""Nitro-Controller Boot Lighting"""; Flags: runhidden; RunOnceId: "RemoveBootLightingTask"
+Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""PreySense"""; Flags: runhidden; RunOnceId: "RemoveOldMainTask"
+Filename: "schtasks.exe"; Parameters: "/Delete /F /TN ""PreySenseBootLighting"""; Flags: runhidden; RunOnceId: "RemoveOldBootLightingTask"

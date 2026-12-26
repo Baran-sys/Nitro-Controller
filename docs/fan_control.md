@@ -76,7 +76,7 @@ is needed on an affected machine before claiming an audio fix. See Microsoft's
 ## JSON storage
 
 Per-mode fan curves persist under `Fans.{Quiet|Eco|Balanced|Performance|Turbo}` in
-`preysense.json` as `ControlMode`, `RampUpSeconds`, and `Stages` of
+`nitro-controller.json` as `ControlMode`, `RampUpSeconds`, and `Stages` of
 `{ CpuTempC, GpuTempC, CpuDutyPercent, GpuDutyPercent }` (stored per sensor; both fans apply the higher duty).
 `ControlMode` stores Auto (0), Max (1), or Custom (2).
 Reset supplies the selected mode's app preset. Existing saved curves take priority.
@@ -91,3 +91,7 @@ Firmware **Auto** remains the way to run Acer's coupled factory fan policy.
 Custom curves use derived percentage presets or user edits; they are not a
 byte-for-byte recreation of the EC table. Acer's live fan-table getter does not
 export usable temperature/duty points on this chassis.
+
+## Ready-made curves
+
+The Fans window offers three curves: **Quiet**, **Balanced**, and **Cool**. Speeds are shares of the fan's own (calibrated) top speed, and every curve reaches full speed before the default safety override (93 °C CPU, 86 °C GPU). Picking one only loads it into the editor. It takes effect with **Apply** or **Test Curve**, and your 0 RPM, Direct-EC, and sensor choices stay as they are.

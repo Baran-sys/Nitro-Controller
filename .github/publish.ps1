@@ -41,8 +41,8 @@ if (Test-Path -LiteralPath $outputPath) {
             $locked += $_.Name
         }
     }
-    if ($locked -contains "PreySense.exe") {
-        throw "Could not replace PreySense.exe in '$outputPath'. Close the running app and publish again."
+    if ($locked -contains "NitroController.exe") {
+        throw "Could not replace NitroController.exe in '$outputPath'. Close the running app and publish again."
     }
     if ($locked.Count -gt 0) {
         Write-Host "Left locked files in place: $($locked -join ', ')"
@@ -54,7 +54,7 @@ New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
 $selfContainedFlag = if ($SelfContained) { "true" } else { "false" }
 $compressArg = if ($SelfContained) { "-p:EnableCompressionInSingleFile=true" } else { "-p:EnableCompressionInSingleFile=false" }
 
-dotnet publish PreySense.Frontend\PreySense.Frontend.csproj `
+dotnet publish NitroController.Frontend\NitroController.Frontend.csproj `
     -c $Configuration `
     -r $Runtime `
     --self-contained $selfContainedFlag `
@@ -70,37 +70,37 @@ if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE."
 }
 
-$publishedExe = Join-Path $outputPath "PreySense.Frontend.exe"
-$releaseExe = Join-Path $outputPath "PreySense.exe"
+$publishedExe = Join-Path $outputPath "NitroController.Frontend.exe"
+$releaseExe = Join-Path $outputPath "NitroController.exe"
 if (Test-Path -LiteralPath $publishedExe) {
     Move-Item -LiteralPath $publishedExe -Destination $releaseExe -Force
 }
 if (-not (Test-Path -LiteralPath $releaseExe -PathType Leaf)) {
-    throw "Publish did not produce PreySense.exe."
+    throw "Publish did not produce NitroController.exe."
 }
 
-$pdb = Join-Path $outputPath "PreySense.pdb"
+$pdb = Join-Path $outputPath "NitroController.pdb"
 if (Test-Path -LiteralPath $pdb) {
     Remove-Item -LiteralPath $pdb -Force
 }
-$frontendPdb = Join-Path $outputPath "PreySense.Frontend.pdb"
+$frontendPdb = Join-Path $outputPath "NitroController.Frontend.pdb"
 if (Test-Path -LiteralPath $frontendPdb) {
     Remove-Item -LiteralPath $frontendPdb -Force
 }
 
-$sys = Join-Path $outputPath "PreySense.sys"
+$sys = Join-Path $outputPath "NitroController.sys"
 if (Test-Path -LiteralPath $sys) {
     try {
         Remove-Item -LiteralPath $sys -Force
     }
     catch {
-        Write-Host "PreySense.sys is locked. Close PreySense so it is not left next to the exe."
+        Write-Host "NitroController.sys is locked. Close Nitro-Controller so it is not left next to the exe."
     }
 }
 
 $hash = (Get-FileHash -LiteralPath $releaseExe -Algorithm SHA256).Hash.ToLowerInvariant()
-$shaLine = "$hash  PreySense.exe"
-Set-Content -LiteralPath (Join-Path $outputPath "PreySense.exe.sha256") -Value $shaLine -Encoding ASCII
+$shaLine = "$hash  NitroController.exe"
+Set-Content -LiteralPath (Join-Path $outputPath "NitroController.exe.sha256") -Value $shaLine -Encoding ASCII
 Set-Content -LiteralPath (Join-Path $outputPath "SHA256SUMS") -Value $shaLine -Encoding ASCII
 
 Write-Host "Published (SHA-256: $hash):"

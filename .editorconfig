@@ -1,0 +1,27 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{cs,csx}]
+indent_style = space
+indent_size = 4
+
+# Dead code fails the review, not the user: keep these visible in every build.
+dotnet_diagnostic.IDE0051.severity = warning # Unused private member
+dotnet_diagnostic.IDE0052.severity = warning # Private member written but never read
+dotnet_diagnostic.CS0162.severity = warning  # Unreachable code
+dotnet_diagnostic.CS0219.severity = warning  # Variable assigned but never used
+
+[*.{xaml,csproj,props,slnx,json,yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+# WPF event handlers are wired up in XAML, which this analyzer cannot see.
+[*.xaml.cs]
+dotnet_diagnostic.IDE0051.severity = none

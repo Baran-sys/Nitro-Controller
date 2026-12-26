@@ -1,0 +1,18 @@
+<UserControl x:Class="NitroController.Frontend.Controls.AdvancedHint"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Focusable="False">
+    <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource BorderMainBrush}" BorderThickness="1"
+            CornerRadius="6" Padding="10,5,5,5">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="Some settings are hidden." VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,10,0"
+                       FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}"/>
+            <Button x:Name="ShowButton" Grid.Column="1" Content="Show Advanced Settings" Height="26" Padding="10,0" Click="Show_Click"
+                    ToolTip="Also list tuning, diagnostics, and other special settings, in every window. Hidden settings keep working."/>
+        </Grid>
+    </Border>
+</UserControl>

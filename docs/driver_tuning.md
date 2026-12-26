@@ -1,10 +1,10 @@
 # Driver tuning
 
-PreySense applies per-mode CPU and GPU power limits through the bundled **PreySenseDriver**. There is no bootloader, ACPI overlay, or alternate WMI injection path.
+Nitro-Controller applies per-mode CPU and GPU power limits through the bundled **PreySenseDriver**. There is no bootloader, ACPI overlay, or alternate WMI injection path.
 
 ## Enablement and persistence
 
-Enable Tuning is stored as `General.HardwareTuningEnabled` in `preysense.json`. When it is on, mode changes, AC/battery source profiles, startup, and resume apply that mode's saved CPU PL1/PL2/Tau and GPU Delta/Dynamic Boost values from JSON. Unsaved editor values are not used for automatic restores.
+Enable Tuning is stored as `General.HardwareTuningEnabled` in `nitro-controller.json`. When it is on, mode changes, AC/battery source profiles, startup, and resume apply that mode's saved CPU PL1/PL2/Tau and GPU Delta/Dynamic Boost values from JSON. Unsaved editor values are not used for automatic restores.
 
 - **Apply** writes the current editor values to hardware.
 - **Save** applies those values and persists the mode profile after a successful driver transaction.
@@ -19,7 +19,7 @@ At startup, missing factory defaults are captured automatically into `Tuning.Fac
 
 When an Acer ERM4 (`"Predator"`) profile table is present, calibration reads all five mode CPU and GPU offsets from that table without switching modes. On SKUs without ERM4 (for example PHN16-72), calibration switches each Acer mode briefly, settles, and reads live MCHBAR MMIO CPU PL1/PL2/Tau only. GPU Delta/Dynamic Boost/platform fields are not captured, and GPU profile apply stays disabled. Each selected mode is checked after the 2-second settling interval. The original mode is restored, allowed to settle, and read back before any captured defaults can be saved; restoration failure is reported, including the original capture error if both operations fail. Read-only locked MMIO limits can be captured, but later writes still honor the lock.
 
-When applying CPU limits at or below those calibrated static floors, PreySense writes MMIO only and leaves MSR 0x610 unchanged. Raises above the floors still write both MSR and MMIO. Reset restores MSR 0x610 to the calibrated static floors when live MSR is above them, then writes the mode’s factory MMIO limits.
+When applying CPU limits at or below those calibrated static floors, Nitro-Controller writes MMIO only and leaves MSR 0x610 unchanged. Raises above the floors still write both MSR and MMIO. Reset restores MSR 0x610 to the calibrated static floors when live MSR is above them, then writes the mode’s factory MMIO limits.
 
 ## Global PROCHOT offset
 
@@ -53,7 +53,7 @@ GPU thermal-trip editing and injected ACPI controls are removed. Temperature tel
 
 ## GPU clock tuning (NVAPI)
 
-PreySense supports per-mode GPU Core and Memory clock offsets via NVAPI `SetPerformanceStates20` (P0 3D Performance). This tuning path does not require Acer ERM4 tables and is fully functional on both Acer Nitro and Predator laptops with discrete NVIDIA graphics:
+Nitro-Controller supports per-mode GPU Core and Memory clock offsets via NVAPI `SetPerformanceStates20` (P0 3D Performance). This tuning path does not require Acer ERM4 tables and is fully functional on both Acer Nitro and Predator laptops with discrete NVIDIA graphics:
 
 - Core Clock Offset: -200 MHz to +250 MHz (10 MHz steps)
 - Memory Clock Offset: -500 MHz to +1000 MHz (50 MHz steps)

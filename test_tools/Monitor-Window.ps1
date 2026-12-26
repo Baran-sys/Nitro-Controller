@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Monitors running PreySense instances, active windows, geometry, resource usage, and crash logs.
+    Monitors running NitroController instances, active windows, geometry, resource usage, and crash logs.
 .PARAMETER Watch
     Continuously poll every IntervalSeconds.
 .PARAMETER IntervalSeconds
@@ -16,13 +16,13 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Init-Tools.ps1"
 
 $repoRoot = (Resolve-Path "$PSScriptRoot\..").Path
-$binDir = "$repoRoot\PreySense.Frontend\bin\Debug\net10.0-windows"
+$binDir = "$repoRoot\NitroController.Frontend\bin\Debug\net10.0-windows"
 
-function Show-PreySenseStatus {
-    $procs = Get-Process -Name PreySense -ErrorAction SilentlyContinue
+function Show-NitroControllerStatus {
+    $procs = Get-Process -Name NitroController -ErrorAction SilentlyContinue
     if (-not $procs) {
-        Write-Host "[!] PreySense.Frontend is NOT running." -ForegroundColor Yellow
-        Write-Host "    Start it with: .\test_tools\Restart-PreySense.ps1" -ForegroundColor Gray
+        Write-Host "[!] NitroController.Frontend is NOT running." -ForegroundColor Yellow
+        Write-Host "    Start it with: .\test_tools\Restart-NitroController.ps1" -ForegroundColor Gray
         return
     }
 
@@ -32,7 +32,7 @@ function Show-PreySenseStatus {
         $statusColor = if ($proc.Responding) { [ConsoleColor]::Green } else { [ConsoleColor]::Red }
 
         Write-Host "==========================================================" -ForegroundColor Cyan
-        Write-Host " PreySense Process [PID $($proc.Id)] - $(Get-Date -Format 'HH:mm:ss')" -ForegroundColor Cyan
+        Write-Host " NitroController Process [PID $($proc.Id)] - $(Get-Date -Format 'HH:mm:ss')" -ForegroundColor Cyan
         Write-Host "==========================================================" -ForegroundColor Cyan
         Write-Host "  Responding:    " -NoNewline
         Write-Host "$($proc.Responding)" -ForegroundColor $statusColor
@@ -40,7 +40,7 @@ function Show-PreySenseStatus {
         Write-Host "  Threads:       $($proc.Threads.Count)" -ForegroundColor White
         Write-Host "  CPU Time:      $($proc.TotalProcessorTime.TotalSeconds.ToString('F2')) s" -ForegroundColor White
 
-        $windows = [PreySense.TestTools.WindowHelper]::FindWindows($proc.Id, "*") | Where-Object {
+        $windows = [NitroController.TestTools.WindowHelper]::FindWindows($proc.Id, "*") | Where-Object {
             $_.Title -ne 'CallBackWindowThread' -and $_.Width -gt 50 -and $_.Height -gt 50
         }
 
@@ -76,12 +76,12 @@ function Show-PreySenseStatus {
 }
 
 if ($Watch) {
-    Write-Host "Watching PreySense every $IntervalSeconds second(s)... (Press Ctrl+C to stop)`n" -ForegroundColor Gray
+    Write-Host "Watching NitroController every $IntervalSeconds second(s)... (Press Ctrl+C to stop)`n" -ForegroundColor Gray
     while ($true) {
         Clear-Host
-        Show-PreySenseStatus
+        Show-NitroControllerStatus
         Start-Sleep -Seconds $IntervalSeconds
     }
 } else {
-    Show-PreySenseStatus
+    Show-NitroControllerStatus
 }

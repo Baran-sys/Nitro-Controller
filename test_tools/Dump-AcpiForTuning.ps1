@@ -1,7 +1,7 @@
 ﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
-  Dump ACPI tables and scan for PreySense ERM4 / Predator markers (for tuning support issues).
+  Dump ACPI tables and scan for NitroController ERM4 / Predator markers (for tuning support issues).
 
 .DESCRIPTION
   Writes a folder you can zip and attach to a GitHub issue:
@@ -11,10 +11,10 @@
 
   Windows GetSystemFirmwareTable('SSDT') only returns ONE SSDT. To capture every
   SSDT binary, run elevated with PreySenseDriver available so this script can
-  follow XSDT physical pointers through the PreySense driver.
+  follow XSDT physical pointers through the NitroController driver.
 
 .PARAMETER OutputDirectory
-  Destination folder. Default: Desktop\PreySense-ACPI-<computer>-<timestamp>
+  Destination folder. Default: Desktop\NitroController-ACPI-<computer>-<timestamp>
 
 .PARAMETER IncludePhysicalSsdtDump
   When elevated and PreySenseDriver can open, dump every XSDT-referenced table.
@@ -79,7 +79,7 @@ public static class AcpiNative
 
 function Get-DefaultOutputDirectory {
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
-    $name = "PreySense-ACPI-$env:COMPUTERNAME-$stamp"
+    $name = "NitroController-ACPI-$env:COMPUTERNAME-$stamp"
     return Join-Path ([Environment]::GetFolderPath("Desktop")) $name
 }
 
@@ -127,7 +127,7 @@ New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $report = Join-Path $OutputDirectory "report.txt"
 "" | Set-Content -LiteralPath $report -Encoding UTF8
 
-Write-Report $report "PreySense ACPI dump"
+Write-Report $report "NitroController ACPI dump"
 Write-Report $report ("Time: {0:u}" -f (Get-Date).ToUniversalTime())
 Write-Report $report ("Computer: {0}" -f $env:COMPUTERNAME)
 Write-Report $report ("User: {0}" -f $env:USERNAME)
@@ -235,7 +235,7 @@ $ssdtGroup = @($grouped | Where-Object { [AcpiNative]::SigToString([uint32]$_.Na
 $ssdtCount = if ($ssdtGroup.Count -gt 0) { [int]$ssdtGroup[0].Count } else { 0 }
 Write-Report $report ""
 Write-Report $report "NOTES"
-Write-Report $report "- PreySense looks for AML OperationRegion(ERM4) in DSDT, then probes 0xFE800400 / 0xFE708400 for ASCII 'Predator'."
+Write-Report $report "- NitroController looks for AML OperationRegion(ERM4) in DSDT, then probes 0xFE800400 / 0xFE708400 for ASCII 'Predator'."
 Write-Report $report "- EnumSystemFirmwareTables often omits XSDT/RSDT/DSDT; this script fetches those explicitly into windows-tables\."
 Write-Report $report "- Windows exposes only one SSDT via GetSystemFirmwareTable('SSDT'), even when Enum lists many."
 Write-Report $report ("- This machine enumerates SSDT x{0}. Use -IncludePhysicalSsdtDump as Administrator with PreySenseDriver to dump all of them." -f $ssdtCount)
@@ -244,13 +244,13 @@ Write-Report $report "- Zip this folder and attach it to the GitHub issue (DSDT.
 if ($IncludePhysicalSsdtDump) {
     Write-Report $report ""
     Write-Report $report "Physical XSDT dump requested."
-    $helperDir = Join-Path $env:TEMP ("PreySenseAcpiDump-" + [guid]::NewGuid().ToString("N"))
+    $helperDir = Join-Path $env:TEMP ("NitroControllerAcpiDump-" + [guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $helperDir | Out-Null
     $proj = Join-Path $helperDir "Dump.csproj"
     $prog = Join-Path $helperDir "Program.cs"
-    $repoCore = Join-Path $PSScriptRoot "..\PreySense.Core\PreySense.Core.csproj"
+    $repoCore = Join-Path $PSScriptRoot "..\NitroController.Core\NitroController.Core.csproj"
     if (-not (Test-Path -LiteralPath $repoCore)) {
-        Write-Report $report "Skipped physical dump: PreySense.Core project not found (clone the repo and run from test_tools)."
+        Write-Report $report "Skipped physical dump: NitroController.Core project not found (clone the repo and run from test_tools)."
     }
     else {
         @"
@@ -270,7 +270,7 @@ if ($IncludePhysicalSsdtDump) {
 
         @"
 using System.Text;
-using PreySense.Core.Hardware;
+using NitroController.Core.Hardware;
 
 static bool ReadBytes(IPhysicalMemoryByteAccess mem, ulong addr, byte[] buf)
 {

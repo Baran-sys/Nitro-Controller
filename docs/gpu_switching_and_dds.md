@@ -15,7 +15,7 @@ Two independent mux paths. The main window uses NVIDIA Dynamic Display Switching
 
 ## NVIDIA DDS (`nvcpl.dll`)
 
-PreySense calls `NvCplApiInit` / `GetInfo` / `GetSetting` / `SetSetting` / `Execute` from the NVIDIA Control Panel library.
+Nitro-Controller calls `NvCplApiInit` / `GetInfo` / `GetSetting` / `SetSetting` / `Execute` from the NVIDIA Control Panel library.
 
 | Id | Use |
 | :--- | :--- |
@@ -24,7 +24,7 @@ PreySense calls `NvCplApiInit` / `GetInfo` / `GetSetting` / `SetSetting` / `Exec
 | `0x333` | Apps blocking a switch (open swapchains) |
 | `0x10000` | Commit staged settings |
 
-Typical switch is a few seconds. Fullscreen exclusive apps can block it; PreySense can list NVML compute/graphics clients so those processes can be closed.
+Typical switch is a few seconds. Fullscreen exclusive apps can block it; Nitro-Controller can list NVML compute/graphics clients so those processes can be closed.
 
 ## Acer BIOS mux (dGPU Only)
 
@@ -36,6 +36,6 @@ SetGamingMiscSetting( ((predatorMode + 1) << 8) | 0x02 )
   → shutdown /r /t 2
 ```
 
-Predator Sense `GPU_MODE` is 0 Optimus, 1 NVIDIA GPU only, 2 Automatic. PreySense stores Automatic as 1 and Discrete as 2, so those two are swapped before the call. NVIDIA GPU only is `0x202`. Firmware byte 1 / 2 / 3 is Optimus / NVIDIA GPU only / Automatic. After reboot, PreySense treats BIOS dGPU-only as active when an Intel/AMD iGPU is missing and NVIDIA is present.
+Predator Sense `GPU_MODE` is 0 Optimus, 1 NVIDIA GPU only, 2 Automatic. Nitro-Controller stores Automatic as 1 and Discrete as 2, so those two are swapped before the call. NVIDIA GPU only is `0x202`. Firmware byte 1 / 2 / 3 is Optimus / NVIDIA GPU only / Automatic. After reboot, Nitro-Controller treats BIOS dGPU-only as active when an Intel/AMD iGPU is missing and NVIDIA is present.
 
 Insyde Setup NVRAM offset for this display-mode byte on PHN16 / PHN16S-class firmware is `0x50`.

@@ -1,0 +1,341 @@
+using System.Diagnostics;
+using System.Dynamic;
+using System.Runtime.ExceptionServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using NitroController.Frontend.Controls;
+using NitroController.Frontend.Services;
+using NitroController.Frontend.Views;
+
+namespace NitroController.Tests;
+
+/// <summary>Basic/advanced settings, settings search, and picking a ready-made fan curve.</summary>
+[TestClass]
+[DoNotParallelize]
+public sealed class SimpleSettingsTests
+{
+    [TestMethod]
+    [DataRow("PİL", "pil")]
+    [DataRow("Işık", "isik")]
+    [DataRow("Éclairage", "eclairage")]
+    public void Search_IgnoresCaseAndAccents(string text, string query) =>
+        Assert.AreEqual(query, SettingsFilter.Fold(text));
+
+    [TestMethod]
+    public void SettingsWindow_HidesAdvancedSettings_ButSearchFindsThem() =>
+        RunIsolated(nameof(SettingsWindow_HidesAdvancedSettings_ButSearchFindsThem), () =>
+        {
+            LocalizationService.SetLanguage("tr-TR", persist: false);
+            var window = new SettingsWindow { DataContext = SupportedLaptop(), Left = -3000, Top = -3000, ShowInTaskbar = false };
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                var search = (TextBox)window.FindName("SearchBox");
+                var advanced = (SettingSwitchRow)window.FindName("ShowAdvancedRow");
+
+                // Found although its group was never opened, so the row has not checked for support yet.
+                Search("overdrive");
+                CollectionAssert.AreEqual(new[] { "LCD Overdrive" }, Shown(window));
+                Search("dts");
+                CollectionAssert.AreEqual(new[] { LocalizationService.Translate("DTS Audio Preset") }, Shown(window), "The unsupported 'enable' row must stay hidden.");
+                Search("");
+                Assert.HasCount(5, ((Panel)window.FindName("SettingsGroups")).Children.OfType<Expander>().Where(g => g.Visibility == Visibility.Visible));
+
+                string[] basic = Shown(window);
+                CollectionAssert.Contains(basic, LocalizationService.Translate("Battery Limit"));
+                CollectionAssert.DoesNotContain(basic, LocalizationService.Translate("Adaptive Idle Polling"));
+                Snapshot(window, "settings-basic");
+
+                Search("tanilama");
+                CollectionAssert.IsSubsetOf(new[] { LocalizationService.Translate("Fan Diagnostic Log"), LocalizationService.Translate("Hardware Diagnostics") }, Shown(window));
+                Snapshot(window, "settings-search");
+                Search("battery limit"); // English names still work.
+                CollectionAssert.Contains(Shown(window), LocalizationService.Translate("Battery Limit"));
+                Search("zzzz");
+                Assert.IsEmpty(Shown(window));
+                Assert.AreEqual(Visibility.Visible, ((TextBlock)window.FindName("NoSearchResults")).Visibility);
+
+                Search("");
+                Assert.AreEqual(string.Join("\n", basic), string.Join("\n", Shown(window)), "Clearing the search must bring back the same list.");
+                Assert.IsFalse(((Expander)window.FindName("AdvancedDiagnosticsExpander")).IsExpanded);
+
+                advanced.IsChecked = true;
+                window.UpdateLayout();
+                string[] all = Shown(window);
+                Assert.IsGreaterThan(basic.Length + 15, all.Length);
+                CollectionAssert.AllItemsAreUnique(all);
+                Snapshot(window, "settings-advanced");
+
+                void Search(string text) { search.Text = text; window.UpdateLayout(); }
+            }
+            finally { window.Close(); }
+        });
+
+    [TestMethod]
+    public void FanPreset_WaitsForApply_AndGoesAwayWhenSwitchingToAuto() =>
+        RunIsolated(nameof(FanPreset_WaitsForApply_AndGoesAwayWhenSwitchingToAuto), () =>
+        {
+            LocalizationService.SetLanguage("tr-TR", persist: false);
+            var window = new FanCurveWindow { Left = -3000, Top = -3000, ShowInTaskbar = false };
+            try
+            {
+                window.LoadProfile();
+                window.Show();
+                window.UpdateLayout();
+                var custom = (RadioButton)window.FindName("CustomOption");
+                var auto = (RadioButton)window.FindName("AutoOption");
+                var cool = (RadioButton)window.FindName("PresetCool");
+                var curve = (WpfFanCurveControl)window.FindName("Curve");
+                string saved = File.Exists(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath)
+                    ? File.ReadAllText(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath) : "";
+                int[] own = [.. curve.Temperatures];
+                Assert.IsTrue(auto.IsChecked);
+
+                cool.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                window.UpdateLayout();
+                Assert.IsTrue(custom.IsChecked == true && cool.IsChecked == true);
+                CollectionAssert.AreEqual(new[] { 40, 50, 60, 70, 78, 85 }, curve.Temperatures.ToArray());
+                string after = File.Exists(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath)
+                    ? File.ReadAllText(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath) : "";
+                Assert.AreEqual(saved, after, "Picking a preset must not save anything.");
+                Snapshot(window, "fan-preset");
+
+                auto.IsChecked = true;
+                CollectionAssert.AreEqual(own, curve.Temperatures.ToArray(), "The user's own curve must come back.");
+                Assert.IsFalse(cool.IsChecked);
+            }
+            finally { window.Close(); }
+        });
+
+    private static ExpandoObject SupportedLaptop()
+    {
+        var laptop = new ExpandoObject();
+        var values = (IDictionary<string, object?>)laptop;
+        foreach (string name in new[] { "IsRgbControlSupported", "IsBatteryLimitEnabled", "IsBatteryCalibrationSupported", "IsUsbChargingSupported",
+            "IsLcdOverdriveSupported", "IsDtsAvailable", "IsBootSoundSupported", "CanChangeRunOnStartup" }) values[name] = true;
+        values["BatteryHealthSummary"] = "Pil sağlığı: %94";
+        foreach (string name in new[] { "BatteryCalibrationStatusText", "UsbChargingStatus", "DtsStatusText" }) values[name] = "";
+        return laptop;
+    }
+
+    [TestMethod]
+    public void FanFolders_OpenWithoutChangingAnything_AndHideAdvancedSettings() => RunIsolated(nameof(FanFolders_OpenWithoutChangingAnything_AndHideAdvancedSettings), () =>
+    {
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        var saved = NitroController.Mode.FanCurveProfile.CreateDefault(1);
+        saved.ControlMode = NitroController.Mode.FanControlMode.Custom;
+        saved.RampUpSeconds = 7; saved.RampDownSeconds = 9; saved.HysteresisCelsius = 4;
+        saved.UseEcAutoBelowMin = false; saved.AllowZeroRpmSilentIdle = false;
+        saved.AcousticFanBalancing = true; saved.UseMaxCpuGpuSensor = true; saved.SafeQuietIdleBase = false;
+        AdvancedSettings.Current.Show = false;
+        var window = new FanCurveWindow { Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            var drafts = typeof(FanCurveWindow).GetField("_drafts", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            ((Dictionary<byte, NitroController.Mode.FanCurveProfile>)drafts.GetValue(window)!)[1] = saved;
+            window.LoadProfile();
+            window.Show();
+            window.UpdateLayout();
+            LocalizationService.LocalizeWindow(window); // The app does this once, when the window loads.
+            var ramp = (SettingSliderRow)window.FindName("RampUpRow");
+            var idle = (SettingDropdownRow)window.FindName("IdleBehaviorRow");
+            Expander[] folders = [.. new[] { "TimingFolder", "IdleFolder", "SafetyFolder", "CalibrationFolder" }.Select(n => (Expander)window.FindName(n))];
+            var profile = typeof(FanCurveWindow).GetField("_profile", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+            string State() => System.Text.Json.JsonSerializer.Serialize(profile.GetValue(window)) + "|" + ramp.Value + "|" + idle.SelectedIndex + "|"
+                + ((SettingSliderRow)window.FindName("HardOverrideCpuRow")).Value + "|" + ((SettingSwitchRow)window.FindName("UseMaxCpuGpuSensorRow")).IsChecked;
+
+            Assert.AreEqual(7, ramp.Value);
+            Assert.AreEqual(2, idle.SelectedIndex);
+            Assert.AreEqual(LocalizationService.Translate("Ramp Up"), ramp.Title, "Settings in closed folders are translated too.");
+            string before = State();
+            Snapshot(window, "fan-folders-closed");
+            Assert.IsNotNull(LogicalTreeHelper.GetChildren((DependencyObject)((ScrollViewer)window.FindName("ContentScroll")).Content).OfType<AdvancedHint>().Single(h => h.IsVisible));
+
+            Assert.IsTrue(folders.All(f => !f.IsExpanded));
+            Assert.IsFalse(folders[2].IsVisible, "Safety limits are advanced.");
+            foreach (var folder in folders) folder.IsExpanded = true;
+            window.UpdateLayout();
+            Assert.IsTrue(ramp.IsVisible && idle.IsVisible);
+            Assert.IsFalse(((UIElement)window.FindName("HysteresisRow")).IsVisible);
+            Assert.AreEqual(2, idle.ComboBox.SelectedIndex);
+            Assert.AreEqual(before, State(), "Opening a folder must not change the profile.");
+            Snapshot(window, "fan-folders-basic");
+
+            AdvancedSettings.Current.Show = true; // An open window follows at once.
+            window.UpdateLayout();
+            Assert.IsTrue(folders[2].IsVisible && ((UIElement)window.FindName("HysteresisRow")).IsVisible);
+            Assert.AreEqual(before, State(), "Showing advanced settings must not change the profile.");
+            Snapshot(window, "fan-folders-advanced");
+        }
+        finally { window.Close(); }
+    });
+
+    [TestMethod]
+    public void OtherWindows_ListPowerTuningOnlyWithAdvancedSettings() => RunIsolated(nameof(OtherWindows_ListPowerTuningOnlyWithAdvancedSettings), () =>
+    {
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        var checks = new (Func<Window> Create, string Name, string[] Advanced, string[] Basic)[]
+        {
+            (() => new ModeSettingsWindow(), "tuning", ["RowPl1", "SliderGpuDelta", "SliderGpuCoreClock", "RowProchotOffset"], ["DropdownCpuBoost", "DropdownWindowsPowerMode"]),
+            (() => new GamesWindow(), "games", ["GameCpuLimits", "GameGpuLimits"], ["GamesTitleBar"]),
+            (() => new MetricsWindow(), "overlay", ["SliderTextOpacity", "SliderCornerRadius"], ["SliderOpacity", "SliderHudScale"])
+        };
+        foreach (var check in checks)
+        {
+            AdvancedSettings.Current.Show = false;
+            var window = check.Create();
+            window.Left = -3000; window.Top = -3000; window.ShowInTaskbar = false;
+            try
+            {
+                window.Show();
+                window.UpdateLayout();
+                Assert.IsTrue(check.Basic.All(n => ((UIElement)window.FindName(n)).IsVisible), check.Name);
+                Assert.IsFalse(check.Advanced.Any(n => ((UIElement)window.FindName(n)).IsVisible), check.Name);
+                Snapshot(window, check.Name + "-basic");
+
+                // The hint in the window itself shows them, and the choice is remembered.
+                var hint = Hint(window);
+                Assert.IsTrue(hint.IsVisible, check.Name);
+                ((Button)hint.FindName("ShowButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                window.UpdateLayout();
+                Assert.IsFalse(hint.IsVisible, check.Name);
+                Assert.IsTrue(NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.ShowAdvancedSettings);
+                Assert.IsTrue(check.Advanced.All(n => ((UIElement)window.FindName(n)).IsVisible), check.Name);
+                Snapshot(window, check.Name + "-advanced");
+            }
+            finally { window.Close(); }
+        }
+
+        // The switch in an open Settings window follows the hint in another window.
+        AdvancedSettings.Current.Show = false;
+        var settings = new SettingsWindow { DataContext = SupportedLaptop(), Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            settings.Show();
+            var row = (SettingSwitchRow)settings.FindName("ShowAdvancedRow");
+            Assert.IsFalse(row.IsChecked);
+            int before = Shown(settings).Length;
+            AdvancedSettings.Current.Show = true;
+            Assert.IsTrue(row.IsChecked);
+            Assert.IsGreaterThan(before + 15, Shown(settings).Length);
+            row.IsChecked = false;
+            Assert.IsFalse(AdvancedSettings.Current.Show);
+        }
+        finally { settings.Close(); }
+
+        static AdvancedHint Hint(DependencyObject node) =>
+            node as AdvancedHint ?? LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>().Select(Hint).FirstOrDefault(h => h is not null)!;
+    });
+
+    [TestMethod]
+    public void MouseWheel_ScrollsThePage_InsteadOfChangingAClosedDropdown() => RunIsolated(nameof(MouseWheel_ScrollsThePage_InsteadOfChangingAClosedDropdown), () =>
+    {
+        var row = new NitroController.Frontend.Controls.SettingDropdownRow { ItemsSource = new[] { "Automatic", "Music", "Movies" } };
+        int pageTurns = 0;
+        var page = new Grid { Children = { row } };
+        page.MouseWheel += (_, _) => pageTurns++;
+        var window = new Window { Content = page, Width = 300, Height = 100, ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -5000 };
+        window.Show();
+        row.ComboBox.SelectedIndex = 1;
+
+        bool Wheel()
+        {
+            var turn = new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, 120) { RoutedEvent = UIElement.PreviewMouseWheelEvent };
+            row.ComboBox.RaiseEvent(turn);
+            return turn.Handled;
+        }
+
+        Assert.IsTrue(Wheel(), "The closed dropdown must never see the wheel.");
+        Assert.AreEqual(1, pageTurns);
+        Assert.AreEqual(1, row.ComboBox.SelectedIndex);
+
+        row.ComboBox.IsDropDownOpen = true;
+        Assert.IsFalse(Wheel(), "An open list still scrolls.");
+        window.Close();
+    });
+
+    /// <summary>Titles of the settings that would be listed with every group open.</summary>
+    private static string[] Shown(Window window)
+    {
+        var titles = new List<string>();
+        foreach (Expander group in ((Panel)window.FindName("SettingsGroups")).Children.OfType<Expander>())
+        {
+            if (group.Visibility != Visibility.Visible) continue;
+            Collect((DependencyObject)group.Content);
+        }
+        return [.. titles];
+
+        void Collect(DependencyObject node)
+        {
+            if (node is UIElement { Visibility: not Visibility.Visible }) return;
+            if (node is UserControl row)
+            {
+                titles.Add(LocalizationService.Translate((string)row.GetType().GetProperty("Title")!.GetValue(row)!));
+                return;
+            }
+            foreach (object child in LogicalTreeHelper.GetChildren(node))
+                if (child is DependencyObject next) Collect(next);
+        }
+    }
+
+    // Set NITRO_SNAPSHOT_DIR to look at the windows.
+    private static void Snapshot(Window window, string name)
+    {
+        if (Environment.GetEnvironmentVariable("NITRO_SNAPSHOT_DIR") is not { Length: > 0 } dir) return;
+        LocalizationService.LocalizeWindow(window);
+        window.UpdateLayout();
+        var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96,
+            System.Windows.Media.PixelFormats.Pbgra32);
+        picture.Render(window);
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(picture));
+        using var file = File.Create(Path.Combine(dir, name + ".png"));
+        png.Save(file);
+    }
+
+    /// <summary>WPF allows one Application per process, so each window test runs in its own.</summary>
+    private static void RunIsolated(string test, Action body)
+    {
+        if (Environment.GetEnvironmentVariable("NITRO_SIMPLE_SETTINGS_CHILD") != "1")
+        {
+            var start = new ProcessStartInfo("dotnet")
+            {
+                UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true
+            };
+            start.ArgumentList.Add("vstest");
+            start.ArgumentList.Add(typeof(SimpleSettingsTests).Assembly.Location);
+            start.ArgumentList.Add($"/TestCaseFilter:FullyQualifiedName={typeof(SimpleSettingsTests).FullName}.{test}");
+            start.Environment["NITRO_SIMPLE_SETTINGS_CHILD"] = "1";
+            using var process = Process.Start(start)!;
+            var output = process.StandardOutput.ReadToEndAsync();
+            var error = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(30000))
+            {
+                process.Kill(entireProcessTree: true);
+                Assert.Fail("Isolated window test timed out.");
+            }
+            Assert.AreEqual(0, process.ExitCode, output.GetAwaiter().GetResult() + error.GetAwaiter().GetResult());
+            return;
+        }
+
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            var app = new NitroController.Frontend.App();
+            try
+            {
+                app.InitializeComponent();
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                body();
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { app.Shutdown(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(20)), "Window test timed out.");
+        if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
+    }
+}

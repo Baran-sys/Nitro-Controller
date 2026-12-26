@@ -1,0 +1,1815 @@
+using System.Drawing;
+using System.Diagnostics;
+using System.Management;
+using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
+using NitroController;
+using NitroController.Core.Hardware;
+using NitroController.Core.Services;
+using NitroController.Mode;
+using NitroController.Rgb;
+
+namespace NitroController.Helpers
+{
+    [SupportedOSPlatform("windows")]
+    public partial class WmiController : IDisposable
+    {
+
+        private ManagementObject? _cachedObj;
+        private ManagementObject? _cachedApgeObj;
+        private ManagementObject? _cachedBatteryObj;
+        private ManagementEventWatcher? _powerSourceWatcher;
+        private System.Collections.Generic.IReadOnlyList<byte>? _cachedSupportedPowerModes;
+        private bool? _wmiOperatingModesSupported;
+        private bool _wmiSupportedMaskConfirmed;
+        private bool _runtimeRequiresBalancedModeReset;
+        private bool _runtimeFixedFanSpeeds;
+        private bool _softwareFallbackActive;
+        private byte _softwarePowerMode = 0x01;
+        private static readonly System.Collections.Generic.IReadOnlyList<byte> SoftwareFallbackPowerModes =
+            Array.AsReadOnly(new byte[] { 0x06, 0x00, 0x01, 0x04 });
+        private bool? _dustDefenderSupported;
+        private ulong? _resolvedGpuTempSensorId;
+        private System.Collections.Generic.IReadOnlyList<AcerFanChannel>? _cachedDiscoveredFans;
+        private AcerFirmwareProfile? _cachedFirmwareProfile;
+        private readonly Lazy<AcerEcHidClient> _ecHidClient = new(() => new AcerEcHidClient(), true);
+        private readonly object _lock = new();
+
+        internal AcerFirmwareProfile? FirmwareProfileOverride { get; set; }
+        internal string? FanModeOverrideForTests { get; set; }
+        public bool IsEcHidAvailable => _ecHidClient.Value.IsAvailable;
+        public AcerFirmwareProfile FirmwareProfile =>
+            FirmwareProfileOverride ?? (_cachedFirmwareProfile ??= AcerFirmwareProfile.For(
+                AcerModel.ProductName,
+                AcerModel.BiosVersion,
+                IsEcHidAvailable));
+
+        public event EventHandler<PowerSourceKind>? PowerSourceChanged;
+
+        [DllImport("powrprof.dll")]
+        private static extern uint PowerSetActiveOverlayScheme(Guid scheme);
+
+        private static readonly Guid OVERLAY_EFFICIENCY = AcerWmi.WindowsPowerOverlayEfficiency;
+        private static readonly Guid OVERLAY_BALANCED = AcerWmi.WindowsPowerOverlayBalanced;
+        private static readonly Guid OVERLAY_PERFORMANCE = AcerWmi.WindowsPowerOverlayPerformance;
+
+        private byte _lastR = 0, _lastG = 150, _lastB = 255;
+        private byte _brightness = 100;
+        private byte _speed = 5;       
+        private byte _direction = 1;   
+        private int _lastMode = 0;     
+        private int _lastSetFanMode = -1;
+        private int _lastSetCpuSpeed = -1;
+        private int _lastSetGpuSpeed = -1;
+        private bool _fanTargetsInvalidated = false;
+        private bool _lastSetManualZero = false;
+        private bool _lastSetCpuManualZero = false;
+        private bool _lastSetGpuManualZero = false;
+        private bool _safeQuietIdleActive = false;
+        internal Func<string, ulong, (bool success, ulong output)>? CommandOverride { get; set; }
+        internal Action<byte, bool>? WindowsPowerModeOverride { get; set; }
+        public bool IsHardwareOperatingModeSupported =>
+            !_softwareFallbackActive
+            && ((_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
+                || ProbeWmiOperatingModesSupported());
+        private byte _safeQuietIdleUserMode = 0x01;
+        private byte _safeQuietIdleBaseMode = 0x01;
+        private Color[] _zoneColors = new Color[4] { 
+            Color.FromArgb(0, 150, 255), 
+            Color.FromArgb(0, 150, 255), 
+            Color.FromArgb(0, 150, 255), 
+            Color.FromArgb(0, 150, 255) 
+        };
+
+        public byte LastR => _lastR;
+        public byte LastG => _lastG;
+        public byte LastB => _lastB;
+        public byte Brightness => _brightness;
+        public byte Speed => _speed;
+        public byte Direction => _direction;
+        public int LastRgbMode => _lastMode;
+        public Color[] ZoneColors => _zoneColors;
+
+        public ManagementObject? GetWmiObject()
+        {
+            lock (_lock)
+            {
+                if (_cachedObj != null) return _cachedObj;
+                try
+                {
+                    using var searcher = new ManagementObjectSearcher(AcerWmi.Namespace, $"SELECT * FROM {AcerWmi.Classes.GamingFunction}");
+                    using var results = searcher.Get();
+                    foreach (ManagementBaseObject item in results)
+                    {
+                        if (_cachedObj is null && item is ManagementObject mo)
+                            _cachedObj = mo;
+                        else
+                            item.Dispose();
+                    }
+                }
+                catch { _cachedObj = null; }
+                return _cachedObj;
+            }
+        }
+
+        private ManagementObject? GetApgeObject()
+        {
+            lock (_lock)
+            {
+                if (_cachedApgeObj != null) return _cachedApgeObj;
+                try
+                {
+                    using var searcher = new ManagementObjectSearcher(AcerWmi.Namespace, $"SELECT * FROM {AcerWmi.Classes.ApgeAction}");
+                    using var results = searcher.Get();
+                    foreach (ManagementBaseObject item in results)
+                    {
+                        if (_cachedApgeObj is null && item is ManagementObject mo)
+                            _cachedApgeObj = mo;
+                        else
+                            item.Dispose();
+                    }
+                }
+                catch { _cachedApgeObj = null; }
+                return _cachedApgeObj;
+            }
+        }
+
+        private ManagementObject? GetBatteryObject()
+        {
+            lock (_lock)
+            {
+                if (_cachedBatteryObj != null) return _cachedBatteryObj;
+                try
+                {
+                    using var searcher = new ManagementObjectSearcher(AcerWmi.Namespace, $"SELECT * FROM {AcerWmi.Classes.BatteryControl}");
+                    using var results = searcher.Get();
+                    foreach (ManagementBaseObject item in results)
+                    {
+                        if (_cachedBatteryObj is null && item is ManagementObject mo)
+                            _cachedBatteryObj = mo;
+                        else
+                            item.Dispose();
+                    }
+                }
+                catch { _cachedBatteryObj = null; }
+                return _cachedBatteryObj;
+            }
+        }
+
+        public void InvalidateCache()
+        {
+            lock (_lock)
+            {
+                try { _cachedObj?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                _cachedObj = null;
+                try { _cachedApgeObj?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                _cachedApgeObj = null;
+                try { _cachedBatteryObj?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                _cachedBatteryObj = null;
+                _cachedSupportedPowerModes = null;
+                _wmiOperatingModesSupported = null;
+                _wmiSupportedMaskConfirmed = false;
+                _dustDefenderSupported = null;
+                _resolvedGpuTempSensorId = null;
+                _cachedDiscoveredFans = null;
+                _cachedFirmwareProfile = null;
+            }
+        }
+
+        private (bool success, ulong output) SendCommand(string method, ulong input)
+        {
+            lock (_lock)
+            {
+                if (CommandOverride != null)
+                    return CommandOverride(method, input);
+
+                try
+                {
+                    var obj = GetWmiObject();
+                    if (obj == null) return (false, 0);
+
+                    using var inParams = obj.GetMethodParameters(method);
+                    string inputName = AcerWmiTransport.FindInputParameterName(inParams, "gmInput");
+                    inParams[inputName] = AcerWmiTransport.ConvertInputForCimType(inParams.Properties[inputName], input);
+                    using var outParams = obj.InvokeMethod(method, inParams, null);
+                    string outputName = AcerWmiTransport.FindOutputParameterName(outParams, "gmOutput");
+                    ulong result = Convert.ToUInt64(outParams[outputName]);
+                    return ((result & 0xFF) == 0, result);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"WMI {method}(0x{input:X}) FAILED: {ex.Message}");
+                    InvalidateCache();
+                    return (false, 0);
+                }
+            }
+        }
+
+        private (bool success, ulong output) SendCommandBytes(string method, byte[] inputBytes, ulong fallbackUlong)
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetWmiObject();
+                    if (obj == null) return (false, 0);
+
+                    using var inParams = obj.GetMethodParameters(method);
+                    string inputName = "gmInput";
+                    foreach (var inProp in inParams.Properties.Cast<PropertyData>())
+                    {
+                        if (!inProp.Name.StartsWith("__"))
+                        {
+                            inputName = inProp.Name;
+                            break;
+                        }
+                    }
+
+                    var inputProp = inParams.Properties[inputName];
+                    if (inputProp.IsArray)
+                    {
+                        byte[] bytesToPass = inputBytes;
+                        try
+                        {
+                            foreach (QualifierData q in inputProp.Qualifiers)
+                            {
+                                if (string.Equals(q.Name, "MAX", StringComparison.OrdinalIgnoreCase) && q.Value != null)
+                                {
+                                    int maxLen = Convert.ToInt32(q.Value);
+                                    if (maxLen > 0 && inputBytes.Length != maxLen)
+                                    {
+                                        bytesToPass = new byte[maxLen];
+                                        Array.Copy(inputBytes, bytesToPass, Math.Min(inputBytes.Length, maxLen));
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                        catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                        inParams[inputName] = bytesToPass;
+                    }
+                    else
+                    {
+                        object typedInput = inputProp.Type switch
+                        {
+                            CimType.UInt32 => Convert.ToUInt32(fallbackUlong),
+                            CimType.UInt16 => Convert.ToUInt16(fallbackUlong),
+                            CimType.SInt32 => Convert.ToInt32(fallbackUlong),
+                            CimType.SInt64 => Convert.ToInt64(fallbackUlong),
+                            CimType.UInt64 => Convert.ToUInt64(fallbackUlong),
+                            _ => fallbackUlong
+                        };
+                        inParams[inputName] = typedInput;
+                    }
+
+                    using var outParams = obj.InvokeMethod(method, inParams, null);
+                    string outputName = "gmOutput";
+                    foreach (var outProp in outParams.Properties.Cast<PropertyData>())
+                    {
+                        if (outProp.Name != "ReturnValue" && !outProp.Name.StartsWith("__"))
+                        {
+                            outputName = outProp.Name;
+                            break;
+                        }
+                    }
+
+                    object outVal = outParams[outputName];
+                    if (outVal is byte[] outArr && outArr.Length > 0)
+                        return (outArr[0] == 0, outArr[0]);
+
+                    ulong result = Convert.ToUInt64(outVal);
+                    return ((result & 0xFF) == 0, result);
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"WMI {method} (bytes/ulong=0x{fallbackUlong:X}) FAILED: {ex.Message}");
+                    InvalidateCache();
+                    return (false, 0);
+                }
+            }
+        }
+
+        private readonly Lazy<EnekRgbClient> _enekRgbClient = new(() => new EnekRgbClient(), true);
+        private readonly Lazy<AcerCoverLogoHidClient> _coverLogoHidClient = new(() => new AcerCoverLogoHidClient(), true);
+        private CustomLightingEffectsEngine? _attachedEffects;
+        private readonly Lazy<CustomLightingEffectsEngine> _customEffects;
+        private readonly Lazy<OemLightingController> _oemLighting = new(() => new OemLightingController(), true);
+        public OemLightingController OemLighting => _oemLighting.Value;
+
+        private EnekRgbClient EnekRgbClient => _enekRgbClient.Value;
+        private AcerCoverLogoHidClient CoverLogoHid => _coverLogoHidClient.Value;
+        /// <summary>Prefer the Production-owned engine when attached so FrameUpdated/idle stay single-instance.</summary>
+        private CustomLightingEffectsEngine Effects => _attachedEffects ?? _customEffects.Value;
+
+        public void AttachLightingEngine(CustomLightingEffectsEngine engine) =>
+            _attachedEffects = engine ?? throw new ArgumentNullException(nameof(engine));
+
+        public bool IsEnekRgbAvailable => EnekRgbClient.IsAvailable;
+        public bool IsCoverLogoHidAvailable => AcerHidLightingCapabilities.GetSupportedTargets().Contains(0x83);
+
+        public EnekRgbClient EnekRgb => EnekRgbClient;
+        public AcerCoverLogoHidClient CoverLogoHidClient => CoverLogoHid;
+
+        public WmiController()
+        {
+            _customEffects = new Lazy<CustomLightingEffectsEngine>(() => new CustomLightingEffectsEngine(this), true);
+        }
+
+        private static bool IsKnownOperatingMode(byte mode)
+        {
+            return mode is 0x00 or 0x01 or 0x04 or 0x05 or 0x06;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SYSTEM_POWER_STATUS
+        {
+            public byte ACLineStatus;
+            public byte BatteryFlag;
+            public byte BatteryLifePercent;
+            public byte SystemStatusFlag;
+            public int BatteryLifeTime;
+            public int BatteryFullLifeTime;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
+
+        public bool TryGetPowerStatus(out bool onAc, out float batteryPercent)
+        {
+            if (GetSystemPowerStatus(out var status) && status.ACLineStatus is 0 or 1)
+            {
+                onAc = status.ACLineStatus == 1;
+                batteryPercent = status.BatteryLifePercent <= 100 ? status.BatteryLifePercent : float.NaN;
+                return true;
+            }
+            onAc = false;
+            batteryPercent = float.NaN;
+            return false;
+        }
+
+        public PowerSourceKind ReadPowerSource()
+        {
+            return TryGetPowerStatus(out bool onAc, out _) ? ReadPowerSource(onAc) : PowerSourceKind.Unknown;
+        }
+
+        public PowerSourceKind ReadPowerSource(bool onAc)
+        {
+            if (!onAc)
+                return PowerSourceKind.Battery;
+
+            return PowerSourceKind.Ac;
+        }
+
+
+        public void SetRgbMode(int mode, byte r, byte g, byte b, byte brightness, byte speed, byte direction)
+        {
+            _lastR = r; _lastG = g; _lastB = b;
+            _brightness = (byte)Math.Clamp((int)brightness, 0, 100);
+            _speed = speed;
+            _direction = direction;
+            _lastMode = mode;
+            if (mode == 0)
+            {
+                Color c = Color.FromArgb(r, g, b);
+                for (int i = 0; i < 4; i++)
+                    _zoneColors[i] = c;
+            }
+            ApplyLightingMode(mode);
+        }
+
+
+
+
+        public int? TryReadHardwareKeyboardBrightness()
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetWmiObject();
+                    if (obj == null)
+                        return null;
+
+                    using var inParams = obj.GetMethodParameters("GetGamingKBBacklight");
+                    inParams["gmInput"] = 1u;
+                    using var outParams = obj.InvokeMethod("GetGamingKBBacklight", inParams, null);
+                    if (outParams is null)
+                        return null;
+
+                    if (outParams["gmReturn"] is byte ret && ret != 0)
+                        return null;
+
+                    if (outParams["gmOutput"] is byte[] output && output.Length >= 3 && output[2] <= 100)
+                    {
+                        _brightness = output[2];
+                        return output[2];
+                    }
+                }
+                catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            }
+
+            return null;
+        }
+
+        public int? GetKeyboardBrightness()
+        {
+            return TryReadHardwareKeyboardBrightness() ?? Math.Clamp((int)_brightness, 0, 100);
+        }
+
+        public void NoteBrightness(byte brightness)
+        {
+            _brightness = (byte)Math.Clamp((int)brightness, 0, 100);
+        }
+
+        public void SetBrightness(byte brightness)
+        {
+            _brightness = (byte)Math.Clamp((int)brightness, 0, 100);
+            ApplyLightingMode(_lastMode);
+        }
+
+        public void SetSpeed(byte speed)
+        {
+            _speed = speed;
+            ApplyLightingMode(_lastMode);
+        }
+
+        public void SetLogoLighting(int mode, byte r, byte g, byte b, byte brightness, byte speed, bool enabled = true)
+        {
+            if (!IsCoverLogoHidAvailable) return;
+            byte scaledBrightness = !enabled || mode == 0 ? (byte)0 : Math.Clamp(brightness, (byte)0, (byte)100);
+            // HID / Acer logo modes are 1–5. UI speed is 0–100%.
+            byte logoSpeed = (byte)Math.Clamp(speed <= 5 ? speed : (int)Math.Round(Math.Max((int)speed, 1) / 20.0), 1, 5);
+            int activeMode = (!enabled || scaledBrightness == 0) ? 0 : mode;
+            Color color = Color.FromArgb(r, g, b);
+
+            if (EnekRgbClient.IsAvailable && EnekRgbClient.SetLogoLighting(activeMode, color, scaledBrightness, logoSpeed))
+            {
+                AppLogger.Log($"Cover logo lighting set via ENEK5130 HID target 0x83 (mode={activeMode}, color=#{r:X2}{g:X2}{b:X2}, brightness={scaledBrightness}, speed={logoSpeed}, enabled={enabled}).");
+                return;
+            }
+
+            AppLogger.Log($"Cover logo mode {activeMode} was not applied: no supported RGB transport is available.");
+        }
+
+        public void SetZoneColors(Color[] colors, byte brightness)
+        {
+            if (colors != null && colors.Length >= 4)
+            {
+                _zoneColors = colors;
+                _lastR = colors[0].R;
+                _lastG = colors[0].G;
+                _lastB = colors[0].B;
+            }
+            _brightness = brightness;
+            _lastMode = 0;
+            ApplyZoneLighting();
+        }
+
+        private void SyncHotkeyBacklightBrightness(int pct)
+        {
+            try
+            {
+                ulong? statusRaw = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, (ulong)(uint)(1 | (132 << 8) | 0xFFFF0000u));
+                if (!statusRaw.HasValue || (statusRaw.Value & 0xFF) != 0) return;
+                ulong status = statusRaw.Value >> 16;
+                ulong bVal = pct == 75 ? 72uL : (ulong)pct;
+                SendApgeCommand(AcerWmi.ApgeMethods.SetFunction, (ulong)(2 | (132 << 8)) | (status << 16) | (bVal << 32));
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+
+        private bool ApplyZoneLightingWmi()
+        {
+            int pct = Math.Clamp((int)_brightness, 0, 100);
+            bool ok = false;
+            for (int i = 0; i < 4; i++)
+            {
+                Color c = (_zoneColors != null && i < _zoneColors.Length) ? _zoneColors[i] : Color.FromArgb(_lastR, _lastG, _lastB);
+                byte r = (byte)(pct > 0 ? c.R : 0);
+                byte g = (byte)(pct > 0 ? c.G : 0);
+                byte b = (byte)(pct > 0 ? c.B : 0);
+                ulong rgbInput = (1uL << i) | ((ulong)r << 8) | ((ulong)g << 16) | ((ulong)b << 24);
+                ok |= SendCommand("SetGamingRgbKb", rgbInput).success;
+            }
+            ulong zoneMask = 8uL;
+            if (pct > 0)
+            {
+                for (int j = 0; j < 4; j++)
+                {
+                    Color c2 = (_zoneColors != null && j < _zoneColors.Length) ? _zoneColors[j] : Color.FromArgb(_lastR, _lastG, _lastB);
+                    if (c2.R > 0 || c2.G > 0 || c2.B > 0)
+                        zoneMask |= 0x10000000000uL << j;
+                }
+            }
+            byte[] ledBytes = new byte[12];
+            BitConverter.GetBytes(zoneMask).CopyTo(ledBytes, 0);
+            SendCommandBytes("SetGamingLED", ledBytes, zoneMask);
+            SendCommand("SetGamingLEDBehavior", zoneMask);
+
+            // Apply SetGamingKBBacklight AFTER SetGamingRgbKb/SetGamingLED with AcerECKeyboardController
+            // byte[8]=3 (all-zones flag) & byte[9]=1 (keyboard target) so SetGamingLED does not reset
+            // brightness back to 100% on cold boot.
+            byte[] kbBytes = new byte[16] { 0, 0, (byte)pct, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 0, 0 };
+            ulong kbUlong = (ulong)((long)pct << 16);
+            ok |= SendCommandBytes("SetGamingKBBacklight", kbBytes, kbUlong).success;
+            SyncHotkeyBacklightBrightness(pct);
+            Color z0 = (_zoneColors != null && _zoneColors.Length > 0) ? _zoneColors[0] : Color.FromArgb(_lastR, _lastG, _lastB);
+            AppLogger.Log($"RGB: Applied WMI zone lighting (brightness={pct}%, zoneMask=0x{zoneMask:X}, z0=#{z0.R:X2}{z0.G:X2}{z0.B:X2}).");
+            return ok;
+        }
+
+        private bool ApplyDynamicLightingWmi(int mode)
+        {
+            int pct = Math.Clamp((int)_brightness, 0, 100);
+            byte patternId = (byte)Math.Clamp(mode, 1, 7);
+            byte speed = (byte)Math.Clamp((int)_speed, 1, 9);
+            byte dir = (byte)((mode == 3 || mode == 4) ? _direction : 0);
+            byte waveFlag = (byte)(mode == 3 ? 8 : 0);
+            byte[] dynBytes = new byte[16] { patternId, speed, (byte)pct, waveFlag, dir, _lastR, _lastG, _lastB, 3, 1, 0, 0, 0, 0, 0, 0 };
+            ulong dynUlong = (ulong)patternId | ((ulong)speed << 8) | ((ulong)pct << 16) | ((ulong)waveFlag << 24) | ((ulong)dir << 32) | ((ulong)_lastR << 40) | ((ulong)_lastG << 48) | ((ulong)_lastB << 56);
+            bool ok = SendCommandBytes("SetGamingKBBacklight", dynBytes, dynUlong).success;
+            SyncHotkeyBacklightBrightness(pct);
+            AppLogger.Log($"RGB: Applied WMI dynamic lighting (mode={mode}, brightness={pct}%, speed={speed}, dir={dir}).");
+            return ok;
+        }
+
+        public void ApplyZoneLighting()
+        {
+            byte scaledBrightness = (byte)Math.Clamp((int)_brightness, 0, 100);
+
+            if (EnekRgbClient.IsAvailable && EnekRgbClient.SetZoneColors(_zoneColors, scaledBrightness))
+            {
+                SyncHotkeyBacklightBrightness(scaledBrightness);
+                return;
+            }
+
+            if (OemLighting.ApplyKeyboardFallback(_zoneColors, scaledBrightness))
+            {
+                SyncHotkeyBacklightBrightness(scaledBrightness);
+                return;
+            }
+
+            if (ApplyZoneLightingWmi())
+                return;
+
+            AppLogger.Log("ApplyZoneLighting: no supported RGB transport is available.");
+        }
+
+        private void ApplyLightingMode(int mode)
+        {
+            if (mode == 0)
+            {
+                Effects.StopAndWait();
+                ApplyZoneLighting();
+                return;
+            }
+
+            if (mode >= 8)
+            {
+                byte customScaledBrightness = (byte)Math.Clamp((int)_brightness, 0, 100);
+                Effects.StartEffect((CustomEffectMode)mode, customScaledBrightness, _speed);
+                string customModeName = mode >= 0 && mode < RgbProfile.UiModeNames.Length ? RgbProfile.UiModeNames[mode] : $"Custom ({mode})";
+                AppLogger.Log($"Keyboard custom dynamic effect activated: {customModeName} (brightness={_brightness}, speed={_speed})");
+                return;
+            }
+
+            // Stop any running custom software effect when switching back to hardware modes (1..7)
+            Effects.StopAndWait();
+
+            byte scaledBrightness = (byte)Math.Clamp((int)_brightness, 0, 100);
+            byte scaledSpeed = (byte)Math.Clamp((int)_speed, 1, 10);
+            // Match Static: full RGB + brightness byte. Pre-dimming RGB made HW effects look darker.
+            var effectColor = Color.FromArgb(_lastR, _lastG, _lastB);
+
+            if (EnekRgbClient.IsAvailable)
+            {
+                if (EnekRgbClient.SetDynamicEffect(mode, effectColor, scaledBrightness, scaledSpeed, _direction))
+                {
+                    SyncHotkeyBacklightBrightness(scaledBrightness);
+                    string modeName = mode >= 0 && mode < RgbProfile.UiModeNames.Length ? RgbProfile.UiModeNames[mode] : $"Unknown (0x{mode:X})";
+                    AppLogger.Log($"Keyboard lighting mode set via ENEK5130 Direct HID: {modeName} (brightness={_brightness}, speed={_speed}, direction={_direction})");
+                    return;
+                }
+            }
+
+            if (OemLighting.ApplyKeyboardModeFallback(mode, effectColor, scaledBrightness, scaledSpeed, _direction))
+                return;
+
+            if (ApplyDynamicLightingWmi(mode))
+                return;
+
+            AppLogger.Log($"ApplyLightingMode: no supported RGB transport is available (mode={mode}).");
+        }
+
+
+
+        /// <summary>
+        /// Reads exact unrounded tachometer RPMs for CPU and GPU fans directly from Acer WMI sensors.
+        /// </summary>
+        public (int CpuRpm, int GpuRpm) ReadExactFanRpms(bool readCpuRpm = true, bool readGpuRpm = true)
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetWmiObject();
+                    if (obj == null)
+                        return (-1, -1);
+
+                    using var inParams = obj.GetMethodParameters(AcerWmi.GamingMethods.GetSystemInfo);
+                    int cpuRpm = readCpuRpm ? ReadSensor(obj, inParams, AcerWmi.Sensors.CpuFanRpm) : -1;
+                    if (_cachedObj is null)
+                        return (cpuRpm, -1);
+                    int gpuRpm = readGpuRpm ? ReadSensor(obj, inParams, AcerWmi.Sensors.GpuFanRpm) : -1;
+                    return (cpuRpm, gpuRpm);
+                }
+                catch
+                {
+                    InvalidateCache();
+                    return (-1, -1);
+                }
+            }
+        }
+
+        private int GetSensorReading(ulong sensorId)
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetWmiObject();
+                    if (obj == null) return -1;
+
+                    using var inParams = obj.GetMethodParameters(AcerWmi.GamingMethods.GetSystemInfo);
+                    return ReadSensor(obj, inParams, sensorId);
+                }
+                catch
+                {
+                    InvalidateCache();
+                    return -1;
+                }
+            }
+        }
+
+        private double _lastSensorLatencyMs;
+        private int _consecutiveSlowSensorReads;
+        private long _lastContentionNotifyTicks;
+        public const double SlowEcContentionThresholdMs = 1500.0;
+
+        public double LastSensorLatencyMs => Volatile.Read(ref _lastSensorLatencyMs);
+        public int ConsecutiveSlowSensorReads => Volatile.Read(ref _consecutiveSlowSensorReads);
+        public bool IsEcContentionActive => Volatile.Read(ref _consecutiveSlowSensorReads) >= 2;
+        public event EventHandler<double>? ExternalEcContentionDetected;
+
+        private int ReadSensor(ManagementObject obj, ManagementBaseObject inParams, ulong sensorId)
+        {
+            long started = Stopwatch.GetTimestamp();
+            try
+            {
+                string inputName = AcerWmiTransport.FindInputParameterName(inParams, "gmInput");
+                inParams[inputName] = (ulong)(0x0001 | (sensorId << 8));
+                using var outParams = obj.InvokeMethod(AcerWmi.GamingMethods.GetSystemInfo, inParams, null);
+                string outputName = AcerWmiTransport.FindOutputParameterName(outParams, "gmOutput");
+                ulong raw = Convert.ToUInt64(outParams[outputName]);
+                if ((raw & 0xFF) == 0) return (int)((raw >> 8) & 0xFFFF);
+                AppLogger.Error($"EC sensor 0x{sensorId:X} failed: firmware returned 0x{raw:X}.");
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"EC sensor 0x{sensorId:X} failed: {ex.Message}");
+                InvalidateCache();
+            }
+            finally
+            {
+                double elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                RecordSensorLatency(sensorId, elapsed);
+            }
+            return -1;
+        }
+
+        internal void RecordSensorLatency(ulong sensorId, double elapsedMs)
+        {
+            Volatile.Write(ref _lastSensorLatencyMs, elapsedMs);
+            if (elapsedMs >= 500)
+                AppLogger.Error($"Slow EC sensor 0x{sensorId:X}: {elapsedMs:F0} ms. Other firmware operations may have waited.");
+
+            if (elapsedMs >= SlowEcContentionThresholdMs)
+            {
+                int streak = Interlocked.Increment(ref _consecutiveSlowSensorReads);
+                if (streak >= 2)
+                {
+                    long now = Stopwatch.GetTimestamp();
+                    long prev = Volatile.Read(ref _lastContentionNotifyTicks);
+                    if (prev == 0 || Stopwatch.GetElapsedTime(prev, now).TotalSeconds >= 60.0)
+                    {
+                        Volatile.Write(ref _lastContentionNotifyTicks, now);
+                        ExternalEcContentionDetected?.Invoke(this, elapsedMs);
+                    }
+                }
+            }
+            else if (elapsedMs < 500.0)
+            {
+                Volatile.Write(ref _consecutiveSlowSensorReads, 0);
+            }
+        }
+
+
+        public bool SetQuietIdleBase(bool enable, byte userPowerMode, byte quietBaseMode = 0x01)
+        {
+            if (!IsHardwareOperatingModeSupported)
+                return false;
+
+            if (enable)
+            {
+                if (quietBaseMode is not (0x00 or 0x01 or 0x06)
+                    || !IsKnownOperatingMode(userPowerMode)
+                    || !GetSupportedPowerModes().Contains(quietBaseMode))
+                    return false;
+                if (userPowerMode == quietBaseMode || (userPowerMode is 0x00 or 0x06 && quietBaseMode != 0x06))
+                    return false;
+
+                lock (_lock)
+                {
+                    if (_safeQuietIdleActive
+                        && _safeQuietIdleUserMode == userPowerMode
+                        && _safeQuietIdleBaseMode == quietBaseMode)
+                        return true;
+                }
+
+                if (!TryWriteOperatingModeHardware(quietBaseMode))
+                    return false;
+
+                lock (_lock)
+                {
+                    _safeQuietIdleActive = true;
+                    _safeQuietIdleUserMode = userPowerMode;
+                    _safeQuietIdleBaseMode = quietBaseMode;
+                    _fanTargetsInvalidated = true;
+                }
+
+                AppLogger.Log($"[SafeQuietIdle] Engaged EC Auto base (0x{quietBaseMode:X2}) for user mode 0x{userPowerMode:X2}.");
+                SyncWindowsPowerMode(userPowerMode);
+                ApplyConfiguredCpuLimitsForMode(userPowerMode);
+                return true;
+            }
+
+            byte restoreMode;
+            lock (_lock)
+            {
+                if (!_safeQuietIdleActive)
+                    return true;
+
+                restoreMode = IsKnownOperatingMode(userPowerMode) ? userPowerMode : _safeQuietIdleUserMode;
+                if (!IsKnownOperatingMode(restoreMode))
+                    restoreMode = 0x01;
+            }
+
+            if (!TryWriteOperatingModeHardware(restoreMode))
+                return false;
+
+            if (CommandOverride is null)
+                System.Threading.Thread.Sleep(200);
+
+            lock (_lock)
+            {
+                _safeQuietIdleActive = false;
+                _safeQuietIdleUserMode = restoreMode;
+                _safeQuietIdleBaseMode = restoreMode;
+                _fanTargetsInvalidated = true;
+            }
+
+            AppLogger.Log($"[SafeQuietIdle] Restored native power mode 0x{restoreMode:X2}.");
+            SyncWindowsPowerMode(restoreMode);
+            ApplyConfiguredCpuLimitsForMode(restoreMode);
+            return true;
+        }
+
+        private bool TryWriteOperatingModeHardware(byte mode)
+        {
+            if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
+            {
+                if (_ecHidClient.Value.TrySetOperatingMode(mode))
+                    return true;
+                AppLogger.Log($"[SafeQuietIdle] EC HID write failed for 0x{mode:X2}; falling back to WMI.");
+            }
+
+            ulong payload = 0x0Bul | ((ulong)mode << 8);
+            var (success, _) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
+            return success;
+        }
+
+        private static void ApplyConfiguredCpuLimitsForMode(byte userPowerMode)
+        {
+            try
+            {
+                var cfg = NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent();
+                var tuning = cfg.Tuning;
+                var modeCfg = userPowerMode switch
+                {
+                    0x00 => tuning.Quiet,
+                    0x06 => tuning.Eco,
+                    0x04 => tuning.Performance,
+                    0x05 => tuning.Turbo,
+                    _ => tuning.Balanced
+                };
+
+                if (cfg.General.HardwareTuningEnabled && modeCfg.ApplyCpuLimits && modeCfg.HasCpuLimitValues)
+                {
+                    int pl1 = modeCfg.CpuPl1Watts!.Value;
+                    int pl2 = modeCfg.CpuPl2Watts!.Value;
+                    int tau = modeCfg.TauSeconds ?? NitroController.Core.Driver.CpuPowerLimitConfiguration.FactoryTauSeconds;
+                    bool ok = PowerLimitController.SetCpuPowerLimits(
+                        pl1,
+                        pl2,
+                        pl2Enable: true,
+                        tauSeconds: tau,
+                        staticPl1FloorWatts: tuning.FactoryStaticCpuPl1Watts,
+                        staticPl2FloorWatts: tuning.FactoryStaticCpuPl2Watts);
+                    AppLogger.Log($"[SafeQuietIdle] Applied configured CPU limits for 0x{userPowerMode:X2} (PL1={pl1}W, PL2={pl2}W, Tau={tau}s): ok={ok}");
+                    return;
+                }
+
+                if (cfg.General.HardwareTuningEnabled
+                    && tuning.HasFactoryDefaults
+                    && tuning.FactoryDefaults.TryGetValue(ProfileManager.ModeToProfileName(userPowerMode), out var factoryProfile)
+                    && factoryProfile.HasCpuLimitValues)
+                {
+                    int pl1 = factoryProfile.CpuPl1Watts!.Value;
+                    int pl2 = factoryProfile.CpuPl2Watts!.Value;
+                    int tau = factoryProfile.TauSeconds ?? NitroController.Core.Driver.CpuPowerLimitConfiguration.FactoryTauSeconds;
+                    bool ok = PowerLimitController.SetCpuPowerLimits(
+                        pl1,
+                        pl2,
+                        pl2Enable: true,
+                        tauSeconds: tau,
+                        staticPl1FloorWatts: tuning.FactoryStaticCpuPl1Watts,
+                        staticPl2FloorWatts: tuning.FactoryStaticCpuPl2Watts);
+                    AppLogger.Log($"[SafeQuietIdle] Preserved factory CPU limits for 0x{userPowerMode:X2} (PL1={pl1}W, PL2={pl2}W, Tau={tau}s): ok={ok}");
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error($"[SafeQuietIdle] Failed to apply CPU limits for mode 0x{userPowerMode:X2}: {ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// Queries AcerGamingFunction.GetGamingMiscSetting(0x000A) for firmware-supported operating modes
+        /// without cycling hardware modes. Falls back to all known modes when 0x000A is unimplemented.
+        /// </summary>
+        public System.Collections.Generic.IReadOnlyList<byte> GetSupportedPowerModes()
+        {
+            lock (_lock)
+            {
+                if (_cachedSupportedPowerModes is { } cached)
+                    return cached;
+            }
+
+            var detected = ProbeSupportedPowerModes();
+            lock (_lock)
+            {
+                _cachedSupportedPowerModes ??= detected;
+                return _cachedSupportedPowerModes;
+            }
+        }
+
+        public bool RuntimeRequiresBalancedModeReset
+        {
+            get { lock (_lock) return _runtimeRequiresBalancedModeReset; }
+        }
+
+        public bool RuntimeFixedFanSpeeds
+        {
+            get { lock (_lock) return _runtimeFixedFanSpeeds; }
+        }
+
+        public void EnableRuntimeFixedFanSpeeds(string reason)
+        {
+            bool changed;
+            lock (_lock)
+            {
+                changed = !_runtimeFixedFanSpeeds;
+                _runtimeFixedFanSpeeds = true;
+                _fanTargetsInvalidated = true;
+            }
+            if (changed)
+                AppLogger.Log($"[AutoAdapt] Switched fan control style to FixedDuty on '{AcerModel.ProductName}' ({reason}).");
+        }
+
+        private bool ProbeWmiOperatingModesSupported()
+        {
+            lock (_lock)
+            {
+                if (_wmiOperatingModesSupported.HasValue)
+                    return _wmiOperatingModesSupported.Value;
+            }
+
+            if (FirmwareProfile.WmiOperatingModesSupported == false)
+            {
+                lock (_lock)
+                    _wmiOperatingModesSupported = false;
+                return false;
+            }
+
+            var (maskOk, maskOut) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x000Aul);
+            if (maskOk)
+            {
+                byte mask = (byte)((maskOut >> 8) & 0xFF);
+                if (NitroController.Mode.ProfileManager.ParseSupportedProfilesMask(mask).Count > 0)
+                {
+                    lock (_lock)
+                    {
+                        _wmiOperatingModesSupported = true;
+                        _wmiSupportedMaskConfirmed = true;
+                    }
+                    return true;
+                }
+            }
+
+            var (readOk, readOut) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x0Bul);
+            byte currentMode = (byte)((readOut >> 8) & 0xFF);
+            if (readOk && IsKnownOperatingMode(currentMode))
+            {
+                lock (_lock)
+                    _wmiOperatingModesSupported = true;
+                return true;
+            }
+
+            lock (_lock)
+                _wmiOperatingModesSupported = false;
+            AppLogger.Log($"WMI operating modes (0x000A/0x0B) are not supported on '{AcerModel.ProductName}'; using Windows power profile fallback.");
+            return false;
+        }
+
+        private System.Collections.Generic.IReadOnlyList<byte> ProbeSupportedPowerModes()
+        {
+            if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
+            {
+                var hidModes = _ecHidClient.Value.SupportedModes;
+                AppLogger.Log($"Supported power modes from EC HID: [{string.Join(", ", hidModes.Select(m => $"0x{m:X2}"))}]");
+                return hidModes;
+            }
+
+            if (FirmwareProfile.WmiOperatingModesSupported == false)
+            {
+                lock (_lock)
+                    _wmiOperatingModesSupported = false;
+                AppLogger.Log($"Supported power modes from Windows fallback (profile '{FirmwareProfile.ModelCode ?? "Generic"}'): [0x06, 0x00, 0x01, 0x04]");
+                return SoftwareFallbackPowerModes;
+            }
+
+            var (success, output) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x000Aul);
+            if (success)
+            {
+                byte mask = (byte)((output >> 8) & 0xFF);
+                var parsed = NitroController.Mode.ProfileManager.ParseSupportedProfilesMask(mask);
+                if (parsed.Count > 0)
+                {
+                    lock (_lock)
+                    {
+                        _wmiOperatingModesSupported = true;
+                        _wmiSupportedMaskConfirmed = true;
+                    }
+                    AppLogger.Log($"Supported power modes from firmware (0x000A mask=0x{mask:X2}): [{string.Join(", ", parsed.Select(m => $"0x{m:X2}"))}]");
+                    return parsed;
+                }
+            }
+
+            var (readOk, readOut) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x0Bul);
+            byte currentMode = (byte)((readOut >> 8) & 0xFF);
+            if (readOk && IsKnownOperatingMode(currentMode))
+            {
+                lock (_lock)
+                    _wmiOperatingModesSupported = true;
+                AppLogger.Log($"Supported power modes: 0x000A unimplemented, 0x0B readable (0x{currentMode:X2}); exposing all standard modes.");
+                return NitroController.Mode.ProfileManager.AllModes;
+            }
+
+            lock (_lock)
+                _wmiOperatingModesSupported = false;
+            AppLogger.Log($"Supported power modes: WMI 0x000A/0x0B unsupported on '{AcerModel.ProductName}'; using Windows power profile fallback [0x06, 0x00, 0x01, 0x04].");
+            return SoftwareFallbackPowerModes;
+        }
+
+        private bool ApplySoftwarePowerModeFallback(byte mode)
+        {
+            lock (_lock)
+            {
+                _softwareFallbackActive = true;
+                _safeQuietIdleActive = false;
+                _softwarePowerMode = mode;
+                _safeQuietIdleUserMode = mode;
+                _safeQuietIdleBaseMode = mode;
+                _fanTargetsInvalidated = true;
+            }
+            SyncWindowsPowerMode(mode, allowPowerSchemeFallback: true);
+            AppLogger.Log($"[SetPowerMode-Diag] SUCCESS via Windows power profile fallback: mode=0x{mode:X2}");
+            return true;
+        }
+
+        public bool SetPowerMode(byte mode)
+        {
+            if (!GetSupportedPowerModes().Contains(mode))
+            {
+                AppLogger.Log($"SetPowerMode: mode 0x{mode:X2} is not supported by firmware; ignoring.");
+                return false;
+            }
+
+            if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0)
+            {
+                if (_ecHidClient.Value.TrySetOperatingMode(mode))
+                {
+                    lock (_lock)
+                    {
+                        _softwareFallbackActive = false;
+                        _safeQuietIdleActive = false;
+                        _softwarePowerMode = mode;
+                        _safeQuietIdleUserMode = mode;
+                        _safeQuietIdleBaseMode = mode;
+                        _fanTargetsInvalidated = true;
+                    }
+                    SyncWindowsPowerMode(mode);
+                    AppLogger.Log($"[SetPowerMode-Diag] SUCCESS via EC HID: mode=0x{mode:X2}");
+                    return true;
+                }
+                AppLogger.Log($"[SetPowerMode-Diag] EC HID write failed for 0x{mode:X2}; falling back to WMI.");
+            }
+
+            if (!ProbeWmiOperatingModesSupported())
+                return ApplySoftwarePowerModeFallback(mode);
+
+            ulong payload = (ulong)0x0B | ((ulong)mode << 8);
+            AppLogger.Log($"[SetPowerMode-Diag] START: Requesting mode 0x{mode:X2} (Payload: 0x{payload:X8})");
+
+            bool needsBalancedReset;
+            lock (_lock)
+                needsBalancedReset = FirmwareProfile.RequiresBalancedModeReset || _runtimeRequiresBalancedModeReset;
+
+            bool balancedSupported = mode != 0x01 && GetSupportedPowerModes().Contains((byte)0x01);
+            byte preMode = 0xFF;
+            bool hadPreMode = balancedSupported && TryGetRawEcPowerProfileWmi(out preMode);
+
+            if (needsBalancedReset && hadPreMode && preMode != 0x01 && preMode != mode)
+            {
+                // Models like PHN16-73 (or any firmware that auto-learns this requirement)
+                // require stepping through Balanced (0x01) before entering another mode.
+                SendCommand(AcerWmi.GamingMethods.SetMiscSetting, (ulong)0x0B | (0x01ul << 8));
+                if (CommandOverride is null)
+                    System.Threading.Thread.Sleep(250);
+            }
+
+            var (success, rawOutput) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
+            AppLogger.Log($"[SetPowerMode-Diag] SendCommand(SetGamingMiscSetting): success={success}, rawOutput=0x{rawOutput:X}");
+
+            // Runtime auto-adaptation: if a direct non-Balanced -> non-Balanced jump on a
+            // WMI-confirmed firmware leaves EC stuck at preMode, retry via Balanced (0x01)
+            // and auto-learn RequiresBalancedModeReset for this session.
+            if (success
+                && !needsBalancedReset
+                && _wmiSupportedMaskConfirmed
+                && hadPreMode
+                && preMode != 0x01
+                && preMode != mode
+                && TryGetRawEcPowerProfileWmi(out byte postDirectMode)
+                && postDirectMode == preMode)
+            {
+                SendCommand(AcerWmi.GamingMethods.SetMiscSetting, (ulong)0x0B | (0x01ul << 8));
+                if (CommandOverride is null)
+                    System.Threading.Thread.Sleep(250);
+                (success, rawOutput) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
+                if (success && TryGetRawEcPowerProfileWmi(out byte postDetourMode) && postDetourMode == mode)
+                {
+                    lock (_lock) _runtimeRequiresBalancedModeReset = true;
+                    AppLogger.Log($"[AutoAdapt] Learned RequiresBalancedModeReset=true on '{AcerModel.ProductName}' (0x{preMode:X2}->0x{mode:X2} required Balanced detour).");
+                }
+            }
+
+            if (!success)
+            {
+                // Preserve strict EC rejection reporting for Turbo (0x05) on hardware-capable models.
+                if (mode != 0x05)
+                {
+                    lock (_lock)
+                    {
+                        _wmiOperatingModesSupported = false;
+                        _softwareFallbackActive = true;
+                        _cachedSupportedPowerModes = SoftwareFallbackPowerModes;
+                    }
+                    AppLogger.Log($"[SetPowerMode-Diag] WMI 0x0B write rejected/unsupported for 0x{mode:X2}; switching to Windows power profile fallback.");
+                    return ApplySoftwarePowerModeFallback(mode);
+                }
+                return false;
+            }
+
+            // Detect silent no-op WMI 0x0B stubs on legacy BIOSes (where 0x000A is unsupported
+            // and Get/Set 0x0B both return 0x0000 without actually changing EC operating mode).
+            if (!_wmiSupportedMaskConfirmed && mode != 0x05
+                && TryGetRawEcPowerProfileWmi(out byte verifyMode)
+                && verifyMode != mode)
+            {
+                if (CommandOverride is null)
+                    System.Threading.Thread.Sleep(150);
+                if (TryGetRawEcPowerProfileWmi(out verifyMode) && verifyMode != mode)
+                {
+                    lock (_lock)
+                    {
+                        _wmiOperatingModesSupported = false;
+                        _softwareFallbackActive = true;
+                        _cachedSupportedPowerModes = SoftwareFallbackPowerModes;
+                    }
+                    AppLogger.Log($"[SetPowerMode-Diag] Silent no-op WMI 0x0B stub detected (requested 0x{mode:X2}, readback stuck at 0x{verifyMode:X2}); switching to Windows power profile fallback.");
+                    return ApplySoftwarePowerModeFallback(mode);
+                }
+            }
+
+            bool wasSafeQuietIdle;
+            lock (_lock)
+            {
+                wasSafeQuietIdle = _safeQuietIdleActive;
+                _softwareFallbackActive = false;
+                _safeQuietIdleActive = false;
+                _softwarePowerMode = mode;
+                _safeQuietIdleUserMode = mode;
+                _safeQuietIdleBaseMode = mode;
+                _fanTargetsInvalidated = true;
+            }
+            if (wasSafeQuietIdle)
+                AppLogger.Log($"[SafeQuietIdle] Restored native power mode 0x{mode:X2} via SetPowerMode.");
+            SyncWindowsPowerMode(mode);
+            if (TryGetRawEcPowerProfileWmi(out byte postMode) && postMode == mode)
+                AppLogger.Log($"[SetPowerMode-Diag] SUCCESS via WMI verified: mode=0x{mode:X2}");
+            else
+                AppLogger.Log($"[SetPowerMode-Diag] Command sent for 0x{mode:X2}; hardware readback pending.");
+            return true;
+        }
+
+        public bool TryGetPowerProfile(out byte mode)
+        {
+            if (TryGetPowerProfileWmi(out mode))
+                return true;
+
+            mode = 0;
+            return false;
+        }
+
+        public bool TryGetRawEcPowerProfileWmi(out byte mode)
+        {
+            if (_ecHidClient.Value.IsAvailable && _ecHidClient.Value.SupportedModes.Count > 0
+                && _ecHidClient.Value.TryGetOperatingMode(out byte hidMode)
+                && IsKnownOperatingMode(hidMode))
+            {
+                mode = hidMode;
+                return true;
+            }
+
+            var (success, output) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x0Bul);
+            mode = (byte)((output >> 8) & 0xFF);
+            if (success && IsKnownOperatingMode(mode))
+                return true;
+
+            AppLogger.Log($"TryGetPowerProfileWmi: invalid mode 0x{mode:X2} (success={success}, output=0x{output:X}).");
+            return false;
+        }
+
+        public bool TryGetPowerProfileWmi(out byte mode)
+        {
+            if (!IsHardwareOperatingModeSupported)
+            {
+                lock (_lock)
+                    mode = _softwarePowerMode;
+                return true;
+            }
+
+            bool safeActive;
+            byte expectedBaseMode;
+            byte userMode;
+            lock (_lock)
+            {
+                safeActive = _safeQuietIdleActive;
+                expectedBaseMode = _safeQuietIdleBaseMode;
+                userMode = _safeQuietIdleUserMode;
+            }
+
+            if (safeActive && IsKnownOperatingMode(userMode))
+            {
+                if (TryGetRawEcPowerProfileWmi(out byte rawMode) && rawMode != expectedBaseMode)
+                {
+                    lock (_lock)
+                    {
+                        if (_safeQuietIdleActive && _safeQuietIdleBaseMode == expectedBaseMode)
+                        {
+                            _safeQuietIdleActive = false;
+                            _safeQuietIdleUserMode = rawMode;
+                            _safeQuietIdleBaseMode = rawMode;
+                            _fanTargetsInvalidated = true;
+                        }
+                    }
+                    mode = rawMode;
+                    return true;
+                }
+
+                mode = userMode;
+                return true;
+            }
+
+            return TryGetRawEcPowerProfileWmi(out mode);
+        }
+
+        private static int RoundToNearest100(int value) => value < 0 ? -1 : (int)(Math.Round(value / 100.0) * 100);
+
+        public int CpuTemp => GetSensorReading(AcerWmi.Sensors.CpuTemperature);
+        public int GpuTemp => ReadGpuTemperatureSensor();
+        public int CpuFanRpm => RoundToNearest100(GetSensorReading(AcerWmi.Sensors.CpuFanRpm));
+        public int GpuFanRpm => RoundToNearest100(GetSensorReading(AcerWmi.Sensors.GpuFanRpm));
+
+        internal int ReadGpuTemperatureSensor()
+        {
+            lock (_lock)
+            {
+                if (_resolvedGpuTempSensorId is ulong cachedId)
+                {
+                    int v = GetSensorReading(cachedId);
+                    if (v > 0) return v;
+                    if (v < 0) _resolvedGpuTempSensorId = null;
+                    else return 0;
+                }
+
+                ulong[] candidates =
+                [
+                    AcerWmi.Sensors.GpuTemperature,
+                    AcerWmi.Sensors.GpuTemperatureFallbackA,
+                    AcerWmi.Sensors.GpuTemperatureFallbackB
+                ];
+
+                foreach (ulong id in candidates)
+                {
+                    int val = GetSensorReading(id);
+                    if (val > 0)
+                    {
+                        _resolvedGpuTempSensorId = id;
+                        return val;
+                    }
+                }
+                return 0;
+            }
+        }
+
+        public System.Collections.Generic.IReadOnlyList<AcerFanChannel> GetDiscoveredFans()
+        {
+            lock (_lock)
+            {
+                if (_cachedDiscoveredFans is not null)
+                    return _cachedDiscoveredFans;
+
+                var (success, rawMask) = SendCommand(AcerWmi.GamingMethods.GetSystemInfo, AcerWmi.Sensors.SupportedSensorsQuery);
+                var sensors = success ? AcerSensorDiscovery.DecodeSupportedSensorMask(rawMask) : Array.Empty<AcerSensorId>();
+                _cachedDiscoveredFans = AcerSensorDiscovery.DiscoverFans(sensors);
+                return _cachedDiscoveredFans;
+            }
+        }
+
+        public NitroController.Core.Diagnostics.EcProbeData CollectEcProbeData()
+        {
+            var gamingMethods = GetWmiClassMethods(GetWmiObject());
+            var apgeMethods = GetWmiClassMethods(GetApgeObject());
+
+            ulong? rawMask = null;
+            var (maskOk, maskOut) = SendCommand(AcerWmi.GamingMethods.GetSystemInfo, AcerWmi.Sensors.SupportedSensorsQuery);
+            if (maskOk)
+                rawMask = maskOut;
+
+            var supportedSensors = rawMask.HasValue
+                ? AcerSensorDiscovery.DecodeSupportedSensorMask(rawMask.Value)
+                : Array.Empty<AcerSensorId>();
+            var discoveredFans = AcerSensorDiscovery.DiscoverFans(supportedSensors);
+
+            var readings = new System.Collections.Generic.Dictionary<AcerSensorId, int?>();
+            foreach (AcerSensorId id in Enum.GetValues<AcerSensorId>())
+            {
+                int val = GetSensorReading((ulong)id);
+                readings[id] = val >= 0 ? val : null;
+            }
+
+            string overrideStr = FanModeOverrideForTests ?? "Auto";
+            try
+            {
+                if (FanModeOverrideForTests is null)
+                    overrideStr = NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().Fans.FirmwareFanModeOverride;
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+
+            var ecHidSnap = _ecHidClient.Value.Probe();
+            var fwProfile = FirmwareProfileOverride ?? AcerFirmwareProfile.For(AcerModel.ProductName, AcerModel.BiosVersion, ecHidSnap.Available);
+            bool effectiveFixed = fwProfile.ResolveFixedFanSpeeds(overrideStr);
+
+            int cpuLim = CpuDriverRuntime.TemperatureProvider.LastThrottleLimitCelsius
+                ?? CpuDriverRuntime.Telemetry?.LastThrottleLimitCelsius
+                ?? (CpuVendorHelper.IsAmd ? ThermalLimits.AmdCpuDefault : ThermalLimits.IntelCpuDefault);
+            int gpuLim = NitroController.Gpu.NvmlHelper.GetCachedGpuSlowdownTemp(allowLiveQuery: false) ?? ThermalLimits.GpuDefault;
+
+            bool probeExtended = CompalDirectEcFanController.FindCandidateProfile(
+                AcerModel.ProductName,
+                AcerModel.BaseBoardProduct,
+                AcerModel.EcVersion) is not null;
+            var mmioBackend = probeExtended
+                ? CpuDriverRuntime.DirectEcMmioBackend
+                : CpuDriverRuntime.DirectEcMmioBackendIfInitialized;
+            var compalMmio = CompalEcMmioReader.CollectProbe(mmioBackend, probeExtendedRegion: probeExtended);
+
+            return new NitroController.Core.Diagnostics.EcProbeData(
+                ModelName: AcerModel.ProductName,
+                BiosVersion: AcerModel.BiosVersion,
+                FirmwareProfile: fwProfile,
+                FanModeOverride: overrideStr,
+                EffectiveFixedFanSpeeds: effectiveFixed,
+                CpuTempSource: CpuDriverRuntime.TemperatureProvider.ActiveSourceName,
+                ThermalLimits: new ThermalLimits(cpuLim, gpuLim),
+                GamingMethods: gamingMethods,
+                ApgeMethods: apgeMethods,
+                RawSensorMask: rawMask,
+                SupportedSensors: supportedSensors,
+                DiscoveredFans: discoveredFans,
+                RawSensorReadings: readings,
+                DustDefenderSupported: IsDustDefenderSupported(),
+                DustDefenderRunning: IsDustDefenderRunning(),
+                EcHid: ecHidSnap,
+                BaseBoardProduct: AcerModel.BaseBoardProduct,
+                EcVersion: AcerModel.EcVersion,
+                CompalMmio: compalMmio);
+        }
+
+        private static System.Collections.Generic.IReadOnlyList<string> GetWmiClassMethods(ManagementObject? obj)
+        {
+            if (obj is null) return Array.Empty<string>();
+            try
+            {
+                using var cls = new ManagementClass(obj.ClassPath);
+                return cls.Methods.Cast<MethodData>().Select(m => m.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+            catch
+            {
+                return Array.Empty<string>();
+            }
+        }
+
+        public void ApplyOverlayScheme(int modeIndex)
+        {
+            try
+            {
+                Guid overlay = modeIndex switch
+                {
+                    0 => OVERLAY_EFFICIENCY,
+                    2 => OVERLAY_PERFORMANCE,
+                    _ => OVERLAY_BALANCED
+                };
+                PowerSetActiveOverlayScheme(overlay);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"ApplyOverlayScheme failed: {ex.Message}");
+            }
+        }
+
+        private void SyncWindowsPowerMode(byte acerMode, bool allowPowerSchemeFallback = false)
+        {
+            if (WindowsPowerModeOverride is { } testHook)
+            {
+                testHook(acerMode, allowPowerSchemeFallback);
+                return;
+            }
+
+            if (allowPowerSchemeFallback)
+            {
+                bool schemeApplied = NitroController.Mode.WindowsPowerPolicy.TryApplyPowerSchemeForMode(acerMode);
+                AppLogger.Log($"SyncWindowsPowerMode: mode 0x{acerMode:X2} -> Windows power scheme applied={schemeApplied}");
+            }
+
+            int overlayIndex = NitroController.Mode.WindowsPowerPolicy.OverlaySchemeForMode(acerMode);
+            ApplyOverlayScheme(overlayIndex);
+            AppLogger.Log($"SyncWindowsPowerMode: mode 0x{acerMode:X2} -> overlay {overlayIndex}");
+        }
+
+        private ulong? SendApgeCommand(string method, ulong input)
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetApgeObject();
+                    if (obj == null) return null;
+                    using var inParams = obj.GetMethodParameters(method);
+                    string paramName = AcerWmiTransport.FindInputParameterName(inParams, "uiInput");
+                    inParams[paramName] = input;
+                    using var outParams = obj.InvokeMethod(method, inParams, null);
+                    string outName = AcerWmiTransport.FindOutputParameterName(outParams, "uiOutput");
+                    return Convert.ToUInt64(outParams[outName]);
+                }
+                catch
+                {
+                    InvalidateCache();
+                    return null;
+                }
+            }
+        }
+
+
+
+        public bool IsDustDefenderSupported()
+        {
+            lock (_lock)
+            {
+                if (_dustDefenderSupported.HasValue)
+                    return _dustDefenderSupported.Value;
+
+                ulong? raw = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, AcerWmi.ApgeFunctions.DustDefenderQuery);
+                bool supported = raw.HasValue && ((raw.Value >> 24) & 0xFF) == 1;
+                _dustDefenderSupported = supported;
+                return supported;
+            }
+        }
+
+        public bool IsDustDefenderRunning()
+        {
+            if (!IsDustDefenderSupported())
+                return false;
+
+            ulong? raw = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, AcerWmi.ApgeFunctions.DustDefenderStatusQuery);
+            return raw.HasValue && ((raw.Value >> 24) & 0xFF) == 1;
+        }
+
+        public bool GetLedTimeout()
+        {
+            ulong? status = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, 0x88401ul);
+            if (!status.HasValue) throw new InvalidOperationException("Keyboard timeout: N/A.");
+            return status != 0x80000ul && status != 0;
+        }
+
+        public void SetLedTimeoutSeconds(int seconds)
+        {
+            ulong val = seconds > 0 ? (((ulong)seconds << 40) | 0x088402ul) : 0x88402ul;
+            if (!SendApgeCommand(AcerWmi.ApgeMethods.SetFunction, val).HasValue)
+                throw new InvalidOperationException("Acer firmware setting could not be applied.");
+            AppLogger.Log($"Keyboard LED backlight timeout: {(seconds > 0 ? $"{seconds}s" : "Always On (Disabled)")}");
+        }
+
+        public bool GetBootSound()
+        {
+            var (success, result) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x06ul);
+            if (!success) throw new InvalidOperationException("Boot sound: N/A.");
+            return result == 0x100ul;
+        }
+
+        public void SetBootSound(bool enabled)
+        {
+            ulong val = enabled ? 0x106ul : 0x06ul;
+            SendCommand(AcerWmi.GamingMethods.SetMiscSetting, val);
+            AppLogger.Log($"Boot animation and sound: {(enabled ? "Enabled" : "Disabled")}");
+        }
+
+        public int GetUsbChargingLevel()
+        {
+            ulong? status = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, 0x04ul);
+            return DecodeUsbChargingLevel(status);
+        }
+
+        internal static int DecodeUsbChargingLevel(ulong? status)
+        {
+            if (!status.HasValue) return -1;
+            // AcerControl.ps1 identifies bit 12 as disabled. Require a recognized
+            // response payload as well, so errors/unknown packets cannot mean Off.
+            int cutoff = (status.Value & ~0x1000ul) switch
+            {
+                659200ul => 10,
+                1314560ul => 20,
+                1969920ul => 30,
+                _ => -1
+            };
+            return cutoff < 0 ? -1 : (status.Value & 0x1000ul) != 0 ? 0 : cutoff;
+        }
+
+        internal static ulong EncodeUsbChargingLevel(int percent) => percent switch
+        {
+            0 => 663300ul, // 0xA1F04
+            10 => 659204ul, // 0xA0F04
+            20 => 1314564ul, // 0x140F04
+            30 => 1969924ul, // 0x1E0F04
+            _ => throw new ArgumentOutOfRangeException(nameof(percent))
+        };
+
+        public void SetUsbChargingLevel(int percent)
+        {
+            if (!SendApgeCommand(AcerWmi.ApgeMethods.SetFunction, EncodeUsbChargingLevel(percent)).HasValue)
+                throw new InvalidOperationException("USB power-off charging: N/A.");
+            AppLogger.Log($"USB power-off charging cutoff: {percent}%");
+        }
+
+        public int GetBatteryMode()
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetBatteryObject();
+                    if (obj == null) return -1;
+                    using var inParams = obj.GetMethodParameters(AcerWmi.BatteryMethods.GetHealthControlStatus);
+                    inParams["uBatteryNo"] = (byte)1;
+                    inParams["uFunctionQuery"] = (byte)1;
+                    inParams["uReserved"] = new byte[] { 0, 0 };
+                    
+                    using var outParams = obj.InvokeMethod(AcerWmi.BatteryMethods.GetHealthControlStatus, inParams, null);
+                    
+                    var status = outParams["uFunctionStatus"];
+                    if (status is byte[] bytes && bytes.Length > 0)
+                    {
+                        return bytes[0];
+                    }
+                    else if (status is IEnumerable<object> list)
+                    {
+                        var first = list.FirstOrDefault();
+                        if (first != null) return Convert.ToInt32(first);
+                    }
+                    else if (status is System.Collections.IEnumerable list2)
+                    {
+                        foreach (var val in list2)
+                        {
+                            return Convert.ToInt32(val);
+                        }
+                    }
+                    else if (status != null)
+                    {
+                        return Convert.ToInt32(status);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"Failed to get battery mode: {ex.Message}");
+                    InvalidateCache();
+                }
+                return -1;
+            }
+        }
+
+        public bool SetBatteryMode(int mode)
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetBatteryObject();
+                    if (obj == null)
+                    {
+                        AppLogger.Log("WmiController: BatteryControl WMI object is not available.");
+                        return false;
+                    }
+
+                    byte normalizedMode = (byte)(mode == 1 ? 1 : 0);
+                    using var inParams = obj.GetMethodParameters(AcerWmi.BatteryMethods.SetHealthControl);
+                    inParams["uBatteryNo"] = (byte)1;
+                    inParams["uFunctionMask"] = (byte)1;
+                    inParams["uFunctionStatus"] = normalizedMode; // 1 = Limited, 0 = Full
+                    inParams["uReservedIn"] = new byte[] { 0, 0, 0, 0, 0 };
+                    
+                    using var outParams = obj.InvokeMethod(AcerWmi.BatteryMethods.SetHealthControl, inParams, null);
+                    if (outParams is not null && TryReadBatteryReturnCode(outParams, out int uReturn) && uReturn != 0)
+                    {
+                        AppLogger.Log($"WmiController: SetBatteryMode({normalizedMode}) rejected by firmware (uReturn={uReturn}).");
+                        return false;
+                    }
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"WmiController: Failed to set battery mode: {ex.Message}");
+                    System.Diagnostics.Debug.WriteLine($"Failed to set battery mode: {ex.Message}");
+                    InvalidateCache();
+                    return false;
+                }
+            }
+        }
+
+        public bool TryGetBatteryCalibrationStatus(out bool supported, out bool active)
+        {
+            supported = false;
+            active = false;
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetBatteryObject();
+                    if (obj == null) return false;
+                    using var inParams = obj.GetMethodParameters(AcerWmi.BatteryMethods.GetHealthControlStatus);
+                    inParams["uBatteryNo"] = (byte)1;
+                    inParams["uFunctionQuery"] = (byte)2;
+                    inParams["uReserved"] = new byte[] { 0, 0 };
+
+                    using var outParams = obj.InvokeMethod(AcerWmi.BatteryMethods.GetHealthControlStatus, inParams, null);
+                    if (outParams == null) return false;
+
+                    int functionList = Convert.ToInt32(outParams["uFunctionList"] ?? 0);
+                    supported = (functionList & 0x02) != 0;
+                    if (!supported) return true;
+
+                    var status = outParams["uFunctionStatus"];
+                    if (status is byte[] bytes && bytes.Length > 1)
+                    {
+                        active = bytes[1] != 0;
+                    }
+                    else if (status is System.Collections.IEnumerable seq)
+                    {
+                        int idx = 0;
+                        foreach (var item in seq)
+                        {
+                            if (idx == 1)
+                            {
+                                active = Convert.ToInt32(item) != 0;
+                                break;
+                            }
+                            idx++;
+                        }
+                    }
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"WmiController: Battery calibration status probe failed: {ex.Message}");
+                    return false;
+                }
+            }
+        }
+
+        public bool SetBatteryCalibration(bool enable)
+        {
+            lock (_lock)
+            {
+                try
+                {
+                    var obj = GetBatteryObject();
+                    if (obj == null) return false;
+
+                    using var inParams = obj.GetMethodParameters(AcerWmi.BatteryMethods.SetHealthControl);
+                    inParams["uBatteryNo"] = (byte)1;
+                    inParams["uFunctionMask"] = (byte)2;
+                    inParams["uFunctionStatus"] = (byte)(enable ? 1 : 0);
+                    inParams["uReservedIn"] = new byte[] { 0, 0, 0, 0, 0 };
+
+                    using var outParams = obj.InvokeMethod(AcerWmi.BatteryMethods.SetHealthControl, inParams, null);
+                    if (outParams is not null && TryReadBatteryReturnCode(outParams, out int uReturn) && uReturn != 0)
+                    {
+                        AppLogger.Log($"WmiController: SetBatteryCalibration({enable}) rejected by firmware (uReturn={uReturn}).");
+                        return false;
+                    }
+                    AppLogger.Log($"WmiController: Battery calibration {(enable ? "started" : "stopped")}.");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Log($"WmiController: SetBatteryCalibration({enable}) failed: {ex.Message}");
+                    InvalidateCache();
+                    return false;
+                }
+            }
+        }
+
+        private static bool TryReadBatteryReturnCode(ManagementBaseObject outParams, out int code)
+        {
+            code = 0;
+            try
+            {
+                foreach (PropertyData prop in outParams.Properties)
+                {
+                    if (prop.Name.Equals("uReturn", StringComparison.OrdinalIgnoreCase) && prop.Value is not null)
+                    {
+                        code = Convert.ToInt32(prop.Value);
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            return false;
+        }
+
+        public bool TryGetLcdOverdrive(out bool enabled) =>
+            new LcdOverdriveControl(SendCommand).TryGet(out enabled);
+
+        public bool SetLcdOverdrive(bool enable) =>
+            new LcdOverdriveControl(SendCommand).Set(enable);
+
+        #region Direct Hardware & WMI First Control
+
+        public bool SetFanControl(int mode, int cpuSpeed = 50, int gpuSpeed = 50, bool cpuManualZero = false, bool gpuManualZero = false)
+        {
+            return SetFanControlWmi(mode, cpuSpeed, gpuSpeed, cpuManualZero, gpuManualZero);
+        }
+
+        public const int GpuMuxOptimus = 0;
+        public const int GpuMuxAuto = 1;
+        public const int GpuMuxDiscrete = 2;
+
+        /// <summary>
+        /// Stages the Acer hardware display mux via AcerGamingFunction.SetGamingMiscSetting.
+        /// Predator Sense GPU_MODE is 0 Optimus, 1 NVIDIA GPU only, 2 Automatic.
+        /// The WMI value is that mode plus one in the high byte, with function id 0x02.
+        /// Nitro-Controller stores Automatic=1 and Discrete=2, so those two are swapped before the call.
+        /// Used only for dGPU Only, which then reboots.
+        /// </summary>
+        public static ulong GpuMuxPayload(int mode)
+        {
+            mode = Math.Clamp(mode, 0, 2);
+            int predatorMode = mode switch
+            {
+                GpuMuxOptimus => 0,
+                GpuMuxAuto => 2,
+                _ => 1
+            };
+            return (ulong)(((predatorMode + 1) << 8) | 0x02);
+        }
+
+        public static int? GpuMuxFromFirmware(ulong gmOutput)
+        {
+            if ((gmOutput & 0xFF) != 0)
+                return null;
+
+            return (gmOutput >> 8) switch
+            {
+                1 => GpuMuxOptimus,
+                2 => GpuMuxDiscrete,
+                3 => GpuMuxAuto,
+                _ => null
+            };
+        }
+
+        public bool SetGpuMuxMode(int mode)
+        {
+            if (mode == GpuMuxDiscrete)
+            {
+                if (AcerModel.IsKnownNoMuxModel(AcerModel.ProductName))
+                {
+                    AppLogger.Log($"SetGpuMuxMode: Blocked GpuMuxDiscrete on known non-MUX model '{AcerModel.ProductName}'.");
+                    return false;
+                }
+                if (GetGpuMuxModeWmi() is not (GpuMuxOptimus or GpuMuxDiscrete or GpuMuxAuto))
+                {
+                    AppLogger.Log("SetGpuMuxMode: Blocked GpuMuxDiscrete because GetGpuMuxModeWmi() returned null (unsupported firmware MUX).");
+                    return false;
+                }
+            }
+
+            ulong payload = GpuMuxPayload(mode);
+            var (acpiOk, _) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
+            if (acpiOk)
+            {
+                AppLogger.Log($"SetGpuMuxMode: staged hardware GPU mux {mode} via AcerGamingFunction.SetGamingMiscSetting(0x{payload:X}).");
+                return true;
+            }
+
+            AppLogger.Log("SetGpuMuxMode: ACPI-WMI failed to apply GPU mode.");
+            return false;
+        }
+
+        /// <summary>
+        /// Reads the Acer hardware GPU mux via GetGamingMiscSetting(2).
+        /// Firmware byte 1 is Optimus, 2 is NVIDIA GPU only, 3 is Automatic.
+        /// </summary>
+        public int? GetGpuMuxModeWmi()
+        {
+            var (success, result) = SendCommand(AcerWmi.GamingMethods.GetMiscSetting, 0x02ul);
+            return success ? GpuMuxFromFirmware(result) : null;
+        }
+
+        #endregion
+
+        public void Dispose()
+        {
+            ManagementEventWatcher? watcher;
+            lock (_lock)
+            {
+                watcher = _powerSourceWatcher;
+                _powerSourceWatcher = null;
+                try { _cachedObj?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                _cachedObj = null;
+                try { _cachedApgeObj?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                _cachedApgeObj = null;
+                try { _cachedBatteryObj?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                _cachedBatteryObj = null;
+            }
+
+            if (watcher != null)
+            {
+                watcher.EventArrived -= OnAcerPowerEvent;
+                try { watcher.Stop(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                try { watcher.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            }
+
+            if (_customEffects.IsValueCreated)
+                _customEffects.Value.Dispose();
+            if (_enekRgbClient.IsValueCreated)
+                EnekRgbClient.Dispose();
+            if (_coverLogoHidClient.IsValueCreated)
+                CoverLogoHid.Dispose();
+            if (_oemLighting.IsValueCreated)
+                OemLighting.Dispose();
+            if (_ecHidClient.IsValueCreated)
+                _ecHidClient.Value.Dispose();
+        }
+    }
+}
