@@ -7,7 +7,7 @@ public partial class HardwareOverlay
 {
     private readonly object _foregroundGate = new();
     private ForegroundWindowEvents? _foregroundEvents;
-    private bool _ownForeground, _desktopForeground;
+    private bool _ownForeground;
     private int _foregroundUpdateQueued;
 
     private void StartForegroundEvents()
@@ -45,7 +45,6 @@ public partial class HardwareOverlay
             string? foregroundProcessName = ownWindow ? null : GetForegroundProcessName(fgPid);
             bool desktopFg = foregroundProcessName != null && DesktopApps.Contains(foregroundProcessName);
             _ownForeground = ownWindow;
-            _desktopForeground = desktopFg;
             if (_wasOwnWindow && desktopFg)
                 _keepOverlayAfterUiHide = true;
             else if (!ownWindow && !desktopFg)

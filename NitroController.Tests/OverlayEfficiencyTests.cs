@@ -78,25 +78,6 @@ public class OverlayEfficiencyTests
         finally { store.Save(original); }
     }
 
-    [TestMethod]
-    public void FrameCounterAcceptsLastAsyncBatchButExpiresAfterTwoSharedIntervals()
-    {
-        using var monitor = new EtwFpsMonitor();
-        var fields = BindingFlags.Instance | BindingFlags.NonPublic;
-        var frames = (long[])typeof(EtwFpsMonitor).GetField("_frameTimes", fields)!.GetValue(monitor)!;
-        long frequency = System.Diagnostics.Stopwatch.Frequency;
-        long now = System.Diagnostics.Stopwatch.GetTimestamp();
-        long newest = now - (long)(frequency * 1.1);
-        frames[0] = newest - frequency / 50;
-        frames[1] = newest - frequency / 100;
-        frames[2] = newest;
-        typeof(EtwFpsMonitor).GetField("_framesFilled", fields)!.SetValue(monitor, 3);
-        typeof(EtwFpsMonitor).GetField("_frameHead", fields)!.SetValue(monitor, 3);
-        Assert.IsTrue(double.IsFinite(monitor.SampleFps()), "Last interval's asynchronous ETW batch is still usable.");
-        for (int i = 0; i < 3; i++) frames[i] -= frequency * 2;
-        Assert.IsTrue(double.IsNaN(monitor.SampleFps()), "An older batch must become unavailable, not remain frozen.");
-    }
-
     private static void Set(HardwareOverlay overlay, string field, object value) =>
         typeof(HardwareOverlay).GetField(field, PrivateInstance)!.SetValue(overlay, value);
     private static void Deliver(HardwareOverlay overlay, TelemetrySnapshot snapshot) =>

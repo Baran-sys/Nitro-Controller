@@ -20,10 +20,11 @@ namespace NitroController.Overlay
             Pen graphGpuPen,
             SolidBrush graphCpuBrush,
             Pen graphCpuPen,
+            float minimumPeak = 10f,
             bool drawCpu = true,
             bool drawGpu = true)
         {
-            float peak = 10f;
+            float peak = minimumPeak; // Keeps small values from filling the whole graph.
             for (int i = 0; i < historyLength; i++)
             {
                 if (drawCpu && float.IsFinite(cpuHistory[i]) && cpuHistory[i] > peak) peak = cpuHistory[i];

@@ -24,15 +24,14 @@ namespace NitroController.Overlay
         private static readonly Guid DxgiProviderId =
             new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
 
-        // Microsoft-Windows-DxgKrnl provider — DX12 flip-model + Vulkan (kernel present path)
+        // Microsoft-Windows-DxgKrnl provider — games that do not present through DXGI (Vulkan, OpenGL)
         private static readonly Guid DxgKrnlProviderId =
             new("802EC45A-1E99-4B83-9920-87C98277BA9D");
 
-        private const ushort DXGKRNL_TASK_FLIP = 14;
-        private const byte DXGKRNL_OPCODE_START = 1;
-
-        // Keyword mask for the DxgKrnl provider — scopes to flip/present-related events only
-        private const ulong DXGKRNL_KEYWORD_PRESENT = 0x0000040000000000UL;
+        // Present::Info, written once per kernel present on the presenting thread.
+        // Values: PresentMon, PresentData/ETW/Microsoft_Windows_DxgKrnl.h
+        private const int EVENT_DXGKRNL_PRESENT_INFO = 0x00B8;
+        private const ulong DXGKRNL_KEYWORD_PRESENT = 0x8000000UL;
 
         // Kernel-side filter descriptors
         private const uint EVENT_FILTER_TYPE_PID             = 0x80000004;
@@ -189,20 +188,9 @@ namespace NitroController.Overlay
         private long _traceHandle;
 
         private readonly object _sessionGate = new();
-        private readonly object _frameLock = new();
         private bool _stopped;
-        private volatile int _targetPid;  // written by overlay timer thread, read by ETW callback thread
-        private int _lastTargetPid;       // detects PID switches so the window can be reset
-
-        private bool _dxgiActiveForCurrentPid = false;
-
-        // ETW flush delivery is asynchronous. At a one-second sample cadence, the
-        // completed batch can be one interval old; expire after the next interval.
-        private const int MaxSampleAgeSeconds = 2;
-        private const int RollingWindowSize = 360; // frames — holds a full 1 s window up to 360 fps
-        private readonly long[] _frameTimes = new long[RollingWindowSize];
-        private volatile int _frameHead = 0;    // next write slot — read by overlay tick thread
-        private volatile int _framesFilled = 0; // valid entries
+        private readonly FramePresentTracker _frames = new(Stopwatch.Frequency);
+        private bool _kernelProviderEnabled;
 
         private static readonly bool FpsDiagLogging = false;
         private long _diagStart, _diagLastEvent;
@@ -213,57 +201,60 @@ namespace NitroController.Overlay
 
         public int TargetPid
         {
-            get => _targetPid;
+            get => _frames.TargetPid;
             set
             {
-                if (_targetPid == value) return;
-                _targetPid = value;
-                if (value != 0 && _sessionHandle != 0)
-                    ApplyKernelFilters(value);
+                if (_frames.TargetPid == value) return;
+                _frames.TargetPid = value;
+                // Start and Stop own the session handle on other threads.
+                lock (_sessionGate)
+                {
+                    if (value != 0 && !_stopped && _sessionHandle != 0)
+                        ApplyKernelFilters(value);
+                }
             }
         }
 
         private void ApplyKernelFilters(int pid)
         {
-            EnableProviderWithFilters(DxgiProviderId,    0,                       pid, applyDxgiEventIdFilter: true);
-            EnableProviderWithFilters(DxgKrnlProviderId, DXGKRNL_KEYWORD_PRESENT, pid, applyDxgiEventIdFilter: false);
+            EnableProviderWithFilters(DxgiProviderId, 0, pid, EVENT_DXGI_PRESENT_START);
+            // The kernel provider only gets the event filter; OnEventRecord compares the process.
+            if (!_kernelProviderEnabled)
+                _kernelProviderEnabled = EnableProviderWithFilters(DxgKrnlProviderId, DXGKRNL_KEYWORD_PRESENT, 0, EVENT_DXGKRNL_PRESENT_INFO);
         }
 
-        private void EnableProviderWithFilters(Guid providerId, ulong keyword, int pid, bool applyDxgiEventIdFilter)
+        private bool EnableProviderWithFilters(Guid providerId, ulong keyword, int pid, int eventId)
         {
-            int filterCount = applyDxgiEventIdFilter ? 2 : 1;
+            int filterCount = pid != 0 ? 2 : 1;
             int descSize    = Marshal.SizeOf<EVENT_FILTER_DESCRIPTOR>();
 
             IntPtr descs      = Marshal.AllocHGlobal(filterCount * descSize);
             IntPtr pidBuf     = Marshal.AllocHGlobal(sizeof(uint));
-            IntPtr eventIdBuf = applyDxgiEventIdFilter ? Marshal.AllocHGlobal(8) : IntPtr.Zero;
+            IntPtr eventIdBuf = Marshal.AllocHGlobal(8);
             IntPtr paramsPtr  = Marshal.AllocHGlobal(Marshal.SizeOf<ENABLE_TRACE_PARAMETERS>());
 
             try
             {
-                Marshal.WriteInt32(pidBuf, pid);
-                var pidDesc = new EVENT_FILTER_DESCRIPTOR
+                Marshal.WriteByte (eventIdBuf, 0, 1);              // FilterIn = true
+                Marshal.WriteByte (eventIdBuf, 1, 0);              // Reserved
+                Marshal.WriteInt16(eventIdBuf, 2, 1);              // Count = 1
+                Marshal.WriteInt16(eventIdBuf, 4, (short)eventId); // Events[0]
+                Marshal.StructureToPtr(new EVENT_FILTER_DESCRIPTOR
                 {
-                    Ptr  = (ulong)pidBuf.ToInt64(),
-                    Size = sizeof(uint),
-                    Type = EVENT_FILTER_TYPE_PID,
-                };
-                Marshal.StructureToPtr(pidDesc, descs, false);
+                    Ptr  = (ulong)eventIdBuf.ToInt64(),
+                    Size = 6,
+                    Type = EVENT_FILTER_TYPE_EVENT_ID,
+                }, descs, false);
 
-                if (applyDxgiEventIdFilter)
+                if (pid != 0)
                 {
-                    Marshal.WriteByte (eventIdBuf, 0, 1);                        // FilterIn = true
-                    Marshal.WriteByte (eventIdBuf, 1, 0);                        // Reserved
-                    Marshal.WriteInt16(eventIdBuf, 2, 1);                        // Count = 1
-                    Marshal.WriteInt16(eventIdBuf, 4, EVENT_DXGI_PRESENT_START); // Events[0] = 42
-
-                    var eidDesc = new EVENT_FILTER_DESCRIPTOR
+                    Marshal.WriteInt32(pidBuf, pid);
+                    Marshal.StructureToPtr(new EVENT_FILTER_DESCRIPTOR
                     {
-                        Ptr  = (ulong)eventIdBuf.ToInt64(),
-                        Size = 6,
-                        Type = EVENT_FILTER_TYPE_EVENT_ID,
-                    };
-                    Marshal.StructureToPtr(eidDesc, descs + descSize, false);
+                        Ptr  = (ulong)pidBuf.ToInt64(),
+                        Size = sizeof(uint),
+                        Type = EVENT_FILTER_TYPE_PID,
+                    }, descs + descSize, false);
                 }
 
                 var enableParams = new ENABLE_TRACE_PARAMETERS
@@ -279,15 +270,22 @@ namespace NitroController.Overlay
                     TRACE_LEVEL_INFORMATION, keyword, 0, 0, paramsPtr);
                 if (hr != ERROR_SUCCESS)
                     AppLogger.Log($"EnableTraceEx2 (filter) failed for {providerId}: 0x{hr:X}");
+                return hr == ERROR_SUCCESS;
             }
             finally
             {
                 Marshal.FreeHGlobal(paramsPtr);
-                if (eventIdBuf != IntPtr.Zero) Marshal.FreeHGlobal(eventIdBuf);
+                Marshal.FreeHGlobal(eventIdBuf);
                 Marshal.FreeHGlobal(pidBuf);
                 Marshal.FreeHGlobal(descs);
             }
         }
+
+        /// <summary>
+        /// Windows keeps a trace session running after its process is killed. Removes the one a
+        /// previous run left behind; call it before this run starts its own.
+        /// </summary>
+        public static void StopOrphanedSession() => ForceStopSession();
 
         private static void ForceStopSession()
         {
@@ -316,15 +314,18 @@ namespace NitroController.Overlay
             }
         }
 
-        public void Start(int targetPid = 0)
+        /// <summary>
+        /// Blocks the calling thread until the session ends. A target set before this call is kept:
+        /// the overlay can choose it before the monitor thread gets to run.
+        /// </summary>
+        public void Start()
         {
             long traceHandle;
             lock (_sessionGate)
             {
                 if (_stopped) return;
-            _targetPid = targetPid;
-
             ForceStopSession();
+            _kernelProviderEnabled = false;
 
             var props = BuildSessionProperties();
             uint hr = StartTrace(out _sessionHandle, SessionName, ref props);
@@ -355,8 +356,8 @@ namespace NitroController.Overlay
 
             // Do not briefly enable system-wide graphics events while there is no
             // foreground target. TargetPid enables both providers with PID filters.
-            if (_targetPid != 0)
-                ApplyKernelFilters(_targetPid);
+            if (_frames.TargetPid is int pid and not 0)
+                ApplyKernelFilters(pid);
 
             _callbackRef = OnEventRecord;
             IntPtr loggerNamePtr = Marshal.StringToHGlobalUni(SessionName);
@@ -397,6 +398,9 @@ namespace NitroController.Overlay
             traceHandle = _traceHandle;
             }
             uint procHr = ProcessTrace(new[] { traceHandle }, 1, IntPtr.Zero, IntPtr.Zero);
+            GC.KeepAlive(_callbackRef); // Native code calls it until ProcessTrace returns.
+            if (!Volatile.Read(ref _stopped))
+                AppLogger.Log($"EtwFpsMonitor: the trace session ended on its own (0x{procHr:X}). FPS stays unavailable until the overlay restarts.");
         }
 
         public void Stop()
@@ -435,12 +439,11 @@ namespace NitroController.Overlay
                               && record.EventHeader.Id == EVENT_DXGI_PRESENT_START;
 
             bool isDxgKrnlPresent = record.EventHeader.ProviderId == DxgKrnlProviderId
-                                 && record.EventHeader.Task == DXGKRNL_TASK_FLIP
-                                 && record.EventHeader.Opcode == DXGKRNL_OPCODE_START;
+                                 && record.EventHeader.Id == EVENT_DXGKRNL_PRESENT_INFO;
 
             if (!isDxgiPresent && !isDxgKrnlPresent) return;
 
-            int targetPid = _targetPid;
+            int targetPid = _frames.TargetPid;
             if (targetPid == 0) return;
             if ((int)record.EventHeader.ProcessId != targetPid) return;
 
@@ -454,143 +457,25 @@ namespace NitroController.Overlay
                 }
             }
 
-            lock (_frameLock)
-            {
-                if (isDxgiPresent)
-                    _dxgiActiveForCurrentPid = true;
-                else if (_dxgiActiveForCurrentPid)
-                    return;
-
-                if (targetPid != _lastTargetPid)
-                {
-                    _lastTargetPid = targetPid;
-                    _frameHead = 0;
-                    _framesFilled = 0;
-                    _dxgiActiveForCurrentPid = false;
-                    return;
-                }
-
-                _frameTimes[_frameHead] = record.EventHeader.TimeStamp;
-                _frameHead = (_frameHead + 1) % RollingWindowSize;
-                if (_framesFilled < RollingWindowSize) _framesFilled++;
-            }
+            _frames.Record(isDxgiPresent ? PresentSource.Dxgi : PresentSource.Kernel, targetPid, record.EventHeader.TimeStamp);
 
             if (FpsDiagLogging) LogFpsDiagnostics(record.EventHeader.TimeStamp);
         }
 
-        public readonly record struct FrameStats(
-            double Fps,
-            double AvgFrameTimeMs,
-            double OnePercentLowFps,
-            double PointOnePercentLowFps);
-
         /// <summary>
-        /// Pure statistical helper that computes average FPS, 1% Low FPS (99th percentile frametime),
-        /// and 0.1% Low FPS (99.9th percentile frametime) from a sequence of frame times in milliseconds.
+        /// Average FPS, 1% low and 0.1% low (mean of the slowest frames) of frame times in milliseconds.
         /// </summary>
         public static FrameStats ComputeFrameStats(ReadOnlySpan<double> frameTimesMs)
         {
-            if (frameTimesMs.Length == 0)
-                return new FrameStats(double.NaN, double.NaN, double.NaN, double.NaN);
-
-            double sum = 0;
-            double[] sorted = new double[frameTimesMs.Length];
-            int valid = 0;
-            for (int i = 0; i < frameTimesMs.Length; i++)
-            {
-                double dt = frameTimesMs[i];
-                if (double.IsFinite(dt) && dt > 0.05 && dt < 2000.0)
-                {
-                    sorted[valid++] = dt;
-                    sum += dt;
-                }
-            }
-
-            if (valid == 0 || sum <= 0)
-                return new FrameStats(double.NaN, double.NaN, double.NaN, double.NaN);
-
-            Array.Sort(sorted, 0, valid);
-            double avgMs = sum / valid;
-            double fps = 1000.0 / avgMs;
-
-            // Standard PresentMon / CapFrameX 1% & 0.1% Low FPS: mean of the slowest 1% / 0.1% frames.
-            int slow1Count = Math.Clamp((int)Math.Ceiling(valid * 0.01), 1, valid);
-            int slow01Count = Math.Clamp((int)Math.Ceiling(valid * 0.001), 1, valid);
-            double sum1 = 0;
-            for (int i = valid - slow1Count; i < valid; i++) sum1 += sorted[i];
-            double sum01 = 0;
-            for (int i = valid - slow01Count; i < valid; i++) sum01 += sorted[i];
-            double onePctMs = sum1 / slow1Count;
-            double pointOnePctMs = sum01 / slow01Count;
-
-            return new FrameStats(
-                Fps: fps,
-                AvgFrameTimeMs: avgMs,
-                OnePercentLowFps: onePctMs > 0 ? 1000.0 / onePctMs : double.NaN,
-                PointOnePercentLowFps: pointOnePctMs > 0 ? 1000.0 / pointOnePctMs : double.NaN);
+            double[] usable = new double[frameTimesMs.Length];
+            int count = 0;
+            foreach (double ms in frameTimesMs)
+                if (double.IsFinite(ms) && ms > 0.05 && ms < 2000.0)
+                    usable[count++] = ms;
+            return FramePresentTracker.ComputeInPlace(usable.AsSpan(0, count));
         }
 
-        public FrameStats SampleFrameStats()
-        {
-            lock (_frameLock)
-            {
-                int filled = _framesFilled;
-                if (filled < 2) return new FrameStats(double.NaN, double.NaN, double.NaN, double.NaN);
-
-                long freq = Stopwatch.Frequency;
-                int head = _frameHead;
-                long newest = _frameTimes[(head - 1 + RollingWindowSize) % RollingWindowSize];
-                if (Stopwatch.GetTimestamp() - newest > MaxSampleAgeSeconds * freq)
-                    return new FrameStats(double.NaN, double.NaN, double.NaN, double.NaN);
-
-                long cutoff = newest - freq;
-                int maxDeltas = filled - 1;
-                double[] deltasMs = new double[maxDeltas];
-                int deltaCount = 0;
-                long prev = newest;
-                for (int i = 2; i <= filled; i++)
-                {
-                    long t = _frameTimes[(head - i + RollingWindowSize) % RollingWindowSize];
-                    if (t < cutoff && deltaCount >= 10) break;
-                    double dtMs = (double)(prev - t) * 1000.0 / freq;
-                    if (dtMs > 0.05 && dtMs < 2000.0)
-                        deltasMs[deltaCount++] = dtMs;
-                    prev = t;
-                }
-
-                return ComputeFrameStats(deltasMs.AsSpan(0, deltaCount));
-            }
-        }
-
-        public double SampleFps()
-        {
-            lock (_frameLock)
-            {
-                int filled = _framesFilled;
-                if (filled < 2) return double.NaN;
-
-                long freq = Stopwatch.Frequency;
-                int head = _frameHead;
-                long newest = _frameTimes[(head - 1 + RollingWindowSize) % RollingWindowSize];
-
-                if (Stopwatch.GetTimestamp() - newest > MaxSampleAgeSeconds * freq) return double.NaN;
-
-                long cutoff = newest - freq;
-                int count = 1;
-                long oldest = newest;
-                for (int i = 2; i <= filled; i++)
-                {
-                    long t = _frameTimes[(head - i + RollingWindowSize) % RollingWindowSize];
-                    if (t < cutoff) break;
-                    oldest = t;
-                    count++;
-                }
-
-                double elapsed = (double)(newest - oldest) / freq;
-                if (elapsed <= 0) return double.NaN;
-                return (count - 1) / elapsed;
-            }
-        }
+        public FrameStats SampleFrameStats() => _frames.Sample(Stopwatch.GetTimestamp());
 
         private void LogFpsDiagnostics(long presentTick)
         {
