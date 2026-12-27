@@ -49,6 +49,33 @@ public class CliCommandResultTests
     });
 
     [TestMethod]
+    public void Exit_AnswersFirst_ThenClosesTheApp() => RunWithDispatcher(async () =>
+    {
+        var vm = new MainViewModel(new SwitchableHardware());
+        StringAssert.StartsWith(await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.Exit)), "ERROR");
+
+        var closed = new TaskCompletionSource();
+        vm.ExitRequested = closed.SetResult;
+        Assert.AreEqual("OK: Exiting", await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.Exit)));
+        Assert.IsFalse(closed.Task.IsCompleted, "The caller must get its answer before the app closes.");
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    });
+
+    [TestMethod]
+    public void ExitAndSafeMode_SurviveThePipe_AndNeedTheApp()
+    {
+        Assert.IsTrue(CliCommandParser.TryParseAll(["--safe-mode", "on", "--exit"], out var commands));
+        Assert.AreEqual(new CliCommand(CliCommandKind.SetSafeMode, "on"), commands[0]);
+        Assert.AreEqual(new CliCommand(CliCommandKind.Exit), commands[1]);
+        foreach (var command in commands)
+        {
+            Assert.AreEqual(command, CliCommandParser.Deserialize(CliCommandParser.Serialize(command)));
+            Assert.IsFalse(CliCommandRunner.CanRunHeadless(command));
+        }
+        Assert.AreEqual(CliCommandKind.Invalid, CliCommandParser.Deserialize("SET_SAFE_MODE:maybe").Kind);
+    }
+
+    [TestMethod]
     public void SetFan_ReportsWhetherHardwareAcceptedIt() => RunWithDispatcher(async () =>
     {
         var original = FanCurveStorage.Load(0x01);

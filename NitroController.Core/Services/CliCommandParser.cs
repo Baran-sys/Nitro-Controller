@@ -12,6 +12,8 @@ public enum CliCommandKind
     SetRgb,
     SetBrightness,
     SetBatteryLimit,
+    SetSafeMode,
+    Exit,
     Invalid
 }
 
@@ -59,6 +61,18 @@ public static class CliCommandParser
                 continue;
             }
 
+            if (raw.Equals("--exit", StringComparison.OrdinalIgnoreCase))
+            {
+                parsed.Add(new CliCommand(CliCommandKind.Exit, null, null));
+                continue;
+            }
+
+            if (TryMatchOption(raw, "--safe-mode", args, ref i, out string? safeModeValue))
+            {
+                parsed.Add(ParseSafeMode(safeModeValue));
+                continue;
+            }
+
             if (TryMatchOption(raw, "--mode", args, ref i, out string? modeValue))
             {
                 parsed.Add(ParseMode(modeValue));
@@ -101,7 +115,9 @@ public static class CliCommandParser
                  NitroController.exe --rgb <on|off>
                  NitroController.exe --brightness <0..100>
                  NitroController.exe --battery-limit <80|100>
+                 NitroController.exe --safe-mode <on|off>
                  NitroController.exe --status
+                 NitroController.exe --exit
                  NitroController.exe --help | -h | /?
 
                Options can be combined. --mode, --fan auto|max and --battery-limit also work
@@ -123,6 +139,8 @@ public static class CliCommandParser
             CliCommandKind.SetRgb => $"SET_RGB:{SanitizeSingleLine(command.Value)}",
             CliCommandKind.SetBrightness => $"SET_BRIGHTNESS:{SanitizeSingleLine(command.Value)}",
             CliCommandKind.SetBatteryLimit => $"SET_BATTERY_LIMIT:{SanitizeSingleLine(command.Value)}",
+            CliCommandKind.SetSafeMode => $"SET_SAFE_MODE:{SanitizeSingleLine(command.Value)}",
+            CliCommandKind.Exit => "EXIT",
             CliCommandKind.Invalid => $"INVALID:{SanitizeSingleLine(command.Error)}",
             _ => "INVALID:Unsupported command kind"
         };
@@ -178,6 +196,16 @@ public static class CliCommandParser
         if (verb.Equals("SET_BATTERY_LIMIT", StringComparison.OrdinalIgnoreCase))
         {
             return ParseBatteryLimit(value);
+        }
+
+        if (verb.Equals("SET_SAFE_MODE", StringComparison.OrdinalIgnoreCase))
+        {
+            return ParseSafeMode(value);
+        }
+
+        if (verb.Equals("EXIT", StringComparison.OrdinalIgnoreCase))
+        {
+            return new CliCommand(CliCommandKind.Exit, null, null);
         }
 
         if (verb.Equals("INVALID", StringComparison.OrdinalIgnoreCase))
@@ -266,6 +294,14 @@ public static class CliCommandParser
             _ => new CliCommand(CliCommandKind.Invalid, null, $"Invalid RGB value '{value}'. Expected: on or off.")
         };
     }
+
+    private static CliCommand ParseSafeMode(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        "on" => new CliCommand(CliCommandKind.SetSafeMode, "on", null),
+        "off" => new CliCommand(CliCommandKind.SetSafeMode, "off", null),
+        null or "" => new CliCommand(CliCommandKind.Invalid, null, "Missing value for --safe-mode. Expected: on or off."),
+        _ => new CliCommand(CliCommandKind.Invalid, null, $"Invalid Safe Mode value '{value}'. Expected: on or off.")
+    };
 
     private static CliCommand ParseBrightness(string? value)
     {

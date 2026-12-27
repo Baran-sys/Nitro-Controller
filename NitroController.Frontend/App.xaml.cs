@@ -525,6 +525,7 @@ namespace NitroController.Frontend
             {
                 try
                 {
+                    _mainViewModel.ExitRequested = mainWindow.QuitApplication;
                     _cliIpcServer = new NitroController.Core.Services.CliIpcService();
                     _cliIpcServer.StartServer(cmd => _mainViewModel.ExecuteCliCommandAsync(cmd));
                 }

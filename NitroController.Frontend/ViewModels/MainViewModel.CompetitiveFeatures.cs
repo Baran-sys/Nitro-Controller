@@ -119,6 +119,9 @@ namespace NitroController.Frontend.ViewModels
 
         #region CLI IPC Execution
 
+        /// <summary>Closes the app the same way as Exit in the menu, so the fans go back to the firmware.</summary>
+        internal Action? ExitRequested { get; set; }
+
         public async Task<string> ExecuteCliCommandAsync(CliCommand cmd)
         {
             if (cmd is null)
@@ -195,6 +198,22 @@ namespace NitroController.Frontend.ViewModels
                                 ? $"OK: BatteryLimit={cmd.Value}%"
                                 : $"ERROR: Firmware did not accept BatteryLimit={cmd.Value}%.";
                         }
+
+                        case CliCommandKind.SetSafeMode:
+                        {
+                            bool on = cmd.Value == "on";
+                            IsAntiCheatSafeModeEnabled = on;
+                            return IsAntiCheatSafeModeEnabled == on
+                                ? $"OK: SafeMode={cmd.Value}"
+                                : $"ERROR: SafeMode={cmd.Value} was not applied. {DiagnosticMessage}";
+                        }
+
+                        case CliCommandKind.Exit:
+                            if (ExitRequested is not { } exit)
+                                return "ERROR: The app cannot exit now.";
+                            // The answer has to reach the caller before the pipe closes.
+                            _ = Task.Delay(500).ContinueWith(_ => exit(), TaskScheduler.Default);
+                            return "OK: Exiting";
 
                         case CliCommandKind.Help:
                             return CliCommandParser.GetHelpText();

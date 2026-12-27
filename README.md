@@ -180,6 +180,7 @@ No. It is an independent project, not affiliated with Acer. Acer, Nitro, Predato
 | `NitroController.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Switch mode (works with or without the app running) |
 | `NitroController.exe --fan <auto\|max>` | Switch fan mode (works with or without the app running) |
 | `NitroController.exe --battery-limit <80\|100>` | Set battery charge cap (options can be combined) |
+| `NitroController.exe --safe-mode <on\|off>` / `--exit` | Switch Anti-Cheat Safe Mode / close the running app and return the fans to the firmware |
 | `NitroController.exe --minimized` / `--apply-lighting` | Start in tray / apply saved RGB |
 
 ---
