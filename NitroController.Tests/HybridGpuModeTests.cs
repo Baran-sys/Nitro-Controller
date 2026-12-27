@@ -59,6 +59,17 @@ public class HybridGpuModeTests
         Assert.IsTrue(vm.IsGpuOptimusActive);
     }
 
+    [TestMethod]
+    [DataRow("Nitro AN515-58", false, true)]
+    [DataRow("Nitro AN515-58", null, false)] // BIOS MUX could not be read
+    [DataRow("Predator PHN16-73", false, false)]
+    public void StartupShowsAutoWhileTheGpuSleeps(string model, bool? biosDiscrete, bool expected)
+    {
+        var vm = Create(new SleepingGpu(), model);
+        vm.ApplyStartupGpuState(biosDiscrete, igpuOnly: false, dds: null, ddsUnsupported: true, integratedDisplay: true);
+        Assert.AreEqual(expected, vm.IsGpuAutoActive);
+    }
+
     private static MainViewModel Create(IHardwareService hardware, string model)
     {
         var vm = (MainViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainViewModel));
