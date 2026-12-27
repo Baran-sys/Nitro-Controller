@@ -456,19 +456,9 @@ namespace NitroController.Frontend.ViewModels
                 bool? usbChargingSupported = null;
                 try
                 {
-                    if (_hw.IsDdsAvailable && _hw.IsDdsSupported())
-                    {
-                        var status = _hw.GetDdsStatus();
-                        liveDdsStatus = status;
-                        if (status is { IsSupported: true })
-                            liveDdsMode = status.IsAutomatic ? 1 : status.ActiveMux == DdsActiveMux.dGPU ? 2 : 0;
-                        else if (status is { IsSupported: false })
-                            ddsUnsupported = true;
-                    }
-                    else
-                    {
-                        ddsUnsupported = true;
-                    }
+                    (liveDdsStatus, ddsUnsupported) = DdsStartupProbe.Read(_hw);
+                    if (liveDdsStatus is { IsSupported: true } status)
+                        liveDdsMode = status.IsAutomatic ? 1 : status.ActiveMux == DdsActiveMux.dGPU ? 2 : 0;
                 }
                 catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { biosDiscrete = _hw.IsBiosDiscreteGpuActive; } catch (Exception ignored) { AppLogger.Ignored(ignored); }
