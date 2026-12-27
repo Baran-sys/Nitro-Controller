@@ -13,7 +13,9 @@ namespace NitroController.Rgb;
 public sealed class AcerHidLightingDevice : IDisposable
 {
     private static readonly object TransportLock = AcerLightingTransportGate.Sync;
-    private readonly SafeFileHandle _handle;
+    private readonly string _path;
+    private SafeFileHandle _handle;
+    private bool _disposed;
     private readonly int _reportLength;
     private readonly IReadOnlyDictionary<ushort, int> _updateWidths;
     public string Id { get; }
@@ -27,6 +29,7 @@ public sealed class AcerHidLightingDevice : IDisposable
 
     private AcerHidLightingDevice(string path, int reportLength, IReadOnlyDictionary<ushort, int> updateWidths, AcerHidLightingBaseInfo info)
     {
+        _path = path;
         _handle = Open(path);
         if (_handle.IsInvalid) { _handle.Dispose(); throw new InvalidOperationException("Cannot open Acer lighting HID target."); }
         _reportLength = reportLength;
@@ -186,12 +189,32 @@ public sealed class AcerHidLightingDevice : IDisposable
 
     private void Send(byte mode, byte speed, byte direction, byte brightness, byte red, byte green, byte blue, ushort zone)
     {
-        ObjectDisposedException.ThrowIf(_handle.IsClosed, this);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         byte[] packet = AcerHidLightingProtocol.CreateUpdateReport(_reportLength, Target, mode, speed, direction, brightness, red, green, blue, zone, _updateWidths);
-        if (!HidD_SetFeature(_handle, packet, packet.Length)) throw new InvalidOperationException($"Acer HID lighting update failed (Win32 {Marshal.GetLastWin32Error()}).");
+        if (!_handle.IsClosed && HidD_SetFeature(_handle, packet, packet.Length)) return;
+        int error = Marshal.GetLastWin32Error();
+        // The handle dies when the controller is enumerated again (sleep, driver restart), while its path
+        // stays the same. The report never arrived, so open the target again and send it once more.
+        var reopened = Open(_path);
+        if (reopened.IsInvalid) reopened.Dispose();
+        else
+        {
+            _handle.Dispose();
+            _handle = reopened;
+            if (HidD_SetFeature(_handle, packet, packet.Length)) return;
+            error = Marshal.GetLastWin32Error();
+        }
+        throw new InvalidOperationException($"Acer HID lighting update failed (Win32 {error}).");
     }
 
-    public void Dispose() { lock (TransportLock) _handle.Dispose(); }
+    public void Dispose()
+    {
+        lock (TransportLock)
+        {
+            _disposed = true;
+            _handle.Dispose();
+        }
+    }
     private static SafeFileHandle Open(string path) => CreateFile(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
     private static byte[]? GetFeature(SafeFileHandle handle, byte id, int length)
     {

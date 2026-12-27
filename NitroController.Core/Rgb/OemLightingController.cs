@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.ServiceProcess;
 using System.Text;
 using NitroController.Core.Configuration;
+using NitroController.Core.Hardware;
 
 namespace NitroController.Rgb;
 
@@ -14,7 +15,8 @@ public sealed class OemLightingController : IDisposable
     private readonly Dictionary<string, Device> _devices = new(StringComparer.Ordinal);
     private readonly List<IDisposable> _transports = new();
     private IReadOnlyList<AcerEcLightingDevice> _ecDevices = Array.Empty<AcerEcLightingDevice>();
-    private bool _discovered, _disposed;
+    private bool _discovered, _disposed, _loggedFallbackFailure;
+    private int _discoveredGeneration;
     private IReadOnlyList<LightingDeviceInfo>? _deviceSnapshot;
 
     public IReadOnlyList<LightingDeviceInfo> Discover(bool refresh = false)
@@ -24,8 +26,15 @@ public sealed class OemLightingController : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             // Acer KYD/ENEK targets are hardwired for the laptop lifetime — probe once at
             // startup (or first use). refresh is ignored so animation/sync paths cannot re-scan.
-            if (!_discovered)
+            // Only a scan that found nothing is repeated, and only after Windows has reported a HID
+            // change: at logon the app can run before the controllers are ready.
+            int generation = HidArrivalHub.Generation;
+            if (!_discovered || (_devices.Count == 0 && _discoveredGeneration != generation))
+            {
+                InvalidateTransports_NoLock();
+                _discoveredGeneration = generation;
                 DiscoverCore();
+            }
             return _deviceSnapshot ??= Array.AsReadOnly(LightingDeviceInfo.UniqueTargets(_devices.Values.Select(d => d.Info)).ToArray());
         }
     }
@@ -253,8 +262,7 @@ public sealed class OemLightingController : IDisposable
         {
             var keyboard = _ecDevices.FirstOrDefault(d => d.IsKeyboard && d.LedCount == colors.Length);
             if (keyboard == null) return false;
-            keyboard.ApplyColors(colors.Select(Pack).ToArray(), brightness);
-            return true;
+            return TryFallback(() => keyboard.ApplyColors(colors.Select(Pack).ToArray(), brightness));
         }
     }
 
@@ -268,8 +276,24 @@ public sealed class OemLightingController : IDisposable
         {
             var keyboard = _ecDevices.FirstOrDefault(d => d.IsKeyboard);
             if (keyboard == null) return false;
-            keyboard.ApplyMode((byte)mode, (byte)Math.Clamp((int)speed, 1, 9), brightness, direction, color.R, color.G, color.B);
+            return TryFallback(() => keyboard.ApplyMode((byte)mode, (byte)Math.Clamp((int)speed, 1, 9), brightness, direction, color.R, color.G, color.B));
+        }
+    }
+
+    /// <summary>A rejected write returns false, so the caller can try its next transport.</summary>
+    private bool TryFallback(Action write)
+    {
+        try
+        {
+            write();
+            _loggedFallbackFailure = false;
             return true;
+        }
+        catch (Exception ex)
+        {
+            if (!_loggedFallbackFailure) AppLogger.Log($"EC keyboard lighting fallback failed: {ex.Message}");
+            _loggedFallbackFailure = true;
+            return false;
         }
     }
 

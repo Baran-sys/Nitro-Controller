@@ -115,6 +115,10 @@ public static class AcerEcHidProtocol
     public static byte? DecodeMode(EcHidReply reply) =>
         reply.Done && reply.Command == (ushort)EcHidCommand.Mode ? reply.Byte(4) : null;
 
+    /// <summary>True when a reply carries the command of this request, not of an earlier one.</summary>
+    public static bool Answers(EcHidReply reply, ReadOnlySpan<byte> request) =>
+        request.Length >= 5 && reply.Command == BinaryPrimitives.ReadUInt16LittleEndian(request[3..]);
+
     public static bool Accepted(EcHidReply reply, EcHidCommand command) =>
         reply.Done && reply.Command == (ushort)command;
 
