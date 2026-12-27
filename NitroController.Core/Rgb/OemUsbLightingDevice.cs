@@ -10,7 +10,7 @@ namespace NitroController.Rgb;
 public sealed partial class OemUsbLightingDevice : IDisposable
 {
     private readonly object _gate = new();
-    private readonly SafeFileHandle _handle;
+    private SafeFileHandle _handle;
     private bool _initialized;
     private bool _disposed;
     public string Id { get; }
@@ -96,24 +96,46 @@ public sealed partial class OemUsbLightingDevice : IDisposable
             // Shared OEM Direct mode stores brightness at offset 0x44 and copies it into the commit report.
             var level = OemUsbLightingProtocol.MapBrightnessPercent(brightness);
             var transfer = OemUsbLightingProtocol.BuildTransfer(Family, ProductId, colors, (byte)level);
-            if (!_initialized)
-            {
-                if (!WriteOutput(OemUsbLightingProtocol.BuildInitializationReport())) return false;
-                Thread.Sleep(2);
-                _initialized = true;
-            }
-            if (!WriteFeature(transfer.BeginFeatureReport)) return false;
-            Thread.Sleep(transfer.BeforeBodyDelayMs);
-            foreach (var report in transfer.BodyWriteReports)
-            {
-                if (!WriteOutput(report)) return false;
-                Thread.Sleep(transfer.BetweenWritesDelayMs);
-            }
-            Thread.Sleep(transfer.BeforeCommitDelayMs);
-            if (!WriteFeature(transfer.CommitFeatureReport)) return false;
-            LastError = null;
-            return true;
+            return SendWithReopen(() => SendColors(transfer));
         }
+    }
+
+    /// <summary>
+    /// A keyboard that was enumerated again (sleep, unplug) keeps its path but not its handle, and needs its
+    /// initialization report again. Reopen it and repeat the failed transfer once.
+    /// </summary>
+    private bool SendWithReopen(Func<bool> transfer)
+    {
+        if (EnsureInitialized() && transfer()) return true;
+        var reopened = CreateFile(Id, 0xc0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        if (reopened.IsInvalid) { reopened.Dispose(); return false; }
+        _handle.Dispose();
+        _handle = reopened;
+        _initialized = false;
+        return EnsureInitialized() && transfer();
+    }
+
+    private bool EnsureInitialized()
+    {
+        if (_initialized) return true;
+        if (!WriteOutput(OemUsbLightingProtocol.BuildInitializationReport())) return false;
+        Thread.Sleep(2);
+        return _initialized = true;
+    }
+
+    private bool SendColors(OemUsbLightingTransfer transfer)
+    {
+        if (!WriteFeature(transfer.BeginFeatureReport)) return false;
+        Thread.Sleep(transfer.BeforeBodyDelayMs);
+        foreach (var report in transfer.BodyWriteReports)
+        {
+            if (!WriteOutput(report)) return false;
+            Thread.Sleep(transfer.BetweenWritesDelayMs);
+        }
+        Thread.Sleep(transfer.BeforeCommitDelayMs);
+        if (!WriteFeature(transfer.CommitFeatureReport)) return false;
+        LastError = null;
+        return true;
     }
 
     private bool WriteOutput(byte[] report)

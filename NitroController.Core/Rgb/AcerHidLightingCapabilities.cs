@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32.SafeHandles;
+using NitroController.Core.Hardware;
 
 namespace NitroController.Rgb;
 
@@ -30,9 +31,11 @@ public static class AcerHidLightingCapabilities
     {
         lock (Gate)
         {
-            // Acer KYD targets are hardwired for the laptop lifetime — probe once.
-            // refresh / HID-arrival generation are ignored so hotplug noise cannot re-scan.
-            if (_generation >= 0)
+            // Acer KYD targets are hardwired for the laptop lifetime: once found, never scan again.
+            // An app that starts with Windows can run before the controller is ready, so an empty
+            // answer is repeated, but only after Windows has reported a HID change.
+            int generation = HidArrivalHub.Generation;
+            if (_generation >= 0 && (_cached.Count > 0 || _generation == generation))
                 return _cached;
             var targets = new HashSet<byte>();
             foreach (string path in EnekRgbClient.EnumerateAllHidPaths())
@@ -49,14 +52,16 @@ public static class AcerHidLightingCapabilities
                         if (length is < 2 or > 4096) continue;
                         var report = new byte[length];
                         report[0] = 0xA1;
-                        if (HidD_GetFeature(handle, report, report.Length)) targets.UnionWith(ParseAttributeReport(report));
+                        bool read;
+                        lock (AcerLightingTransportGate.Sync) read = HidD_GetFeature(handle, report, report.Length);
+                        if (read) targets.UnionWith(ParseAttributeReport(report));
                     }
                     finally { HidD_FreePreparsedData(pp); }
                 }
                 catch { /* Unreadable interfaces do not establish lighting capabilities. */ }
             }
             _cached = targets.ToFrozenSet();
-            _generation = 0;
+            _generation = generation;
             return _cached;
         }
     }
