@@ -309,24 +309,26 @@ namespace NitroController.Frontend.ViewModels
                 try { nvidiaDisabled = _hw.IsDiscreteGpuDisabled; } catch (Exception ignored) { AppLogger.Ignored(ignored); }
 
                 DdsStatus? dds = null;
-                bool ddsUnsupported = false;
-                if (nvidiaDisabled != true && !biosDiscrete)
+                // Null means no answer: a sleeping GPU is not woken for this, and a failed read proves nothing.
+                bool? ddsUnsupported = null;
+                if (nvidiaDisabled != true && !biosDiscrete && _hw.IsNvidiaGpuAwake())
                 {
-                    if (_hw.IsDdsAvailable && _hw.IsDdsSupported())
+                    try
                     {
-                        try
+                        if (_hw.IsDdsAvailable)
                         {
                             dds = _hw.GetDdsStatus();
-                            if (dds is { IsSupported: false })
-                                ddsUnsupported = true;
+                            if (dds != null)
+                                ddsUnsupported = !dds.IsSupported;
                         }
-                        catch (Exception ex) { AppLogger.Error($"GPU display status read failed: {ex.Message}"); }
+                        else
+                        {
+                            ddsUnsupported = true;
+                        }
                     }
-                    else
-                    {
-                        ddsUnsupported = true;
-                    }
+                    catch (Exception ex) { AppLogger.Error($"GPU display status read failed: {ex.Message}"); }
                 }
+                bool integratedDisplay = IsIntegratedGpuDrivingDisplay();
 
                 System.Collections.Generic.List<int>? supportedRates = null;
                 int currentRate = 0;
@@ -340,7 +342,7 @@ namespace NitroController.Frontend.ViewModels
                     AppLogger.Error($"Display refresh rate read failed: {ex.Message}");
                 }
 
-                return (biosDiscrete, nvidiaDisabled, dds, ddsUnsupported, supportedRates, currentRate);
+                return (biosDiscrete, nvidiaDisabled, dds, ddsUnsupported, integratedDisplay, supportedRates, currentRate);
             });
 
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -358,7 +360,7 @@ namespace NitroController.Frontend.ViewModels
         }
 
         private void ApplyDisplayAndDdsState(
-            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, bool ddsUnsupported, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
+            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, bool? ddsUnsupported, bool integratedDisplay, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
             int revision)
         {
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -370,18 +372,14 @@ namespace NitroController.Frontend.ViewModels
                 IsGpuIgpuOnlyActive = result.nvidiaDisabled.Value && !result.biosDiscrete;
             if (IsBiosDiscreteGpuActive)
                 GpuMuxModeName = "dGPU Only";
-            if (!result.biosDiscrete && result.nvidiaDisabled != true)
-                SetDdsConfirmedUnsupported(result.ddsUnsupported);
             else if (IsGpuIgpuOnlyActive)
                 GpuMuxModeName = "iGPU Only";
+            if (result.ddsUnsupported is bool ddsUnsupported)
+                SetDdsConfirmedUnsupported(ddsUnsupported);
 
             if (result.dds != null)
-            {
                 ApplyDdsStatus(result.dds);
-            }
-            else
-            {
-            }
+            UpdateHybridWithoutDds(result.biosDiscrete, result.nvidiaDisabled, result.integratedDisplay);
             NotifyGpuSelectionsChanged();
 
             if (result.supportedRates != null && result.supportedRates.Count > 0)
