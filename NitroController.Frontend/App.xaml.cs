@@ -525,7 +525,10 @@ namespace NitroController.Frontend
             // Prepare out-of-process FanGuard watchdog (started on-demand only when custom/manual fan override is active).
             _fanGuardHost = new NitroController.Core.Services.FanGuardHost();
             if (_mainViewModel is not null)
+            {
+                _fanGuardHost.IsFanLoopAlive = _mainViewModel.IsFanLoopProgressing;
                 _mainViewModel.FanGuardDemandHandler = SyncFanGuardState;
+            }
 
             // Hidden launches must initialize without waiting for WPF Loaded.
             _mainViewModel?.NotifyApplicationReady();

@@ -124,4 +124,47 @@ public class FanGuardWatchdogTests
         Assert.IsFalse(restored);
         Assert.AreEqual(1, Count(children));
     }
+
+    [TestMethod]
+    public async Task Host_StopsTheHeartbeatWhenTheFanLoopHangs_SoTheChildRecovers()
+    {
+        var children = new List<FakeChild>();
+        using var host = CreateHost(children, connectTimeoutMs: 30_000);
+        host.IsFanLoopAlive = () => false;
+        Assert.IsTrue(Start(host));
+        var client = Task.Run(() => FanGuardClient.Run(0, host.PipeName, () => { }, 2500));
+        Assert.AreSame(client, await Task.WhenAny(client, Task.Delay(8000)), "The child still received heartbeats.");
+        Assert.IsTrue(await client);
+    }
+
+    [TestMethod]
+    public void Monitor_ReportsAStallOnlyWhenPassesAreDueAndMissing()
+    {
+        var monitor = new FanLoopProgressMonitor();
+        long now = 1_000_000;
+        bool Advance(int seconds, bool expected = true, int passEvery = 0)
+        {
+            bool alive = true;
+            for (int i = 1; i <= seconds; i++)
+            {
+                now += 1000;
+                if (passEvery > 0 && i % passEvery == 0) monitor.ReportPass();
+                alive = monitor.IsProgressing(expected, now);
+            }
+            return alive;
+        }
+
+        Assert.IsTrue(Advance(300, passEvery: 5), "slowest polling interval");
+        Assert.IsTrue(Advance(300, expected: false), "idle, sleep or calibration");
+        Assert.IsTrue(Advance(20), "short delay");
+        now += 8 * 3600_000; // The whole process was frozen.
+        Assert.IsTrue(Advance(20), "after sleep");
+        Assert.IsFalse(monitor.TakeStalled());
+
+        Assert.IsFalse(Advance(20), "hung loop");
+        Assert.IsTrue(monitor.TakeStalled());
+        Assert.IsFalse(monitor.TakeStalled());
+        monitor.ReportPass();
+        Assert.IsTrue(Advance(1), "loop runs again");
+    }
 }

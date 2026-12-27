@@ -39,6 +39,46 @@ internal sealed class FanGuardChildProcess(Process process) : IFanGuardChild
 }
 
 /// <summary>
+/// Tells whether the fan loop still completes its passes. Checked once per heartbeat without taking a lock, because
+/// a hung hardware call may hold every lock of the fan loop.
+/// </summary>
+public sealed class FanLoopProgressMonitor
+{
+    /// <summary>Well above the slowest polling interval (5 s) plus the retries of a busy EC.</summary>
+    internal const long StallMs = 30_000;
+    // The heartbeat asks every second. A longer gap means this process was frozen as well, for example by sleep.
+    internal const long MaxCheckGapMs = 5_000;
+
+    private long _passes;
+    private long _seenPasses;
+    private long _progressAtMs;
+    private long? _lastCheckMs;
+    private int _stalled;
+
+    public void ReportPass() => Interlocked.Increment(ref _passes);
+
+    /// <summary>True once after a stall was reported.</summary>
+    public bool TakeStalled() => Interlocked.Exchange(ref _stalled, 0) != 0;
+
+    /// <param name="expected">False while no pass is due: no fan demand, sleep or calibration.</param>
+    /// <param name="nowMs">Current time in milliseconds.</param>
+    public bool IsProgressing(bool expected, long nowMs)
+    {
+        long passes = Interlocked.Read(ref _passes);
+        if (!expected || passes != _seenPasses || _lastCheckMs is not long last || nowMs - last > MaxCheckGapMs)
+        {
+            _seenPasses = passes;
+            _progressAtMs = nowMs;
+        }
+        _lastCheckMs = nowMs;
+        if (nowMs - _progressAtMs < StallMs)
+            return true;
+        Volatile.Write(ref _stalled, 1);
+        return false;
+    }
+}
+
+/// <summary>
 /// Out-of-process FanGuard watchdog:
 /// - The main Nitro-Controller process runs <see cref="FanGuardHost"/> and sends a named-pipe heartbeat every 1s.
 /// - A lightweight child instance (`NitroController.exe --fanguard &lt;parentPid&gt; &lt;pipeName&gt;`) runs
@@ -76,6 +116,11 @@ public sealed class FanGuardHost : IDisposable
     internal int ConnectTimeoutMs { get; set; } = 30_000;
     // Retry quickly at first, then keep trying at a rate that costs nothing.
     internal Func<int, int> RespawnDelayMs { get; set; } = attempt => attempt <= FastRespawns ? 1500 : 300_000;
+
+    /// <summary>
+    /// Asked before every heartbeat. While it returns false no heartbeat is sent, so the child returns the fans to Auto.
+    /// </summary>
+    public Func<bool>? IsFanLoopAlive { get; set; }
 
     public string PipeName => _pipeName;
     public bool IsRunning
@@ -203,6 +248,7 @@ public sealed class FanGuardHost : IDisposable
     {
         bool unexpectedDisconnect = false;
         long? connectedAt = null;
+        bool stallLogged = false;
         try
         {
             if (await WaitForChildAsync(server, child, ct).ConfigureAwait(false))
@@ -221,7 +267,11 @@ public sealed class FanGuardHost : IDisposable
             byte[] pingSafeOn = Encoding.ASCII.GetBytes("SAFE 1\nPING\n");
             while (connectedAt.HasValue && !ct.IsCancellationRequested && server.IsConnected)
             {
-                if (!_sleeping)
+                bool alive = _sleeping || IsFanLoopAlive?.Invoke() != false;
+                if (!alive && !stallLogged)
+                    AppLogger.Log("[FanGuard] The fan loop makes no progress; heartbeat stopped so the watchdog returns the fans to Auto.");
+                stallLogged = !alive;
+                if (!_sleeping && alive)
                 {
                     await _writeLock.WaitAsync(ct).ConfigureAwait(false);
                     try

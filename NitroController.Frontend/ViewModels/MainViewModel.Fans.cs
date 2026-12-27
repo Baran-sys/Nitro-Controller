@@ -315,9 +315,27 @@ public partial class MainViewModel
 
     private void OnFanSnapshot(TelemetrySnapshot snapshot)
     {
-        if (!_disposed && _fanSnapshotsSubscribed)
-            ProcessFanCurves(snapshot.ToHardwareTelemetry());
+        if (_disposed || !_fanSnapshotsSubscribed)
+            return;
+        // FanGuard may have returned the fans to Auto during the stall, so nothing sent before it counts any more.
+        if (_fanLoopMonitor?.TakeStalled() == true)
+        {
+            AppLogger.Log("[FanControl] The fan loop runs again after a stall; writing the fans anew.");
+            ForgetFanStateAfterFirmwareReset();
+        }
+        try { ProcessFanCurves(snapshot.ToHardwareTelemetry()); }
+        finally { _fanLoopMonitor?.ReportPass(); }
     }
+
+    private readonly FanLoopProgressMonitor? _fanLoopMonitor = new();
+
+    /// <summary>For the FanGuard heartbeat. Takes no lock: a hung hardware call may be holding the fan gate.</summary>
+    internal bool IsFanLoopProgressing() => _fanLoopMonitor is null || _fanLoopMonitor.IsProgressing(
+        Volatile.Read(ref _fanSnapshotsSubscribed)
+            && !Volatile.Read(ref _calibratingFans)
+            && !Volatile.Read(ref _fansSuspended)
+            && !_disposed,
+        Environment.TickCount64);
 
     private void DisposeFanTelemetry()
     {
