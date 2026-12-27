@@ -358,13 +358,13 @@ public sealed class CompalDirectEcFanController : IDisposable
     private readonly ulong _mmioLength;
     private readonly bool _linearExtendedAvailable;
     private readonly object _gate = new();
-    private static readonly Mutex? _crossProcessMailboxMutex = CreateMailboxMutex();
+    private static readonly Lazy<Mutex?> CrossProcessMailboxMutex = new(CreateMailboxMutex);
     private bool _overrideActive;
     private bool _disposed;
 
     private static Mutex? CreateMailboxMutex()
     {
-        try { return new Mutex(false, @"Global\PreySense_CompalEcMailbox"); }
+        try { return new Mutex(false, SharedLockNames.For("PreySense_CompalEcMailbox")); }
         catch
         {
             try { return new Mutex(false, @"PreySense_CompalEcMailbox"); }
@@ -375,10 +375,10 @@ public sealed class CompalDirectEcFanController : IDisposable
     private static bool TryEnterMailboxMutex(out bool acquired)
     {
         acquired = false;
-        if (_crossProcessMailboxMutex is null) return true;
+        if (CrossProcessMailboxMutex.Value is not { } mutex) return true;
         try
         {
-            acquired = _crossProcessMailboxMutex.WaitOne(150);
+            acquired = mutex.WaitOne(150);
             return acquired;
         }
         catch (AbandonedMutexException)
@@ -394,9 +394,9 @@ public sealed class CompalDirectEcFanController : IDisposable
 
     private static void ExitMailboxMutex(bool acquired)
     {
-        if (acquired && _crossProcessMailboxMutex is not null)
+        if (acquired && CrossProcessMailboxMutex.Value is { } mutex)
         {
-            try { _crossProcessMailboxMutex.ReleaseMutex(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            try { mutex.ReleaseMutex(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
     }
 

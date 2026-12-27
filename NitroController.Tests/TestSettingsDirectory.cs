@@ -10,6 +10,7 @@ public sealed class TestSettingsDirectory
     [AssemblyInitialize]
     public static void Initialize(TestContext context)
     {
+        NitroController.Core.Hardware.SharedLockNames.Scope = @"Local\NitroControllerTests-" + Guid.NewGuid().ToString("N") + "-";
         _originalDirectory = Directory.GetCurrentDirectory();
         _settingsDirectory = Path.Combine(Path.GetTempPath(), "NitroControllerTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_settingsDirectory);

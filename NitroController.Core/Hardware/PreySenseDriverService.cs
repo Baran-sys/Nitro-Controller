@@ -71,7 +71,7 @@ public class PreySenseDriverService : IPreySenseDriverService
 
         try
         {
-            string mutexName = @"Global\PreySense_DriverService_" + _serviceName;
+            string mutexName = SharedLockNames.For("PreySense_DriverService_") + _serviceName;
             _instanceMutex = new Mutex(initiallyOwned: false, name: mutexName, out bool createdNew);
             _hasInstanceOwnership = createdNew;
         }

@@ -724,6 +724,12 @@ public class NitroEcAndSilentIdleTests
     }
 
     [TestMethod]
+    public void Tests_NeverUseTheLocksOfARunningApp()
+    {
+        Assert.StartsWith(@"Local\", SharedLockNames.For("PreySense_CompalEcMailbox"));
+    }
+
+    [TestMethod]
     [DataRow(true, false)]
     [DataRow(false, true)]
     public async Task DirectEc_Verification_ReportsZeroRpmOnlyWhenBothFansStop(bool gpuKeepsTurning, bool expected)
