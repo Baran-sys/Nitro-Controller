@@ -45,12 +45,26 @@ public partial class HardwareOverlay
         return S(sc, BasePadX) + S(sc, BaseInnerPadX);
     }
 
-    private static int ClampToDisplay(int position, int start, int end, int overlayLength)
+    private Point LocationForSize(Size size)
     {
-        const int margin = 5;
-        int minimum = start + margin;
-        // An oversized overlay cannot fit; keep its leading edge reachable instead of throwing.
-        return Math.Clamp(position, minimum, Math.Max(minimum, end - overlayLength - margin));
+        Screen screen = Screen.FromPoint(new Point(Location.X + Width / 2, Location.Y + Height / 2));
+        return OverlayPlacement.Resize(new Rectangle(Location, Size), size, _positionHorizontal, _positionVertical, screen.Bounds);
+    }
+
+    private void ApplySize(Size size)
+    {
+        Point location = LocationForSize(size);
+        SetBounds(location.X, location.Y, size.Width, size.Height);
+    }
+
+    /// <summary>
+    /// For a size change found while painting (the FPS column came or went). The paint in progress
+    /// hands the new size and location to Windows together.
+    /// </summary>
+    private void ResizeInPlace(Size size)
+    {
+        if (!_dragging) _location = LocationForSize(size);
+        _size = size;
     }
 
     private static int S(float sc, int v) => (int)(v * sc);

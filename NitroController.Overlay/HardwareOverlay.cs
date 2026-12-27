@@ -93,6 +93,9 @@ namespace NitroController.Overlay
         private static readonly float[] EmptyHistory = new float[HistoryLength];
 
         private int _tickRunning;
+        // Preset names of the current position; both are empty after the overlay was dragged.
+        private string _positionHorizontal = "Left";
+        private string _positionVertical = "Top";
         private EtwFpsMonitor? _fps;
         private volatile int _currentFps = -1;
         private volatile int _currentOnePercentLowFps = -1;
@@ -145,6 +148,7 @@ namespace NitroController.Overlay
 
         private const int WM_NCDESTROY = 0x0082;
         private const int WM_SETCURSOR  = 0x0020;
+        private const int WM_CAPTURECHANGED = 0x0215;
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == ForegroundChangedMessage)
@@ -205,51 +209,50 @@ namespace NitroController.Overlay
                 int newX = _dragWindowStart.X + cursor.X - _dragCursorStart.X;
                 int newY = _dragWindowStart.Y + cursor.Y - _dragCursorStart.Y;
                 Screen screen = Screen.FromPoint(cursor);
-                newX = ClampToDisplay(newX, screen.Bounds.Left, screen.Bounds.Right, Width);
-                newY = ClampToDisplay(newY, screen.Bounds.Top, screen.Bounds.Bottom, Height);
+                newX = OverlayPlacement.ClampToDisplay(newX, screen.Bounds.Left, screen.Bounds.Right, Width);
+                newY = OverlayPlacement.ClampToDisplay(newY, screen.Bounds.Top, screen.Bounds.Bottom, Height);
                 Location = new Point(newX, newY);
+                m.Result = IntPtr.Zero;
+                return;
+            }
+
+            if (m.Msg == WM_CAPTURECHANGED && _dragging)
+            {
+                // Another window took the mouse, so no button-up will arrive. Without this the
+                // overlay kept following the cursor and stayed clickable over the game.
+                EndDrag(save: true);
                 m.Result = IntPtr.Zero;
                 return;
             }
 
             if (m.Msg == NativeMethods.WM_LBUTTONUP && _dragging)
             {
-                _dragging = false;
-                NativeMethods.ReleaseCapture();
-
                 Point upCursor = Cursor.Position;
                 bool wasClick = Math.Abs(upCursor.X - _dragCursorStart.X) <= 5 &&
                                 Math.Abs(upCursor.Y - _dragCursorStart.Y) <= 5;
-                if (wasClick)
-                {
-                    Point center = new Point(Location.X + Width / 2, Location.Y + Height / 2);
-                    Screen screen = Screen.FromPoint(center);
-                    bool isRight = center.X > screen.Bounds.X + screen.Bounds.Width / 2;
-                    int rightEdge = Location.X + Width;
-
-                    Invalidate();
-
-                    if (isRight)
-                    {
-                        Location = new Point(rightEdge - Width, Location.Y);
-                        SavePosition();
-                    }
-                }
-                else
-                {
-                    SavePosition();
-                }
-
-                if (!AreDragKeysDown())
-                {
-                    _dragModeActive = false;
-                    SetTransparentStyle(true);
-                }
+                EndDrag(save: !wasClick);
+                NativeMethods.ReleaseCapture();
                 m.Result = IntPtr.Zero;
                 return;
             }
 
             base.WndProc(ref m);
+        }
+
+        private void EndDrag(bool save)
+        {
+            _dragging = false;
+            if (save && Location != _dragWindowStart)
+            {
+                // The preset names win over the saved offsets, so a dragged place has none.
+                _positionHorizontal = _positionVertical = "";
+                SavePosition(horizontal: "", vertical: "");
+            }
+            if (!AreDragKeysDown())
+            {
+                _dragModeActive = false;
+                SetTransparentStyle(true);
+            }
         }
 
         private void Tick()
@@ -436,7 +439,7 @@ namespace NitroController.Overlay
             int width = cursor + RightInset(sc);
 
             if (Size.Width != width || Size.Height != totalH)
-                _size = new Size(width, totalH);
+                ResizeInPlace(new Size(width, totalH));
 
             int radius = Math.Min(S(sc, _cornerRadius), Math.Min(width, totalH) / 2);
             var g = e.Graphics;
@@ -749,6 +752,8 @@ namespace NitroController.Overlay
         {
             if (string.IsNullOrWhiteSpace(horizontal)) horizontal = "Left";
             if (string.IsNullOrWhiteSpace(vertical)) vertical = "Top";
+            _positionHorizontal = horizontal;
+            _positionVertical = vertical;
             PlaceConfiguredPosition(horizontal, vertical);
             SavePosition(horizontal: horizontal, vertical: vertical);
         }
@@ -772,8 +777,8 @@ namespace NitroController.Overlay
                 _        => screen.Bounds.Top + edgeMargin
             };
 
-            x = ClampToDisplay(x, screen.Bounds.Left, screen.Bounds.Right, Width);
-            y = ClampToDisplay(y, screen.Bounds.Top, screen.Bounds.Bottom, Height);
+            x = OverlayPlacement.ClampToDisplay(x, screen.Bounds.Left, screen.Bounds.Right, Width);
+            y = OverlayPlacement.ClampToDisplay(y, screen.Bounds.Top, screen.Bounds.Bottom, Height);
 
             Location = new Point(x, y);
         }
@@ -798,23 +803,8 @@ namespace NitroController.Overlay
             next = Math.Clamp(next, MinScalePercent, MaxScalePercent);
             if (next == _scalePercent && Size == CalculateOverlaySize(next)) return;
 
-            Point center = new Point(Location.X + Width / 2, Location.Y + Height / 2);
-            Screen screen = Screen.FromPoint(center);
-            bool isRight  = center.X > screen.Bounds.X + screen.Bounds.Width  / 2;
-            bool isBottom = center.Y > screen.Bounds.Y + screen.Bounds.Height / 2;
-            int rightEdge  = Location.X + Width;
-            int bottomEdge = Location.Y + Height;
-
             _scalePercent = next;
-
-            Size newSize = CalculateOverlaySize(_scalePercent);
-            int newX = isRight  ? rightEdge  - newSize.Width  : Location.X;
-            int newY = isBottom ? bottomEdge - newSize.Height : Location.Y;
-
-            newX = ClampToDisplay(newX, screen.Bounds.Left, screen.Bounds.Right, newSize.Width);
-            newY = ClampToDisplay(newY, screen.Bounds.Top, screen.Bounds.Bottom, newSize.Height);
-
-            SetBounds(newX, newY, newSize.Width, newSize.Height);
+            ApplySize(CalculateOverlaySize(next));
             SavePosition(scalePercent: _scalePercent);
         }
 
@@ -822,11 +812,8 @@ namespace NitroController.Overlay
         {
             Point center = new Point(Location.X + Width / 2, Location.Y + Height / 2);
             Screen screen = Screen.FromPoint(center);
-            bool isRight  = center.X > screen.Bounds.X + screen.Bounds.Width  / 2;
-            bool isBottom = center.Y > screen.Bounds.Y + screen.Bounds.Height / 2;
-            int anchor  = (isBottom ? 2 : 0) | (isRight ? 1 : 0);
-            int offsetX = isRight  ? screen.Bounds.Right  - Location.X - Width  : Location.X - screen.Bounds.X;
-            int offsetY = isBottom ? screen.Bounds.Bottom - Location.Y - Height : Location.Y - screen.Bounds.Y;
+            var (anchor, offsetX, offsetY) = OverlayPlacement.ToOffsets(new Rectangle(Location, Size), screen.Bounds,
+                (Screen.PrimaryScreen ?? screen).Bounds);
             ConfigurationService.Instance.Update(config =>
             {
                 var overlay = config.Overlay;
@@ -873,20 +860,7 @@ namespace NitroController.Overlay
                 Size newSize = CalculateOverlaySize(_scalePercent);
                 if (Size != newSize)
                 {
-                    Point center = new Point(Location.X + Width / 2, Location.Y + Height / 2);
-                    Screen screen = Screen.FromPoint(center);
-                    bool isRight  = center.X > screen.Bounds.X + screen.Bounds.Width  / 2;
-                    bool isBottom = center.Y > screen.Bounds.Y + screen.Bounds.Height / 2;
-                    int rightEdge  = Location.X + Width;
-                    int bottomEdge = Location.Y + Height;
-
-                    int newX = isRight  ? rightEdge  - newSize.Width  : Location.X;
-                    int newY = isBottom ? bottomEdge - newSize.Height : Location.Y;
-
-                    newX = ClampToDisplay(newX, screen.Bounds.Left, screen.Bounds.Right, newSize.Width);
-                    newY = ClampToDisplay(newY, screen.Bounds.Top, screen.Bounds.Bottom, newSize.Height);
-
-                    SetBounds(newX, newY, newSize.Width, newSize.Height);
+                    ApplySize(newSize);
                     SavePosition();
                 }
             }
