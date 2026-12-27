@@ -39,6 +39,9 @@ public partial class MainViewModel
     private int? _sentCpuFan, _sentGpuFan;
     private bool _sentMaxFanMode, _fanOverrideActive, _autoFanModeApplied, _fanWriteInBackoff, _calibratingFans;
     private bool _fanSnapshotsSubscribed;
+    // Set from suspend until resume: the firmware owns the fans and nothing here may write them.
+    private bool _fansSuspended;
+    private CancellationTokenSource? _fanCalibrationCts;
     private bool _quietIdleBaseEngaged;
     private byte _quietIdleBaseMode = 0x01;
     private bool _reapplyFanAfterQuietIdleExit;
@@ -538,7 +541,7 @@ public partial class MainViewModel
         if (_disposed) return;
         lock (_fanControlGate)
         {
-            if (_disposed || _calibratingFans) return;
+            if (_disposed || _calibratingFans || _fansSuspended) return;
             DateTime nowUtc = (FanUtcNow ?? (() => DateTime.UtcNow))();
             long nowMs = (FanTickMs ?? (() => Environment.TickCount64))();
 
@@ -2325,6 +2328,9 @@ public partial class MainViewModel
 
         lock (_fanControlGate)
         {
+            // Resume runs this again.
+            if (_fansSuspended)
+                return;
             byte prevMode = _runningFanProfileMode;
             ResetFanFollower();
             if (!_hw.TryGetPowerMode(out byte mode))
@@ -2403,6 +2409,29 @@ public partial class MainViewModel
                 }
             }
             return switched;
+        }
+    }
+
+    /// <summary>Returns the fans to the firmware and keeps every later fan write out until <see cref="AllowFansAfterResume"/>.</summary>
+    internal void ReleaseFansForSuspend()
+    {
+        lock (_fanControlGate)
+        {
+            _fansSuspended = true;
+            // A calibration writes the fans outside the fan loop; cancelling it returns them to Auto.
+            try { _fanCalibrationCts?.Cancel(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+        ReleaseCustomFans();
+    }
+
+    /// <summary>Returns true if fan control was blocked by a suspend until now.</summary>
+    internal bool AllowFansAfterResume()
+    {
+        lock (_fanControlGate)
+        {
+            bool wasSuspended = _fansSuspended;
+            _fansSuspended = false;
+            return wasSuspended;
         }
     }
 
@@ -2638,10 +2667,15 @@ public partial class MainViewModel
         IProgress<string>? statusProgress = null)
     {
         bool restoredDirectEc = false;
+        using var suspendCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cancellationToken = suspendCts.Token;
         lock (_fanControlGate)
         {
             if (_calibratingFans)
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration is already running.");
+            if (_fansSuspended)
+                return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
+            _fanCalibrationCts = suspendCts;
             if (_directEcOverrideActive || _hw.IsDirectEcFanControlSupported)
             {
                 restoredDirectEc = RestoreDirectEcToAutoLocked();
@@ -2658,7 +2692,7 @@ public partial class MainViewModel
             try { await Task.Delay(2500, cancellationToken); }
             catch (OperationCanceledException)
             {
-                lock (_fanControlGate) { _calibratingFans = false; }
+                lock (_fanControlGate) { _calibratingFans = false; _fanCalibrationCts = null; }
                 UpdateFanDemand();
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
             }
@@ -2741,6 +2775,7 @@ public partial class MainViewModel
             lock (_fanControlGate)
             {
                 _calibratingFans = false;
+                _fanCalibrationCts = null;
             }
             await Task.Run(RestoreFanMode);
         }
