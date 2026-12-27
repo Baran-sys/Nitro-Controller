@@ -85,6 +85,12 @@ public static class CompalEcProfileRegistry
             return false;
         }
 
+        if (new HashSet<ushort> { cf, cl, gf, gl }.Count != 4)
+        {
+            error = "The four XRAM fan register addresses must all be different.";
+            return false;
+        }
+
         // Security invariant: external JSON profiles MUST pass live Stage 1+2 qualification.
         profile = new CompalDirectEcProfile(
             ProfileId: dto.ProfileId.Trim(),

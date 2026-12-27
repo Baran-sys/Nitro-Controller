@@ -105,6 +105,7 @@ public sealed class CompalDirectEcFanController : IDisposable
     public const byte SelfTestMaxZeroRpmTempC = 65;
     public const byte SelfTestAbortTempC = 82;
     public const byte SelfTestZeroAbortTempC = 75;
+    private const int MinSpinningRpm = 300;
 
     private const byte InitAutoBit = 0x08;
     private const byte DirectOverrideBit = 0x10;
@@ -782,6 +783,19 @@ public sealed class CompalDirectEcFanController : IDisposable
                     return false;
                 }
 
+                // 0 C is a sensor that did not answer, not a cold CPU; the guard below would let it pass.
+                if (liveCpuTemp == 0)
+                {
+                    if (attempt < maxAttempts)
+                    {
+                        Thread.Sleep(25 * attempt);
+                        continue;
+                    }
+                    RestoreAutoLocked(out _);
+                    error = "EC CTMP reads 0 C; restored Auto.";
+                    return false;
+                }
+
                 byte cpuGuardC = EffectiveEmergencyCpuTempC;
                 if (liveCpuTemp >= cpuGuardC)
                 {
@@ -943,7 +957,11 @@ public sealed class CompalDirectEcFanController : IDisposable
     {
         error = null;
         if (_disposed)
-            return true;
+        {
+            // A release that failed before disposal must not be reported as done.
+            if (_overrideActive) error = _lastRestoreError ?? "Controller was disposed before EC Auto was verified.";
+            return !_overrideActive;
+        }
 
         // Retry up to 3 times with readback verification: if the EC mailbox was momentarily busy,
         // a single failed write must NEVER clear _overrideActive and leave INIT=0 / 0 RPM latched.
@@ -1380,6 +1398,14 @@ public sealed class CompalDirectEcFanController : IDisposable
                 if (!overrideHeld)
                 {
                     failureReason = $"Register readback mismatch after gentle hold (INIT={(snapGentle.AutoThermalControlEnabled ? 1 : 0)}, CPU={gCpuL}/{maxLevel} flags=0x{gCpuF:X2}, GPU={gGpuL}/{maxLevel} flags=0x{gGpuF:X2}).";
+                    sb.AppendLine($"FAILED Step 1 verification: {failureReason}");
+                    return new DirectEcVerificationResult(false, false, _profile, _mmioBase, measuredGentleCpuRpm, measuredGentleGpuRpm, failureReason, sb.ToString());
+                }
+
+                // Registers can hold the level and still drive nothing on an unproven model.
+                if (snapGentle.CpuFanRpm < MinSpinningRpm || snapGentle.GpuFanRpm < MinSpinningRpm)
+                {
+                    failureReason = $"A fan does not turn at gentle level {gentleLevel}/{maxLevel} (CPU={snapGentle.CpuFanRpm}, GPU={snapGentle.GpuFanRpm} RPM).";
                     sb.AppendLine($"FAILED Step 1 verification: {failureReason}");
                     return new DirectEcVerificationResult(false, false, _profile, _mmioBase, measuredGentleCpuRpm, measuredGentleGpuRpm, failureReason, sb.ToString());
                 }

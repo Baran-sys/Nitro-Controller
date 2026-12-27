@@ -638,6 +638,76 @@ public class NitroEcAndSilentIdleTests
         }
     }
 
+    private static CompalDirectEcFanController CreateAn51558Controller(IPhysicalMemoryByteAccess memory)
+    {
+        var qual = CompalDirectEcFanController.TryCreate(
+            memory, "Nitro AN515-58", "Jimny_ADH", "2.12",
+            out var ctrl, dsdtBaseOverride: 0xFE0B0800UL, dsdtLengthOverride: 0x1000UL);
+        Assert.IsTrue(qual.Qualified, qual.Reason);
+        return ctrl!;
+    }
+
+    [TestMethod]
+    public void DirectEc_GivesControlBack_WhenTheEcTemperatureReadsZero()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        using var fake = new ReadWriteFakeMemory(0xFE0B0800UL, mem);
+        using var ctrl = CreateAn51558Controller(fake);
+        Assert.IsTrue(ctrl.TrySetDirectLevels(0, 0, out string? error), error);
+
+        mem[0xB0] = 0;
+        Assert.IsFalse(ctrl.TrySetDirectLevels(0, 0, out error));
+        StringAssert.Contains(error, "CTMP");
+        Assert.AreEqual((byte)0x08, (byte)(mem[0xAB] & 0x08), "EC Auto must be back.");
+        Assert.IsFalse(ctrl.IsOverrideActive);
+    }
+
+    [TestMethod]
+    public void DirectEc_DisposeWithoutARelease_IsNotReportedAsReleased()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        using var fake = new ReadWriteFakeMemory(0xFE0B0800UL, mem);
+        var ctrl = CreateAn51558Controller(fake);
+        Assert.IsTrue(ctrl.TrySetDirectLevels(20, 20, out string? error), error);
+
+        fake.BusyDurationMs = 60_000; // The EC mailbox never gets free.
+        ctrl.Dispose();
+        Assert.IsFalse(ctrl.RestoreAuto());
+
+        fake.BusyDurationMs = 0;
+        var released = CreateAn51558Controller(fake);
+        Assert.IsTrue(released.RestoreAuto());
+        released.Dispose();
+        Assert.IsTrue(released.RestoreAuto());
+    }
+
+    [TestMethod]
+    public async Task DirectEc_Verification_FailsWhenAFanDoesNotTurn()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        mem[0x15] = mem[0x16] = 0; // GPU fan stands still
+        using var fake = new ReadWriteFakeMemory(0xFE0B0800UL, mem);
+        using var ctrl = CreateAn51558Controller(fake);
+
+        var result = await ctrl.RunQualificationAsync(delayAsync: (_, _) => Task.CompletedTask);
+        Assert.IsFalse(result.Passed);
+        StringAssert.Contains(result.Summary, "does not turn");
+        Assert.AreEqual((byte)0x08, (byte)(mem[0xAB] & 0x08));
+    }
+
+    [TestMethod]
+    public void ExternalEcProfile_WithTheSameRegisterTwice_IsRejected()
+    {
+        var dto = new CompalEcProfileRegistry.JsonProfileDto
+        {
+            ProfileId = "x", ModelToken = "AN515-99", EcVersion = "1.00", ExpectedMmioBaseHex = "0xFE0B0800", MaxDirectLevel = 79,
+            CpuFlagsXramHex = "0xF506", CpuLevelXramHex = "0xF525", GpuFlagsXramHex = "0xF52D", GpuLevelXramHex = "0xF54C"
+        };
+        Assert.IsTrue(CompalEcProfileRegistry.TryValidateDto(dto, out _, out string error), error);
+        dto.GpuLevelXramHex = "0xF525";
+        Assert.IsFalse(CompalEcProfileRegistry.TryValidateDto(dto, out _, out _));
+    }
+
     private sealed class DirectEcFlowTestHardware(
         bool isCandidate,
         CompalDirectEcProfile? profile,
