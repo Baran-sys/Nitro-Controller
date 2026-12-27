@@ -692,6 +692,7 @@ namespace NitroController.Frontend
                     continue;
                 int parentPid = i + 1 < args.Length && int.TryParse(args[i + 1], out int p) ? p : 0;
                 string pipeName = i + 2 < args.Length ? args[i + 2] : $"{NitroController.Core.Services.FanGuardHost.PipePrefix}{parentPid}";
+                NitroController.Core.Hardware.PreySenseDriverService.CanAdoptRunningService = false;
                 NitroController.Core.Services.FanGuardClient.Run(
                     parentPid,
                     pipeName,

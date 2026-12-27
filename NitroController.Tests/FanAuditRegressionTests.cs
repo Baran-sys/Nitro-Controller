@@ -757,6 +757,28 @@ public class FanAuditRegressionTests
     }
 
     [TestMethod]
+    public void ImportedSafeMode_IsAppliedAtOnce_AndTheFileKeepsTheRealStateWhenItCannotBe()
+    {
+        var config = NitroController.Core.Configuration.ConfigurationService.Instance;
+        bool Saved() => config.GetCurrent().General.AntiCheatSafeMode;
+        var hw = new FakeBridgeHardware { FailSafeModeSwitch = true };
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => 1000, () => DateTime.UtcNow);
+
+        config.Update(cfg => cfg.General.AntiCheatSafeMode = true);
+        Assert.IsFalse(vm.ApplyImportedSafeMode());
+        Assert.IsFalse(vm.IsAntiCheatSafeModeEnabled);
+        Assert.IsFalse(Saved());
+
+        hw.FailSafeModeSwitch = false;
+        config.Update(cfg => cfg.General.AntiCheatSafeMode = true);
+        Assert.IsTrue(vm.ApplyImportedSafeMode());
+        Assert.IsTrue(vm.IsAntiCheatSafeModeEnabled);
+        Assert.IsTrue(Saved());
+        CollectionAssert.Contains(hw.Calls, "safeMode:True");
+        config.Update(cfg => cfg.General.AntiCheatSafeMode = false);
+    }
+
+    [TestMethod]
     public void DirectEcProfile_RunningThroughWmi_UsesWmiRpmFloor_AndDoesNotThrashWatchdog()
     {
         // Direct-EC verification stores its linear table as the shared calibration, so Safe Mode sees it too.

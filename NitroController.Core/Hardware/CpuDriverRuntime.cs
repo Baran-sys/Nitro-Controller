@@ -57,9 +57,10 @@ public static class CpuDriverRuntime
                 if (DirectEcMmioStatus.StartsWith("Disabled (Anti-Cheat Safe Mode", StringComparison.Ordinal))
                     DirectEcMmioStatus = "Direct-EC MMIO driver not requested.";
             }
-            if (_temperatureProvider.IsValueCreated)
-                _temperatureProvider.Value.ResetForReinitialization();
         }
+        // Outside the gate: a temperature reading holds the provider's lock while it asks for Telemetry above.
+        if (_temperatureProvider.IsValueCreated)
+            _temperatureProvider.Value.ResetForReinitialization();
     }
 
     /// <summary>
@@ -89,6 +90,8 @@ public static class CpuDriverRuntime
                 Status = "Disabled (Anti-Cheat Safe Mode — pure userspace).";
                 DirectEcMmioStatus = "Disabled (Anti-Cheat Safe Mode — pure userspace).";
             }
+            if (_temperatureProvider.IsValueCreated)
+                _temperatureProvider.Value.CloseDriver();
         }
         else
         {
@@ -180,11 +183,11 @@ public static class CpuDriverRuntime
 
     public static void Dispose()
     {
+        if (_temperatureProvider.IsValueCreated)
+            _temperatureProvider.Value.Dispose();
         lock (Gate)
         {
             _disposed = true;
-            if (_temperatureProvider.IsValueCreated)
-                _temperatureProvider.Value.Dispose();
             _telemetry?.Dispose();
             _backend?.Dispose();
             _directEcMmio?.Dispose();

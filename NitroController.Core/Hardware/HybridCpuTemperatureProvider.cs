@@ -74,6 +74,20 @@ public sealed class HybridCpuTemperatureProvider : IDisposable
         }
     }
 
+    /// <summary>Closes the driver for Safe Mode. Readings fall back to EC WMI until reinitialization.</summary>
+    public void CloseDriver()
+    {
+        lock (_gate)
+        {
+            _pawnModule?.Dispose();
+            _pawnModule = null;
+            _amdPciMutex?.Dispose();
+            _amdPciMutex = null;
+            _initialized = false;
+            _activeSourceName = "EC WMI Fallback";
+        }
+    }
+
     public int? ReadPackageTemperature()
     {
         lock (_gate)

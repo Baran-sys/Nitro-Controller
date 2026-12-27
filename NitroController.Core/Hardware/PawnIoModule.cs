@@ -41,6 +41,12 @@ public sealed unsafe class PawnIoModule : IDisposable
     public static PawnIoModule? TryOpen(string moduleName, out string? error)
     {
         error = null;
+        // The one place every PawnIO user goes through, so none of them can open the driver in Safe Mode.
+        if (HardwareSecurityPolicy.IsAntiCheatSafeMode)
+        {
+            error = "Disabled (Anti-Cheat Safe Mode — pure userspace).";
+            return null;
+        }
         if (GetOrLoadLibrary() is not { } library)
         {
             error = "PawnIO is not installed.";

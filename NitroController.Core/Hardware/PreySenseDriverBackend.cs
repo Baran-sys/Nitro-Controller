@@ -646,7 +646,9 @@ public sealed class PreySenseDriverBackend : ICpuDriverBackend, IPhysicalMemoryB
                     _deviceOps.OpenDevice(_devicePath);
                     if (_deviceOps.IsOpen)
                     {
-                        _serviceOwnership = DriverServiceOwnership.ExternalAttached;
+                        _serviceOwnership = _serviceManager?.TryAdoptRunningService() == true
+                            ? DriverServiceOwnership.NitroControllerOwned
+                            : DriverServiceOwnership.ExternalAttached;
                         _initialized = true;
                         return true;
                     }

@@ -104,6 +104,17 @@ namespace NitroController.Frontend.ViewModels
             }
         }
 
+        /// <summary>Returns false when the fans could not be released; the file then keeps the setting really in use.</summary>
+        internal bool ApplyImportedSafeMode()
+        {
+            bool wanted = ConfigurationService.Instance.GetCurrent().General.AntiCheatSafeMode;
+            IsAntiCheatSafeModeEnabled = wanted;
+            bool active = IsAntiCheatSafeModeEnabled;
+            if (active == wanted) return true;
+            ConfigurationService.Instance.Update(cfg => cfg.General.AntiCheatSafeMode = active);
+            return false;
+        }
+
         #endregion
 
         #region CLI IPC Execution

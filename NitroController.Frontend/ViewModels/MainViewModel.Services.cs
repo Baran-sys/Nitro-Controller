@@ -753,8 +753,12 @@ namespace NitroController.Frontend.ViewModels
                     DiagnosticMessage = "Importing settings...";
                     await Task.Run(() => NitroController.Core.Configuration.ConfigurationService.Instance.ImportFromFile(ofd.FileName));
                     LoadSessionPreferences();
+                    // Before anything is restored, so an imported Safe Mode closes the drivers first.
+                    bool safeModeApplied = ApplyImportedSafeMode();
                     await RestoreSessionSettingsAsync("import");
-                    DiagnosticMessage = "Settings imported successfully.";
+                    DiagnosticMessage = safeModeApplied
+                        ? "Settings imported successfully."
+                        : LocalizationService.Translate("Anti-Cheat Safe Mode could not be changed because the fans are still in use. Set fans to Auto and try again.");
                 }
             }
             catch (Exception ex)

@@ -232,6 +232,56 @@ public class PreySenseDriverLifecycleTests
     }
 
     [TestMethod]
+    [DataRow(@"C:\TestPath\PreySenseDriver.sys", true, true, DisplayName = "Left behind by a killed Nitro-Controller")]
+    [DataRow(@"C:\Other\PreySenseDriver.sys", true, false, DisplayName = "Another program's copy")]
+    [DataRow(@"C:\TestPath\PreySenseDriver.sys", false, false, DisplayName = "FanGuard helper")]
+    public void RunningService_IsStoppedOnDispose_OnlyWhenItIsOurLeftover(string registeredPath, bool canAdopt, bool expectStop)
+    {
+        // A name of its own, because the installed app may hold the real one while the tests run.
+        string name = "NitroTest" + Guid.NewGuid().ToString("N");
+        var ops = new MockDeviceOps { ServiceExistsResult = true, ServiceIsRunning = true, ServiceBinaryPath = registeredPath };
+        try
+        {
+            PreySenseDriverService.CanAdoptRunningService = canAdopt;
+            using var service = new PreySenseDriverService(name, ops, new MockExtractor());
+            using (var backend = new PreySenseDriverBackend(name, ops, service))
+                Assert.IsTrue(backend.Initialize(out string? error), error);
+        }
+        finally { PreySenseDriverService.CanAdoptRunningService = true; }
+
+        Assert.AreEqual(expectStop, ops.StopServiceCallCount > 0);
+    }
+
+    [TestMethod]
+    public void RunningService_StaysLoaded_WhileAnotherInstanceUsesIt()
+    {
+        string name = "NitroTest" + Guid.NewGuid().ToString("N");
+        var ops = new MockDeviceOps { ServiceExistsResult = true, ServiceIsRunning = true, ServiceBinaryPath = @"C:\TestPath\PreySenseDriver.sys" };
+        using var first = new PreySenseDriverService(name, ops, new MockExtractor());
+        using var second = new PreySenseDriverService(name, ops, new MockExtractor());
+
+        Assert.IsTrue(first.TryAdoptRunningService());
+        Assert.IsFalse(second.TryAdoptRunningService());
+    }
+
+    [TestMethod]
+    public void SafeMode_LetsNothingOpenPawnIo()
+    {
+        bool before = HardwareSecurityPolicy.IsAntiCheatSafeMode;
+        try
+        {
+            HardwareSecurityPolicy.IsAntiCheatSafeMode = true;
+            Assert.IsNull(PawnIoModule.TryOpen("IntelMSR", out string? error));
+            StringAssert.Contains(error, "Safe Mode");
+
+            using var temperature = new HybridCpuTemperatureProvider();
+            Assert.IsNull(temperature.ReadPackageTemperature());
+            Assert.AreEqual("EC WMI Fallback", temperature.ActiveSourceName);
+        }
+        finally { HardwareSecurityPolicy.IsAntiCheatSafeMode = before; }
+    }
+
+    [TestMethod]
     public void ServiceManager_AccessDenied_ReturnsElevationGuidance()
     {
         var mockOps = new MockDeviceOps
