@@ -62,7 +62,8 @@ internal static class AtomicJsonDocumentStore
         for (int attempt = 1; ; attempt++)
         {
             try { return action(); }
-            catch (IOException) when (attempt < maxAttempts) { Thread.Sleep(25 << (attempt - 1)); }
+            // Windows reports the same short lock as either of the two.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < maxAttempts) { Thread.Sleep(25 << (attempt - 1)); }
         }
     }
 

@@ -134,6 +134,49 @@ public sealed class CoreServicesRegressionTests
     }
 
     [TestMethod]
+    public void GpuThermalTarget_IsTriedAgain_WhenTheDriverIsNotReadyAfterWaking()
+    {
+        var notReady = new NitroController.Gpu.GpuThermalTargetResult(false, "not ready");
+        NitroController.Gpu.GpuThermalTargetController.Flush(75, _ => notReady);
+        Assert.IsTrue(NitroController.Gpu.GpuThermalTargetController.HasPendingTarget, "One failed try must not lose the limit.");
+
+        NitroController.Gpu.GpuThermalTargetController.Flush(75, _ => new(true, "ok", 75));
+        Assert.IsFalse(NitroController.Gpu.GpuThermalTargetController.HasPendingTarget);
+
+        // A GPU without this setting must not be asked forever. Apply clears the pending target before each try.
+        for (int i = 0; i < 4; i++) NitroController.Gpu.GpuThermalTargetController.Flush(75, _ => notReady);
+        Assert.IsTrue(NitroController.Gpu.GpuThermalTargetController.HasPendingTarget);
+        NitroController.Gpu.GpuThermalTargetController.Flush(75, _ => new(true, "ok", 75));
+    }
+
+    [TestMethod]
+    public void SettingsFile_IsSaved_WhenWindowsDeniesAccessForAMoment()
+    {
+        string dir = Directory.CreateTempSubdirectory("nitro-denied").FullName;
+        string path = Path.Combine(dir, "settings.json");
+        try
+        {
+            File.WriteAllText(path, "old");
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+            var unlock = Task.Run(async () =>
+            {
+                await Task.Delay(60);
+                File.SetAttributes(path, FileAttributes.Normal);
+            });
+
+            NitroController.Core.Configuration.AtomicJsonDocumentStore.WriteAtomic(path, "new", "settings.json");
+            unlock.Wait();
+
+            Assert.AreEqual("new", File.ReadAllText(path));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.SetAttributes(path, FileAttributes.Normal);
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task Save_WaitsForAnotherProgramToReleaseTheFile()
     {
         string path = Path.Combine(_dir, "nitro-controller.json");
