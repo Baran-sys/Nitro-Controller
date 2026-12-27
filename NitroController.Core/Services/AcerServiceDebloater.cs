@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using NitroController.Helpers;
 
@@ -35,7 +36,7 @@ namespace NitroController.Core.Services
         public ServiceStartMode StartType { get; set; } = ServiceStartMode.Manual;
     }
 
-    public static class AcerServiceDebloater
+    public static partial class AcerServiceDebloater
     {
         /// <summary>
         /// Explicit allowlist of known Acer/Predator/Nitro bloatware and OEM Sense services.
@@ -152,20 +153,43 @@ namespace NitroController.Core.Services
             }
         }
 
-        public static void SaveBackupSnapshot(AcerServicesBackupSnapshot snapshot, string? backupPath = null)
+        public static bool SaveBackupSnapshot(AcerServicesBackupSnapshot snapshot, string? backupPath = null)
         {
             string path = backupPath ?? DefaultBackupPath;
             try
             {
-                string? dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
                 string json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(path, json);
+                NitroController.Core.Configuration.AtomicJsonDocumentStore.WriteAtomic(path, json, Path.GetFileName(path));
+                return true;
             }
             catch (Exception ex)
             {
                 AppLogger.Log($"AcerServiceDebloater: Failed to save backup snapshot: {ex.Message}");
+                return false;
             }
+        }
+
+        /// <summary>
+        /// Records the original state of services not yet in <paramref name="backup"/> and writes it to disk.
+        /// Must succeed before anything is disabled: afterwards the original start type can no longer be read,
+        /// so an interrupted run would leave the services disabled with nothing to restore them from.
+        /// </summary>
+        internal static bool TryBackUpServices(
+            AcerServicesBackupSnapshot backup,
+            IEnumerable<string> serviceNames,
+            Func<string, ServiceBackupEntry?> capture,
+            string? backupPath = null)
+        {
+            var backedUpNames = new HashSet<string>(backup.Services.Select(s => s.ServiceName), StringComparer.OrdinalIgnoreCase);
+            bool changed = false;
+            foreach (string name in serviceNames)
+            {
+                if (backedUpNames.Contains(name) || capture(name) is not { } entry) continue;
+                backup.Services.Add(entry);
+                backedUpNames.Add(name);
+                changed = true;
+            }
+            return !changed || SaveBackupSnapshot(backup, backupPath);
         }
 
         private static ServiceBackupEntry? CaptureServiceBackup(string serviceName)
@@ -231,23 +255,19 @@ namespace NitroController.Core.Services
         public static bool StopAndDisableAll()
         {
             bool allSucceeded = true;
-            var services = GetAllAcerServiceNames();
+            // Not present — silent on disable; nothing to stop.
+            var services = GetAllAcerServiceNames().Where(IsServiceInstalled).ToList();
             var backup = LoadBackupSnapshot() ?? new AcerServicesBackupSnapshot();
-            var backedUpNames = new HashSet<string>(backup.Services.Select(s => s.ServiceName), StringComparer.OrdinalIgnoreCase);
+            if (!TryBackUpServices(backup, services, CaptureServiceBackup))
+            {
+                AppLogger.Log("AcerServiceDebloater: Failed to back up the service settings; nothing was disabled.");
+                return false;
+            }
 
             foreach (var name in services)
             {
-                if (!IsServiceInstalled(name))
-                    continue; // Not present — silent on disable; nothing to stop.
-
                 try
                 {
-                    if (!backedUpNames.Contains(name) && CaptureServiceBackup(name) is { } entry)
-                    {
-                        backup.Services.Add(entry);
-                        backedUpNames.Add(name);
-                    }
-
                     SetServiceStartMode(name, "disabled");
                     using var sc = new ServiceController(name);
                     if (sc.Status == ServiceControllerStatus.Running || sc.Status == ServiceControllerStatus.StartPending)
@@ -333,19 +353,34 @@ namespace NitroController.Core.Services
             try
             {
                 string path = process.MainModule?.FileName ?? "";
-                if (path.Contains(@"\Acer\", StringComparison.OrdinalIgnoreCase)
-                    || path.Contains(@"\Predator", StringComparison.OrdinalIgnoreCase)
-                    || path.Contains("predatorservice.inf_", StringComparison.OrdinalIgnoreCase))
-                    return true;
-
-                string company = process.MainModule?.FileVersionInfo.CompanyName ?? "";
-                return company.Contains("Acer", StringComparison.OrdinalIgnoreCase);
+                return IsAcerOwnedBinary(path, process.MainModule?.FileVersionInfo.CompanyName);
             }
             catch
             {
                 return false;
             }
         }
+
+        /// <summary>
+        /// The Windows account on an Acer laptop is often called "Acer" too, so the profile folder name says
+        /// nothing about who made a program, and "Predator" alone also matches games.
+        /// </summary>
+        internal static bool IsAcerOwnedBinary(string path, string? company)
+        {
+            string location = UserProfileFolderRegex().Replace(path, "");
+            return location.Contains(@"\Acer\", StringComparison.OrdinalIgnoreCase)
+                || location.Contains(@"\Predator\", StringComparison.OrdinalIgnoreCase)
+                || location.Contains(@"\PredatorSense", StringComparison.OrdinalIgnoreCase)
+                || location.Contains(@"\PredatorService", StringComparison.OrdinalIgnoreCase)
+                || AcerNameRegex().IsMatch(company ?? "");
+        }
+
+        [GeneratedRegex(@"(?:[A-Za-z]:)?\\Users\\[^\\""]+", RegexOptions.IgnoreCase)]
+        private static partial Regex UserProfileFolderRegex();
+
+        // Not inside another word, such as "Tracer".
+        [GeneratedRegex(@"(?<![A-Za-z])Acer", RegexOptions.IgnoreCase)]
+        private static partial Regex AcerNameRegex();
 
         private static bool RemoveAcerScheduledTasks(List<string>? recordedDisabledPaths = null)
         {
@@ -454,7 +489,13 @@ namespace NitroController.Core.Services
                 // Some non-executable action types do not expose executable properties.
             }
 
-            return identity.Contains("Acer", StringComparison.OrdinalIgnoreCase)
+            return IsAcerTaskIdentity(identity);
+        }
+
+        internal static bool IsAcerTaskIdentity(string identity)
+        {
+            identity = UserProfileFolderRegex().Replace(identity, "");
+            return AcerNameRegex().IsMatch(identity)
                 || identity.Contains("Predator", StringComparison.OrdinalIgnoreCase)
                 || identity.Contains("CareCenter", StringComparison.OrdinalIgnoreCase)
                 || identity.Contains("QuickAccess", StringComparison.OrdinalIgnoreCase);
