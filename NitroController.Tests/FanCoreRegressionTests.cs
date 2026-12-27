@@ -126,4 +126,26 @@ public class FanCoreRegressionTests
         Assert.HasCount(3, fan.Points);
         Assert.AreEqual(6000, fan.MaxRpm);
     }
+
+    [TestMethod]
+    public async Task Calibration_StopsWhenTheCpuTemperatureCannotBeRead()
+    {
+        var duties = new List<int>();
+        int restored = 0;
+        var service = new FanCalibrationService(
+            setFanSpeeds: (cpu, _) => { duties.Add(cpu); return true; },
+            readExactRpms: () => (true, 2200, 2200),
+            readTemperatures: () => (-1, -1),
+            restorePreviousMode: () => restored++,
+            settleDelayMs: 0,
+            sampleIntervalMs: 0,
+            delayAsync: (_, _) => Task.CompletedTask);
+
+        var result = await service.RunAsync();
+
+        Assert.AreEqual(FanCalibrationStatus.ThermalAbort, result.Status);
+        Assert.Contains("cannot be read", result.Message);
+        Assert.IsLessThan(5, duties.Count);
+        Assert.AreEqual(1, restored);
+    }
 }

@@ -40,6 +40,8 @@ namespace NitroController.Core.Services
     {
         public const int MaxSafeCpuTempC = 85;
         public const int MaxSafeGpuTempC = 80;
+        /// <summary>CPU temperature reads in a row that may fail before the sweep stops, since the thermal limit is blind without them.</summary>
+        public const int MaxMissedCpuTempReads = 8;
         public const int MinSpinningRpmThreshold = 200;
         public const int MaxStableSpreadRpm = 100;
         public const int KickZoneDeltaRpmThreshold = 120;
@@ -86,6 +88,7 @@ namespace NitroController.Core.Services
         private readonly Func<bool>? _setManualZeroFans;
         private readonly Func<byte>? _getCurrentPowerMode;
         private readonly Action? _invalidateFanTargets;
+        private int _missedCpuTempReads;
 
         public FanCalibrationService(
             IHardwareService hardware,
@@ -161,6 +164,7 @@ namespace NitroController.Core.Services
                     originalPowerMode = mode;
             }
             bool powerModeModified = false;
+            _missedCpuTempReads = 0;
 
             try
             {
@@ -499,7 +503,10 @@ namespace NitroController.Core.Services
         private bool TryCheckThermalAbort(out int cpuTempC, out int gpuTempC)
         {
             (cpuTempC, gpuTempC) = _readTemperatures();
-            return cpuTempC >= MaxSafeCpuTempC || gpuTempC >= MaxSafeGpuTempC;
+            _missedCpuTempReads = cpuTempC > 0 ? 0 : _missedCpuTempReads + 1;
+            return cpuTempC >= MaxSafeCpuTempC
+                || gpuTempC >= MaxSafeGpuTempC
+                || _missedCpuTempReads >= MaxMissedCpuTempReads;
         }
 
         private static FanCalibrationResult ThermalAbortResult(int cpuTempC, int gpuTempC) =>
@@ -507,7 +514,9 @@ namespace NitroController.Core.Services
                 Success: false,
                 Status: FanCalibrationStatus.ThermalAbort,
                 Data: null,
-                Message: $"Calibration aborted for thermal safety (CPU {cpuTempC}C, GPU {gpuTempC}C).");
+                Message: cpuTempC > 0 || gpuTempC >= MaxSafeGpuTempC
+                    ? $"Calibration aborted for thermal safety (CPU {cpuTempC}C, GPU {gpuTempC}C)."
+                    : "Calibration aborted for thermal safety: the CPU temperature cannot be read.");
 
         private static (int MeanRpm, int SpreadRpm) SummarizeSamples(List<int> samples)
         {
