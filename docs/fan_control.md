@@ -71,11 +71,14 @@ about 61 °C CPU and 54 °C GPU or below, and start again at 65 °C CPU or 58 °
 
 ## Safety
 
+The app checks temperatures while a Custom curve runs, and in Auto while Smart
+Boost is on. Otherwise Acer's firmware alone is in charge in Auto and Max.
+
 - **Hard override:** at 93 °C CPU or 86 °C GPU (adjustable, 75–100 and 68–95 °C)
   the delays and ramps are skipped, so the fan goes straight to its curve speed.
 - **Emergency:** both fans go to full speed when the CPU reaches 95 °C or the GPU
-  87 °C for three samples, or at once at 100 °C or 91 °C. This also works in
-  Auto. It ends at 88 °C CPU and 80 °C GPU.
+  87 °C for three samples, or at once at 100 °C or 91 °C. It ends at 88 °C
+  CPU and 80 °C GPU.
 - **Stopped-fan guard:** if a fan reports 0 RPM for 4 seconds while the CPU is at
   72 °C or the GPU at 68 °C, Direct-EC control is released. At 85 °C or 80 °C
   this happens after 2 seconds and a 90% duty is written.
