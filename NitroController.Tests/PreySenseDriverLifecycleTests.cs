@@ -209,26 +209,33 @@ public class PreySenseDriverLifecycleTests
     }
 
     [TestMethod]
-    public void ServiceManager_ReusesRunningService_AsExternalAttached_NeverStopsOnDispose()
+    public void ServiceManager_SecondInstance_ReusesRunningService_AndNeverStopsIt()
     {
-        var mockOps = new MockDeviceOps
-        {
-            ServiceExistsResult = true,
-            ServiceIsRunning = true
-        };
-        var mockExt = new MockExtractor();
+        // Ownership is decided by a system-wide mutex, so use a name that a running copy of the app cannot hold.
+        string serviceName = "PreySenseDriver_Test_" + Guid.NewGuid().ToString("N");
+        var firstOps = new MockDeviceOps { ServiceExistsResult = true, ServiceIsRunning = true };
+        var secondOps = new MockDeviceOps { ServiceExistsResult = true, ServiceIsRunning = true };
+        var secondExt = new MockExtractor();
 
-        using (var svc = new PreySenseDriverService("PreySenseDriver", mockOps, mockExt))
+        using (var first = new PreySenseDriverService(serviceName, firstOps, new MockExtractor()))
         {
-            bool started = svc.EnsureServiceRunning(out string? err);
-            Assert.IsTrue(started, err);
-            Assert.AreEqual(0, mockExt.ExtractionCallCount, "Should not extract if service already running");
-            Assert.AreEqual(0, mockOps.CreateServiceCallCount);
-            Assert.AreEqual(0, mockOps.StartServiceCallCount);
-            Assert.AreEqual(DriverServiceOwnership.ExternalAttached, svc.ServiceOwnership);
+            Assert.IsTrue(first.EnsureServiceRunning(out string? firstError), firstError);
+            Assert.AreEqual(DriverServiceOwnership.NitroControllerOwned, first.ServiceOwnership);
+
+            using (var second = new PreySenseDriverService(serviceName, secondOps, secondExt))
+            {
+                Assert.IsTrue(second.EnsureServiceRunning(out string? secondError), secondError);
+                Assert.AreEqual(0, secondExt.ExtractionCallCount, "Should not extract if service already running");
+                Assert.AreEqual(0, secondOps.CreateServiceCallCount);
+                Assert.AreEqual(0, secondOps.StartServiceCallCount);
+                Assert.AreEqual(DriverServiceOwnership.ExternalAttached, second.ServiceOwnership);
+            }
+
+            Assert.AreEqual(0, secondOps.StopServiceCallCount, "The second instance must leave the service running.");
+            Assert.AreEqual(0, firstOps.StopServiceCallCount);
         }
 
-        Assert.AreEqual(0, mockOps.StopServiceCallCount);
+        Assert.AreEqual(1, firstOps.StopServiceCallCount, "The owning instance stops the service when it closes.");
     }
 
     [TestMethod]
