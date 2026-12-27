@@ -530,8 +530,13 @@ namespace NitroController.Frontend.ViewModels
                 bool ok = await Task.Run(() =>
                 {
                     try { NitroController.Gpu.NvidiaGpuControl.Shared.KillGPUApps(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                    // An open NVML session would go stale with the adapter.
+                    NvmlHelper.Shutdown();
                     try { NitroController.Gpu.NvidiaGpuControl.StopNVService(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-                    return NitroController.Helpers.DeviceHelper.SetDeviceState("VEN_10DE", false);
+                    bool disabled = NitroController.Helpers.DeviceHelper.SetDeviceState("VEN_10DE", false);
+                    // The GPU stays in use, so it needs the services stopped above.
+                    if (!disabled) NitroController.Gpu.NvidiaGpuControl.RestartNVService();
+                    return disabled;
                 });
                 if (ok)
                 {
@@ -621,6 +626,7 @@ namespace NitroController.Frontend.ViewModels
                 string msg;
                 using (await HardwareOperationGate.EnterDisplaySwitchAsync())
                 {
+                    if (_hw is ProductionHardwareService) await Task.Run(NvmlHelper.Shutdown);
                     (ok, msg) = await Task.Run(() => _hw.RestartDiscreteGpu());
                     await RefreshGpuDeviceModeStateAsync(attempts: 3, duringSwitch: true, expectedDisabled: false);
                 }
