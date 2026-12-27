@@ -34,9 +34,20 @@ public partial class MainViewModel
     private EcAutoBridgePlanner? _ecAutoBridge = new();
     private FanCurveProfile? _runningFanProfile;
     private byte _runningFanProfileMode = 0xFF;
+    // A saved curve is picked up on the next sample, so sampling must go on although no curve is loaded.
+    private bool _fanProfileReloadPending;
     private int? _sentCpuFan, _sentGpuFan;
     private bool _sentMaxFanMode, _fanOverrideActive, _autoFanModeApplied, _fanWriteInBackoff, _calibratingFans;
     private bool _fanSnapshotsSubscribed;
+    private const int PowerModeReadMissesBeforeRelease = 3;
+    private int _powerModeReadMisses;
+    // Set from suspend until resume: the firmware owns the fans and nothing here may write them.
+    private bool _fansSuspended;
+    // Set once at exit and never cleared.
+    private bool _fanControlStopped;
+    private bool? _fansReleasedForExit;
+    private bool FanWritesBlocked => _fansSuspended || _fanControlStopped;
+    private CancellationTokenSource? _fanCalibrationCts;
     private bool _quietIdleBaseEngaged;
     private byte _quietIdleBaseMode = 0x01;
     private bool _reapplyFanAfterQuietIdleExit;
@@ -126,26 +137,18 @@ public partial class MainViewModel
     private int _recentSafePeakGpuTemp;
     private DateTime _recentSafePeakUtc;
     private DateTime _lastEcContentionNoticeUtc;
-    private FanOverrideReason _activeFanOverrideReason = FanOverrideReason.Curve;
-    private bool _isEcContentionWarningVisible;
-    private string _ecContentionWarningText = string.Empty;
+    // Bound to the fan window. Volatile, because taking the gate would freeze the window while a fan write is retried.
+    private volatile FanOverrideReason _activeFanOverrideReason = FanOverrideReason.Curve;
+    private volatile bool _isEcContentionWarningVisible;
+    private volatile string _ecContentionWarningText = string.Empty;
 
-    public FanOverrideReason ActiveFanOverrideReason
-    {
-        get { lock (_fanControlGate) return _activeFanOverrideReason; }
-    }
+    public FanOverrideReason ActiveFanOverrideReason => _activeFanOverrideReason;
 
     public string ActiveFanOverrideReasonText => FormatOverrideReason(ActiveFanOverrideReason);
 
-    public bool IsEcContentionWarningVisible
-    {
-        get { lock (_fanControlGate) return _isEcContentionWarningVisible; }
-    }
+    public bool IsEcContentionWarningVisible => _isEcContentionWarningVisible;
 
-    public string EcContentionWarningText
-    {
-        get { lock (_fanControlGate) return _ecContentionWarningText; }
-    }
+    public string EcContentionWarningText => _ecContentionWarningText;
 
     private void SetActiveFanOverrideReasonLocked(FanOverrideReason reason)
     {
@@ -245,7 +248,8 @@ public partial class MainViewModel
             lock (_fanControlGate)
             {
                 return !_calibratingFans &&
-                    (_runningFanProfile?.ControlMode == FanControlMode.Custom
+                    (_fanProfileReloadPending
+                     || _runningFanProfile?.ControlMode == FanControlMode.Custom
                      || _autoSoftReleaseActive
                      || _maxSoftRampActive
                      || (_runningFanProfile?.ControlMode == FanControlMode.Auto
@@ -277,17 +281,18 @@ public partial class MainViewModel
     }
 
     private bool RequiresFanGuardLocked() =>
-        !_disposed &&
-        (_fanOverrideActive
-         || _wmiFanOverrideLatched
-         || _wmiMaxFanLatched
-         || _directEcOverrideActive
-         || _runningFanProfile?.ControlMode == FanControlMode.Custom
-         || _runningFanProfile?.ControlMode == FanControlMode.Max
-         || _autoAntiThrottleActive
-         || _autoSoftReleaseActive
-         || _maxSoftRampActive
-         || _fanFollower.EmergencyActive);
+        // Fans that could not be released still need the guard, also after Dispose.
+        FansHeldLocked()
+        || (!_disposed &&
+            (_runningFanProfile?.ControlMode == FanControlMode.Custom
+             || _runningFanProfile?.ControlMode == FanControlMode.Max
+             || _autoAntiThrottleActive
+             || _autoSoftReleaseActive
+             || _maxSoftRampActive
+             || _fanFollower.EmergencyActive));
+
+    private bool FansHeldLocked() =>
+        _fanOverrideActive || _wmiFanOverrideLatched || _wmiMaxFanLatched || _directEcOverrideActive;
 
     private void UpdateFanDemand()
     {
@@ -317,9 +322,27 @@ public partial class MainViewModel
 
     private void OnFanSnapshot(TelemetrySnapshot snapshot)
     {
-        if (!_disposed && _fanSnapshotsSubscribed)
-            ProcessFanCurves(snapshot.ToHardwareTelemetry());
+        if (_disposed || !_fanSnapshotsSubscribed)
+            return;
+        // FanGuard may have returned the fans to Auto during the stall, so nothing sent before it counts any more.
+        if (_fanLoopMonitor?.TakeStalled() == true)
+        {
+            AppLogger.Log("[FanControl] The fan loop runs again after a stall; writing the fans anew.");
+            ForgetFanStateAfterFirmwareReset();
+        }
+        try { ProcessFanCurves(snapshot.ToHardwareTelemetry()); }
+        finally { _fanLoopMonitor?.ReportPass(); }
     }
+
+    private readonly FanLoopProgressMonitor? _fanLoopMonitor = new();
+
+    /// <summary>For the FanGuard heartbeat. Takes no lock: a hung hardware call may be holding the fan gate.</summary>
+    internal bool IsFanLoopProgressing() => _fanLoopMonitor is null || _fanLoopMonitor.IsProgressing(
+        Volatile.Read(ref _fanSnapshotsSubscribed)
+            && !Volatile.Read(ref _calibratingFans)
+            && !Volatile.Read(ref _fansSuspended)
+            && !_disposed,
+        Environment.TickCount64);
 
     private void DisposeFanTelemetry()
     {
@@ -329,7 +352,8 @@ public partial class MainViewModel
             TelemetryCoordinator.SnapshotAvailable -= OnFanSnapshot;
             _fanSnapshotsSubscribed = false;
             TelemetryCoordinator.SetDemand(TelemetryDemand.FanController, false);
-            if (_fanGuardDemandActive)
+            // While the fans are still held, the release that follows decides about the guard.
+            if (_fanGuardDemandActive && !RequiresFanGuardLocked())
             {
                 _fanGuardDemandActive = false;
                 stopGuard = true;
@@ -358,6 +382,7 @@ public partial class MainViewModel
             {
                 DisengageQuietIdleBaseIfEngaged(mode);
                 ResetFanFollower();
+                _fanProfileReloadPending = true;
             }
         }
         UpdateFanDemand();
@@ -400,6 +425,7 @@ public partial class MainViewModel
         _fanFollower.Reset();
         _runningFanProfile = null;
         _runningFanProfileMode = 0xFF;
+        _fanProfileReloadPending = false;
         _sentCpuFan = _sentGpuFan = null;
         _sentManualZero = false;
         _sentCpuManualZero = false;
@@ -541,7 +567,7 @@ public partial class MainViewModel
         if (_disposed) return;
         lock (_fanControlGate)
         {
-            if (_disposed || _calibratingFans) return;
+            if (_disposed || _calibratingFans || FanWritesBlocked) return;
             DateTime nowUtc = (FanUtcNow ?? (() => DateTime.UtcNow))();
             long nowMs = (FanTickMs ?? (() => Environment.TickCount64))();
 
@@ -553,7 +579,18 @@ public partial class MainViewModel
             // Mode changes already invalidate this profile through the mode event/apply paths.
             // Avoid another ACPI query on every telemetry sample.
             byte mode = _runningFanProfileMode;
-            if (_runningFanProfile == null && !_hw.TryGetPowerMode(out mode)) return;
+            if (_runningFanProfile == null && !_hw.TryGetPowerMode(out mode))
+            {
+                // Without the mode there is no curve, and none of the guards below run for the level still in effect.
+                if (++_powerModeReadMisses >= PowerModeReadMissesBeforeRelease && FansHeldLocked())
+                {
+                    if (_powerModeReadMisses == PowerModeReadMissesBeforeRelease)
+                        AppLogger.Log("[FanControl] The power mode cannot be read; returning the fans to Auto until it can.");
+                    ReleaseCustomFans();
+                }
+                return;
+            }
+            _powerModeReadMisses = 0;
             if (_runningFanProfileMode != mode || _runningFanProfile == null)
             {
                 byte prevMode = _runningFanProfileMode;
@@ -2272,12 +2309,21 @@ public partial class MainViewModel
 
     private void FanWriteFailed(DateTime nowUtc)
     {
-        _nextFanRetryUtc = nowUtc.AddSeconds(10);
+        // The EC refuses commands for a moment while it changes the power mode or serves another program. That clears
+        // on its own, so only a second failed round in a row, or a failure that leaves the CPU at risk, is reported.
+        bool report = _fanWriteInBackoff
+            || _fanFollower.EmergencyActive
+            || _consecutiveCpuTempMisses >= SensorLossFailsafeMisses;
+        int retrySeconds = report ? 10 : 2;
+        _nextFanRetryUtc = nowUtc.AddSeconds(retrySeconds);
         _fanWriteInBackoff = true;
         ForgetSentFanCommands();
         UpdateFanDemand();
+        AppLogger.Log($"[FanControl] Fan write failed after all retries; trying again in {retrySeconds}s.");
+        if (!report)
+            return;
+
         const string notice = "Fan control write failed. Retrying in 10s.";
-        AppLogger.Log("[FanControl] All 3 WMI retries failed; backing off 10s before automatic recovery.");
         RaiseFanNoticeDeferred(notice, showToast: true);
     }
 
@@ -2319,12 +2365,16 @@ public partial class MainViewModel
 
         lock (_fanControlGate)
         {
+            // Resume runs this again.
+            if (FanWritesBlocked)
+                return;
             byte prevMode = _runningFanProfileMode;
             ResetFanFollower();
             if (!_hw.TryGetPowerMode(out byte mode))
             {
                 DisengageQuietIdleBaseIfEngaged(prevMode);
                 _fanWriteInBackoff = true;
+                UpdateFanDemand();
                 return;
             }
             if (_quietIdleBaseEngaged)
@@ -2396,6 +2446,70 @@ public partial class MainViewModel
                 }
             }
             return switched;
+        }
+    }
+
+    /// <summary>Returns the fans to the firmware and keeps every later fan write out until <see cref="AllowFansAfterResume"/>.</summary>
+    internal void ReleaseFansForSuspend()
+    {
+        lock (_fanControlGate)
+        {
+            _fansSuspended = true;
+            // A calibration writes the fans outside the fan loop; cancelling it returns them to Auto.
+            try { _fanCalibrationCts?.Cancel(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+        ReleaseCustomFans();
+    }
+
+    /// <summary>
+    /// Ends fan control for good and returns the fans to the firmware. Returns false if the release could not be
+    /// verified; the watchdog must then not be dismissed. Later calls return the first result, because the driver
+    /// may be closed by then and could no longer tell.
+    /// </summary>
+    internal bool ReleaseFansForExit()
+    {
+        lock (_fanControlGate)
+        {
+            if (_fansReleasedForExit is bool known)
+                return known;
+            _fanControlStopped = true;
+            try { _fanCalibrationCts?.Cancel(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+
+            bool released = false;
+            for (int attempt = 0; attempt < 3 && !released; attempt++)
+            {
+                if (attempt > 0)
+                    (FanRetryWait ?? Thread.Sleep)(200);
+                ReleaseCustomFans();
+                if (!_fanOverrideActive && (_wmiFanOverrideLatched || _wmiMaxFanLatched))
+                {
+                    try
+                    {
+                        _hw.InvalidateFanTargets();
+                        if (_hw.SetFanMode(0, 0))
+                            _wmiFanOverrideLatched = _wmiMaxFanLatched = false;
+                    }
+                    catch (Exception ex) { AppLogger.Log($"Could not return fans to Auto: {ex.Message}"); }
+                }
+                released = !FansHeldLocked();
+            }
+            // A calibration that is still ending may write once more.
+            released &= !_calibratingFans;
+            if (!released)
+                AppLogger.Error("[FanControl] The fans could not be verified back in Auto at exit; leaving the recovery to FanGuard.");
+            _fansReleasedForExit = released;
+            return released;
+        }
+    }
+
+    /// <summary>Returns true if fan control was blocked by a suspend until now.</summary>
+    internal bool AllowFansAfterResume()
+    {
+        lock (_fanControlGate)
+        {
+            bool wasSuspended = _fansSuspended;
+            _fansSuspended = false;
+            return wasSuspended;
         }
     }
 
@@ -2631,10 +2745,15 @@ public partial class MainViewModel
         IProgress<string>? statusProgress = null)
     {
         bool restoredDirectEc = false;
+        using var suspendCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cancellationToken = suspendCts.Token;
         lock (_fanControlGate)
         {
             if (_calibratingFans)
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration is already running.");
+            if (FanWritesBlocked)
+                return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
+            _fanCalibrationCts = suspendCts;
             if (_directEcOverrideActive || _hw.IsDirectEcFanControlSupported)
             {
                 restoredDirectEc = RestoreDirectEcToAutoLocked();
@@ -2651,7 +2770,7 @@ public partial class MainViewModel
             try { await Task.Delay(2500, cancellationToken); }
             catch (OperationCanceledException)
             {
-                lock (_fanControlGate) { _calibratingFans = false; }
+                lock (_fanControlGate) { _calibratingFans = false; _fanCalibrationCts = null; }
                 UpdateFanDemand();
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
             }
@@ -2734,6 +2853,7 @@ public partial class MainViewModel
             lock (_fanControlGate)
             {
                 _calibratingFans = false;
+                _fanCalibrationCts = null;
             }
             await Task.Run(RestoreFanMode);
         }

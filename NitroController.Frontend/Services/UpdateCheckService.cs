@@ -539,12 +539,20 @@ namespace NitroController.Frontend.Services
                         app.PrepareForUpdateRestart();
                 });
 
-                Process.Start(new ProcessStartInfo
+                // The hardware is already shut down here, so this process must end even if the new one cannot start.
+                try
                 {
-                    FileName = currentExe,
-                    Arguments = "--updated",
-                    UseShellExecute = true
-                });
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = currentExe,
+                        Arguments = "--updated",
+                        UseShellExecute = true
+                    });
+                }
+                catch (Exception startEx)
+                {
+                    AppLogger.Error($"[Updater] The updated version could not be started: {startEx.Message}");
+                }
                 Application.Current.Dispatcher.Invoke(() => Application.Current.Shutdown(0));
             }
             catch (OperationCanceledException)

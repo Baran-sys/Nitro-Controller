@@ -104,7 +104,7 @@ public class FanModeRuntimeTests
     }
 
     [TestMethod]
-    public void FailedFanWriteRetriesThreeTimesEmitsNoticeAndRecoversAutomaticallyAfter10Seconds()
+    public void LastingFanWriteFailureEmitsNoticeAndRecoversAutomaticallyAfter10Seconds()
     {
         var nowUtc = new DateTime(2026, 11, 12, 12, 0, 0, DateTimeKind.Utc);
         var hardware = new RecordingFans { FailWrites = true };
@@ -116,8 +116,17 @@ public class FanModeRuntimeTests
         Select(vm, FanControlMode.Custom);
         Run(vm, "ProcessFanCurves", hardware.GetCurrentTelemetry());
 
-        // 1 initial attempt + 3 retries = 4 calls, visible notice emitted, backoff active.
+        // 1 initial attempt + 3 retries = 4 calls. The first failed round is only retried 2 seconds later.
         CollectionAssert.AreEqual(new[] { "curve:50/50", "curve:50/50", "curve:50/50", "curve:50/50" }, hardware.Calls);
+        Assert.IsEmpty(notices);
+        nowUtc = nowUtc.AddSeconds(1);
+        Run(vm, "ProcessFanCurves", hardware.GetCurrentTelemetry());
+        Assert.HasCount(4, hardware.Calls);
+
+        // The second failed round in a row emits the visible notice and starts the 10s backoff.
+        nowUtc = nowUtc.AddSeconds(1);
+        Run(vm, "ProcessFanCurves", hardware.GetCurrentTelemetry());
+        Assert.HasCount(8, hardware.Calls);
         Assert.HasCount(1, notices);
         Assert.IsNull(vm.AppliedCpuFanPercent);
 
@@ -125,13 +134,13 @@ public class FanModeRuntimeTests
         hardware.FailWrites = false;
         nowUtc = nowUtc.AddSeconds(5);
         Run(vm, "ProcessFanCurves", hardware.GetCurrentTelemetry());
-        Assert.HasCount(4, hardware.Calls);
+        Assert.HasCount(8, hardware.Calls);
         Assert.IsNull(vm.AppliedCpuFanPercent);
 
         // After 10s backoff expires, Custom mode automatically resumes and writes to hardware.
         nowUtc = nowUtc.AddSeconds(6);
         Run(vm, "ProcessFanCurves", hardware.GetCurrentTelemetry());
-        Assert.HasCount(5, hardware.Calls);
+        Assert.HasCount(9, hardware.Calls);
         Assert.AreEqual("curve:50/50", hardware.Calls[^1]);
         Assert.AreEqual(50, vm.AppliedCpuFanPercent);
     }
