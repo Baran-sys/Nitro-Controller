@@ -9,11 +9,12 @@ using NitroController.Helpers;
 
 namespace NitroController.Frontend.Views
 {
-    public partial class ModeSettingsWindow : Window
+    public partial class ModeSettingsWindow : Window, Services.IUnsavedEdits
     {
         private int _selectedModeIndex = 2; // 0=Eco, 1=Quiet, 2=Balanced, 3=Perf, 4=Turbo
         private bool _isUpdatingUi;
-        private readonly Dictionary<int, NitroController.Core.Configuration.ModeTuningConfig> _drafts = new();
+        private readonly Services.DraftSet<int, NitroController.Core.Configuration.ModeTuningConfig> _drafts = new();
+        bool Services.IUnsavedEdits.HasUnsavedEdits => _drafts.HasUnsavedEdits;
         private NitroController.Core.Configuration.ModeTuningConfig Draft => _drafts[_selectedModeIndex];
         private readonly System.Windows.Threading.DispatcherTimer _verificationTimer = new()
         {
@@ -185,7 +186,7 @@ namespace NitroController.Frontend.Views
         {
             if (DataContext is not MainViewModel vm) return;
             _isUpdatingUi = true;
-            if (!_drafts.ContainsKey(_selectedModeIndex)) _drafts[_selectedModeIndex] = vm.TuningEditorMode(_selectedModeIndex);
+            if (!_drafts.ContainsKey(_selectedModeIndex)) _drafts.Load(_selectedModeIndex, vm.TuningEditorMode(_selectedModeIndex));
             SetVerificationText(string.Empty);
 
             if (ComboModeSelect != null && ComboModeSelect.SelectedIndex != _selectedModeIndex)
@@ -385,6 +386,9 @@ namespace NitroController.Frontend.Views
         private void GpuClocks_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_isUpdatingUi || !_drafts.ContainsKey(_selectedModeIndex)) return;
+            // Arrow keys raise no mouse release, so the draft follows the slider itself.
+            if (ReferenceEquals(sender, SliderGpuCoreClock)) Draft.GpuCoreClockOffsetMhz = SnapGpuCoreClock(SliderGpuCoreClock.Value);
+            if (ReferenceEquals(sender, SliderGpuMemoryClock)) Draft.GpuMemoryClockOffsetMhz = SnapGpuMemoryClock(SliderGpuMemoryClock.Value);
             UpdateGpuClockLabels();
         }
 
@@ -661,6 +665,7 @@ namespace NitroController.Frontend.Views
                 Draft.GpuCoreClockOffsetMhz = 0;
                 Draft.GpuMemoryClockOffsetMhz = 0;
                 vm.IsProchotOffsetEnabled = false;
+                if (verified) _drafts.MarkSaved(_selectedModeIndex);
                 LoadModeData();
                 string message = verified
                     ? Services.LocalizationService.Translate("Applied and read back successfully.")
@@ -766,6 +771,7 @@ namespace NitroController.Frontend.Views
                         p.ApplyGpuClockOffsets = false;
                         p.ApplyGpuClockLock = false;
                     });
+                    _drafts.MarkSaved(_selectedModeIndex);
                 }
                 bool boostOk = vm.ActivePowerMode != boostMode || await vm.ApplyCpuBoostForModeAsync(boostMode);
                 SetVerificationText(
@@ -827,6 +833,7 @@ namespace NitroController.Frontend.Views
                 else if (persist)
                 {
                     NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.SyncAllTuningModes = syncAll);
+                    if (verified) _drafts.MarkSaved(_selectedModeIndex);
                 }
 
                 string message = verified
@@ -875,6 +882,7 @@ namespace NitroController.Frontend.Views
                         profile.CopyFrom(source);
                     }
                 });
+                _drafts.MarkAllSaved();
             }
         }
 

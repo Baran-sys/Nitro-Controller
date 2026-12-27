@@ -40,10 +40,11 @@ internal sealed class WindowVisibilitySession<TWindow> where TWindow : class
         IsRestoring = false;
     }
 
-    public void ClearHiddenWindows()
+    /// <summary>Drops windows that are about to be closed; the others still come back on restore.</summary>
+    public void Forget(IReadOnlyCollection<TWindow> closing)
     {
-        HiddenWindows = Array.Empty<TWindow>();
-        PreferredWindow = null;
+        HiddenWindows = HiddenWindows.Where(window => !closing.Contains(window)).ToArray();
+        if (PreferredWindow is not null && closing.Contains(PreferredWindow)) PreferredWindow = null;
     }
 
     public void RecordForeground(bool? applicationForeground)

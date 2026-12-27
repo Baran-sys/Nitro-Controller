@@ -42,8 +42,10 @@ public partial class MainWindow
         if (_isExplicitExit || !_visibilitySession.IsHidden || IsVisible || _toolWindows.Count == 0)
             return;
 
-        Window[] hiddenTools = _toolWindows.Values.ToArray();
-        _visibilitySession.ClearHiddenWindows();
+        // Closing a hidden window frees memory, but must not throw away what the user typed there.
+        Window[] hiddenTools = _toolWindows.Values
+            .Where(tool => tool is not Services.IUnsavedEdits { HasUnsavedEdits: true }).ToArray();
+        _visibilitySession.Forget(hiddenTools);
         bool closedAny = false;
         foreach (Window tool in hiddenTools)
         {

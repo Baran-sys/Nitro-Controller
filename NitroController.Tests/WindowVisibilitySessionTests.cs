@@ -80,6 +80,16 @@ public class WindowVisibilitySessionTests
     }
 
     [TestMethod]
+    public void ReleasingHiddenWindows_StillRestoresTheOneWithUnsavedEdits()
+    {
+        var session = new WindowVisibilitySession<string>();
+        session.BeginHide(new[] { "settings", "tuning" }, "settings");
+        session.Forget(new[] { "settings" });
+        CollectionAssert.AreEqual(new[] { "tuning" }, session.HiddenWindows.ToArray());
+        Assert.IsNull(session.PreferredWindow);
+    }
+
+    [TestMethod]
     public void ReopeningRequiresNewForegroundOwnershipBeforeAutoHide()
     {
         var session = new WindowVisibilitySession<string>();
