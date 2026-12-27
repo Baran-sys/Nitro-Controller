@@ -11,7 +11,6 @@ internal static partial class UiText
             antiCheatTip: "在纯用户空间运行，不加载任何内核驱动（禁用 PawnIO MSR 和 Direct-EC MMIO），以最大程度兼容严格的内核级反作弊系统。",
             stopServices: "停止服务",
             stopServicesTip: "停止并禁用冲突的 Acer OEM 服务，以防止 EC、风扇和快捷键冲突。",
-            dismiss: "忽略",
             dismissStartupTip: "关闭此启动验证警告。",
             learnModeKeyTitle: "学习模式键",
             learnModeKeyTip: "点击“学习”，然后按下笔记本的物理模式键或 Turbo 键即可自动绑定（10 秒超时）。",
@@ -30,7 +29,6 @@ internal static partial class UiText
             antiCheatTip: "सख्त कर्नेल एंटी-चीट सिस्टम के साथ अधिकतम संगतता के लिए किसी भी कर्नेल ड्राइवर (PawnIO MSR और Direct-EC MMIO अक्षम) के बिना शुद्ध यूज़रस्पेस में चलाएँ।",
             stopServices: "सेवाएँ रोकें",
             stopServicesTip: "EC, फ़ैन और हॉटकी टकराव को रोकने के लिए परस्पर विरोधी Acer OEM सेवाओं को रोकें और अक्षम करें।",
-            dismiss: "बंद करें",
             dismissStartupTip: "इस स्टार्टअप सत्यापन चेतावनी को बंद करें।",
             learnModeKeyTitle: "मोड कुंजी सीखें",
             learnModeKeyTip: "सीखें पर क्लिक करें और फिर अपने लैपटॉप की भौतिक मोड या टर्बो कुंजी दबाकर उसे स्वतः बाइंड करें (10 सेकंड समय-सीमा)।",
@@ -49,7 +47,6 @@ internal static partial class UiText
             antiCheatTip: "Ejecuta en espacio de usuario puro sin cargar controladores del kernel (desactiva PawnIO MSR y Direct-EC MMIO) para máxima compatibilidad con sistemas antitrampas estrictos.",
             stopServices: "Detener servicios",
             stopServicesTip: "Detiene y desactiva los servicios OEM de Acer en conflicto para evitar problemas de EC, ventiladores y atajos.",
-            dismiss: "Descartar",
             dismissStartupTip: "Descartar esta advertencia de verificación de inicio.",
             learnModeKeyTitle: "Aprender tecla de modo",
             learnModeKeyTip: "Pulsa Aprender y luego presiona la tecla física de Modo o Turbo de tu portátil para asignarla automáticamente (límite de 10 s).",
@@ -68,7 +65,6 @@ internal static partial class UiText
             antiCheatTip: "Fonctionne en espace utilisateur pur sans charger de pilotes noyau (désactive PawnIO MSR et Direct-EC MMIO) pour une compatibilité maximale avec les systèmes anti-triche stricts.",
             stopServices: "Arrêter les services",
             stopServicesTip: "Arrête et désactive les services OEM Acer en conflit afin d'éviter les conflits EC, ventilateurs et raccourcis.",
-            dismiss: "Ignorer",
             dismissStartupTip: "Ignorer cet avertissement de vérification au démarrage.",
             learnModeKeyTitle: "Apprendre la touche Mode",
             learnModeKeyTip: "Cliquez sur Apprendre puis appuyez sur la touche physique Mode ou Turbo de votre PC portable pour l'associer automatiquement (délai de 10 s).",
@@ -87,7 +83,6 @@ internal static partial class UiText
             antiCheatTip: "Katı çekirdek düzeyindeki anti-cheat sistemleriyle tam uyumluluk için hiçbir çekirdek sürücüsü yüklemeden saf kullanıcı alanında çalışır (PawnIO MSR ve Direct-EC MMIO devre dışı bırakılır).",
             stopServices: "Servisleri Durdur",
             stopServicesTip: "EC, fan ve kısayol çakışmalarını önlemek için çakışan Acer OEM servislerini durdurur ve devre dışı bırakır.",
-            dismiss: "Kapat",
             dismissStartupTip: "Bu başlangıç doğrulama uyarısını kapat.",
             learnModeKeyTitle: "Mod Tuşunu Öğren",
             learnModeKeyTip: "Öğren'e basın ve ardından otomatik olarak atamak için dizüstü bilgisayarınızın fiziksel Mod veya Turbo tuşuna basın (10 sn zaman aşımı).",
@@ -108,7 +103,6 @@ internal static partial class UiText
         string antiCheatTip,
         string stopServices,
         string stopServicesTip,
-        string dismiss,
         string dismissStartupTip,
         string learnModeKeyTitle,
         string learnModeKeyTip,
@@ -126,7 +120,6 @@ internal static partial class UiText
         t["Run in pure userspace without loading any kernel drivers (disables PawnIO MSR and Direct-EC MMIO) for maximum compatibility with strict kernel anti-cheat systems."] = antiCheatTip;
         t["Stop Services"] = stopServices;
         t["Stop and disable conflicting Acer OEM services to prevent EC, fan, and hotkey contention."] = stopServicesTip;
-        t["Dismiss"] = dismiss;
         t["Dismiss this startup verification warning."] = dismissStartupTip;
         t["Learn Mode Key"] = learnModeKeyTitle;
         t["Press Learn and then press your laptop's physical Mode or Turbo key to bind it automatically (10s timeout)."] = learnModeKeyTip;

@@ -11,14 +11,12 @@ internal static partial class UiText
         // Glossary: Overlay = Ekran Göstergesi | Static = Sabit | Power Limit = Güç Limiti | Battery = Pil
         // ============================================================
         Turkish["s"] = " sn";
-        Turkish["OFF"] = "Kapalı";
         Turkish["Monitor"] = "Monitör";
         Turkish["Mode Brightness"] = "Mod Parlaklığı";
         Turkish["Edit Mode Colors..."] = "Mod Renklerini Düzenle...";
         Turkish["PawnIO Driver"] = "PawnIO Sürücüsü";
         Turkish["Start"] = "Başlat";
         Turkish["Stop"] = "Durdur";
-        Turkish["Pin Window"] = "Pencereyi Sabitle";
 
         // Updater & PawnIO progress/dialogs
         Turkish["Update Available"] = "Güncelleme Mevcut";
@@ -71,10 +69,6 @@ internal static partial class UiText
         Turkish["Boot Sound"] = "Açılış Sesi";
         Turkish["Active dGPU Processes"] = "Etkin dGPU Süreçleri";
         Turkish["Win Key Lock"] = "Win Tuşu Kilidi";
-        Turkish["Touchpad Lock"] = "Touchpad Kilidi";
-        Turkish["Manual Fan Control"] = "Manuel Fan Kontrolü";
-        Turkish["Quick Actions"] = "Hızlı İşlemler";
-        Turkish["Dismiss this notice."] = "Bu bildirimi kapat.";
         Turkish["Pin window open so it does not auto-hide when focus moves to another app."] =
             "Odak başka bir uygulamaya geçtiğinde otomatik gizlenmemesi için pencereyi sabitler.";
         Turkish["Temporarily charge to 100% once for travel, then automatically restore the 80% limit when full or unplugged."] =
@@ -120,9 +114,6 @@ internal static partial class UiText
         Turkish["Hotkeys, lock keys, toasts, keep awake"] = "Kısayollar, kilit tuşları, bildirimler, uyanık tut";
         Turkish["Diagnostics, dGPU sentinel, logs, backup"] = "Tanılama, dGPU takip, günlükler, yedekleme";
         Turkish["Keyboard Brightness"] = "Klavye Parlaklığı";
-        Turkish["Keyboard Brightness Step"] = "Klavye Parlaklık Adımı";
-        Turkish["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
-            "Fn tuşlarıyla klavye arka ışığı parlaklığını değiştirirken kullanılacak yüzde adımını seçer.";
 
         Chinese["General & Appearance"] = "常规与外观";
         Chinese["Battery & Power"] = "电池与电源";
@@ -142,9 +133,6 @@ internal static partial class UiText
         Chinese["Hotkeys, lock keys, toasts, keep awake"] = "快捷键、锁定键提示、弹窗与常亮";
         Chinese["Diagnostics, dGPU sentinel, logs, backup"] = "硬件诊断、独显进程、日志与备份";
         Chinese["Keyboard Brightness"] = "键盘亮度";
-        Chinese["Keyboard Brightness Step"] = "键盘亮度步进";
-        Chinese["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
-            "选择使用 Fn 键调节键盘背光亮度时的百分比步进。";
 
         Hindi["General & Appearance"] = "सामान्य और रूप";
         Hindi["Battery & Power"] = "बैटरी और पावर";
@@ -164,9 +152,6 @@ internal static partial class UiText
         Hindi["Hotkeys, lock keys, toasts, keep awake"] = "शॉर्टकट, लॉक कुंजी, टोस्ट, स्क्रीन चालू रखें";
         Hindi["Diagnostics, dGPU sentinel, logs, backup"] = "निदान, dGPU प्रक्रियाएँ, लॉग, बैकअप";
         Hindi["Keyboard Brightness"] = "कीबोर्ड चमक";
-        Hindi["Keyboard Brightness Step"] = "कीबोर्ड चमक चरण";
-        Hindi["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
-            "Fn कुंजियों से कीबोर्ड बैकलाइट चमक बदलने पर उपयोग होने वाला प्रतिशत चरण चुनें।";
 
         Spanish["General & Appearance"] = "General y apariencia";
         Spanish["Battery & Power"] = "Batería y energía";
@@ -186,9 +171,6 @@ internal static partial class UiText
         Spanish["Hotkeys, lock keys, toasts, keep awake"] = "Atajos, teclas de bloqueo, avisos, pantalla activa";
         Spanish["Diagnostics, dGPU sentinel, logs, backup"] = "Diagnóstico, procesos dGPU, registros, copia";
         Spanish["Keyboard Brightness"] = "Brillo del teclado";
-        Spanish["Keyboard Brightness Step"] = "Paso de brillo del teclado";
-        Spanish["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
-            "Elige el porcentaje de incremento al ajustar el brillo del teclado con las teclas Fn.";
 
         French["General & Appearance"] = "Général et apparence";
         French["Battery & Power"] = "Batterie et alimentation";
@@ -208,9 +190,6 @@ internal static partial class UiText
         French["Hotkeys, lock keys, toasts, keep awake"] = "Raccourcis, verrouillage, notifications, veille";
         French["Diagnostics, dGPU sentinel, logs, backup"] = "Diagnostics, processus dGPU, journaux, sauvegarde";
         French["Keyboard Brightness"] = "Luminosité du clavier";
-        French["Keyboard Brightness Step"] = "Palier de luminosité du clavier";
-        French["Choose the percentage step used when adjusting keyboard backlight brightness with Fn keys."] =
-            "Choisit le pourcentage utilisé lors du réglage de la luminosité du clavier avec les touches Fn.";
 
         // Add Phase 3 XAML keys to Chinese, Hindi, Spanish, French too so every language has 100% XAML coverage.
         AddPhase3Shared(Chinese, "固定窗口，切换到其他应用时不自动隐藏。", "单次 100% 充电", "临时充满至 100% 方便外出，充满或拔掉电源后自动恢复 80% 上限。",
@@ -233,19 +212,19 @@ internal static partial class UiText
         // Core new keys for Chinese, Hindi, Spanish, French
         AddSharedPhase2(Chinese, "+ 添加栏", "更新可用", "立即更新", "稍后", "下载", "正在下载更新", "正在验证 SHA-256...",
             "充电中", "放电中", "交流供电下放电", "空闲", "不可用", "模式亮度", "编辑模式颜色...", "显示器", "开始", "停止", "降低负载",
-            "关闭此通知。", "PawnIO 驱动", "安装官方微软签名的 PawnIO 驱动，以启用 CPU 遥测、PL1/PL2 功耗限制和 PROCHOT 控制。",
+            "PawnIO 驱动", "安装官方微软签名的 PawnIO 驱动，以启用 CPU 遥测、PL1/PL2 功耗限制和 PROCHOT 控制。",
             "English", "简体中文", "हिन्दी", "Español", "Français", "Türkçe");
         AddSharedPhase2(Hindi, "+ स्लॉट जोड़ें", "अपडेट उपलब्ध", "अभी अपडेट करें", "बाद में", "डाउनलोड", "अपडेट डाउनलोड हो रहा है", "SHA-256 सत्यापित हो रहा है...",
             "चार्ज हो रहा है", "डिस्चार्ज हो रहा है", "AC पर डिस्चार्ज", "निष्क्रिय", "उपलब्ध नहीं", "मोड चमक", "मोड रंग संपादित करें...", "मॉनिटर", "शुरू करें", "रोकें", "लोड कम करें",
-            "इस सूचना को बंद करें।", "PawnIO ड्राइवर", "CPU टेलीमेट्री, PL1/PL2 पावर लिमिट और PROCHOT नियंत्रण के लिए आधिकारिक Microsoft-साइन PawnIO ड्राइवर इंस्टॉल करें।",
+            "PawnIO ड्राइवर", "CPU टेलीमेट्री, PL1/PL2 पावर लिमिट और PROCHOT नियंत्रण के लिए आधिकारिक Microsoft-साइन PawnIO ड्राइवर इंस्टॉल करें।",
             "English", "简体中文", "हिन्दी", "Español", "Français", "Türkçe");
         AddSharedPhase2(Spanish, "+ Añadir ranura", "Actualización disponible", "Actualizar ahora", "Más tarde", "Descargar", "Descargando actualización", "Verificando SHA-256...",
             "Cargando", "Descargando", "Descargando con CA", "Inactivo", "No disponible", "Brillo de modo", "Editar colores de modo...", "Monitor", "Iniciar", "Detener", "Reducir carga",
-            "Descartar este aviso.", "Controlador PawnIO", "Instala el controlador oficial PawnIO firmado por Microsoft para telemetría de CPU, límites PL1/PL2 y control PROCHOT.",
+            "Controlador PawnIO", "Instala el controlador oficial PawnIO firmado por Microsoft para telemetría de CPU, límites PL1/PL2 y control PROCHOT.",
             "English", "简体中文", "हिन्दी", "Español", "Français", "Türkçe");
         AddSharedPhase2(French, "+ Ajouter un emplacement", "Mise à jour disponible", "Mettre à jour", "Plus tard", "Télécharger", "Téléchargement de la mise à jour", "Vérification SHA-256...",
             "En charge", "Décharge", "Décharge sur secteur", "Inactif", "Indisponible", "Luminosité du mode", "Modifier les couleurs de mode...", "Moniteur", "Démarrer", "Arrêter", "Réduire la charge",
-            "Fermer cette notification.", "Pilote PawnIO", "Installe le pilote officiel PawnIO signé par Microsoft pour la télémétrie CPU, les limites PL1/PL2 et le contrôle PROCHOT.",
+            "Pilote PawnIO", "Installe le pilote officiel PawnIO signé par Microsoft pour la télémétrie CPU, les limites PL1/PL2 et le contrôle PROCHOT.",
             "English", "简体中文", "हिन्दी", "Español", "Français", "Türkçe");
         Turkish["Install the official Microsoft-signed PawnIO driver for CPU telemetry, PL1/PL2 power limits, and PROCHOT control."] =
             "CPU telemetrisi, PL1/PL2 güç limitleri ve PROCHOT kontrolü için resmi Microsoft imzalı PawnIO sürücüsünü kurar.";
@@ -262,7 +241,7 @@ internal static partial class UiText
         string downloading, string verifying, string charging, string discharging, string dischargingAc,
         string idle, string unavail, string modeBright, string editModeColors, string monitor,
         string start, string stop, string reduceLoad,
-        string dismissNotice, string pawnIoDriver, string pawnIoTooltip,
+        string pawnIoDriver, string pawnIoTooltip,
         string langEn, string langZh, string langHi, string langEs, string langFr, string langTr)
     {
         t["+ Add Slot"] = addSlot;
@@ -283,7 +262,6 @@ internal static partial class UiText
         t["Start"] = start;
         t["Stop"] = stop;
         t["Reduce Load"] = reduceLoad;
-        t["Dismiss this notice."] = dismissNotice;
         t["PawnIO Driver"] = pawnIoDriver;
         t["Install the official Microsoft-signed PawnIO driver for CPU telemetry, PL1/PL2 power limits, and PROCHOT control."] = pawnIoTooltip;
         t["English"] = langEn;
