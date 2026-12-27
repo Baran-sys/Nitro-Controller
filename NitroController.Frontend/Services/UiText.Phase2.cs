@@ -10,7 +10,6 @@ internal static partial class UiText
         // TURKISH (tr-TR) — Complete coverage + terminology unification
         // Glossary: Overlay = Ekran Göstergesi | Static = Sabit | Power Limit = Güç Limiti | Battery = Pil
         // ============================================================
-        Turkish["s"] = " sn";
         Turkish["Monitor"] = "Monitör";
         Turkish["Mode Brightness"] = "Mod Parlaklığı";
         Turkish["Edit Mode Colors..."] = "Mod Renklerini Düzenle...";
@@ -21,15 +20,7 @@ internal static partial class UiText
         // Updater & PawnIO progress/dialogs
         Turkish["Update Available"] = "Güncelleme Mevcut";
         Turkish["Downloading Update"] = "Güncelleme İndiriliyor";
-        Turkish["Downloading Nitro-Controller {0}..."] = "Nitro-Controller {0} indiriliyor...";
         Turkish["Verifying SHA-256..."] = "SHA-256 doğrulanıyor...";
-        Turkish["Version {0} of Nitro-Controller is available (SHA-256 verified update ready)."] =
-            "Nitro-Controller {0} sürümü mevcut (SHA-256 doğrulamalı otomatik güncelleme hazır).";
-        Turkish["Version {0} of Nitro-Controller is available. Open GitHub Releases to download manually."] =
-            "Nitro-Controller {0} sürümü mevcut. Elle indirmek için GitHub Sürümleri sayfasını açın.";
-        Turkish["Installing PawnIO"] = "PawnIO Kuruluyor";
-        Turkish["Downloading official PawnIO installer..."] = "Resmi PawnIO kurulum dosyası indiriliyor...";
-        Turkish["Verifying digital signature..."] = "Dijital imza doğrulanıyor...";
 
         // Battery states, health & calibration
         Turkish["Charging"] = "Şarj Oluyor";
@@ -37,33 +28,8 @@ internal static partial class UiText
         Turkish["Discharging on AC"] = "Adaptörde Deşarj Oluyor";
         Turkish["Idle"] = "Boşta";
         Turkish["Unavailable"] = "Kullanılamıyor";
-        Turkish["Calibration active"] = "Kalibrasyon etkin";
-        Turkish["Calibration cancelled — AC adapter disconnected."] = "Kalibrasyon iptal edildi — güç adaptörü çıkarıldı.";
-        Turkish["Battery calibration started (system will stay awake)."] = "Pil kalibrasyonu başlatıldı (sistem uyanık tutulacak).";
-        Turkish["Battery calibration stopped."] = "Pil kalibrasyonu durduruldu.";
-        Turkish["Battery calibration completed."] = "Pil kalibrasyonu tamamlandı.";
-        Turkish["Connect the AC adapter before starting battery calibration."] = "Pil kalibrasyonunu başlatmadan önce güç adaptörünü takın.";
-
-        // Mode Toast positions & durations
-        Turkish["Bottom Center"] = "Alt Orta";
-        Turkish["Top Center"] = "Üst Orta";
-        Turkish["Top Right"] = "Sağ Üst";
-        Turkish["Bottom Right"] = "Sağ Alt";
-        Turkish["1.0 s"] = "1,0 sn";
-        Turkish["1.8 s"] = "1,8 sn";
-        Turkish["2.5 s"] = "2,5 sn";
-        Turkish["3.5 s"] = "3,5 sn";
 
         // Tray & Diagnostics & GPU
-        Turkish["Hiding the system tray icon removes the taskbar shortcut. You can still reopen Nitro-Controller using the Nitro/Predator hotkey or by launching NitroController.exe again.\n\nHide the tray icon?"] =
-            "Sistem tepsisi simgesini gizlemek görev çubuğu kısayolunu kaldırır. Nitro-Controller'i yine Nitro/Predator tuşuyla veya NitroController.exe dosyasını tekrar çalıştırarak açabilirsiniz.\n\nTepsi simgesi gizlensin mi?";
-        Turkish["Tray icon disabled."] = "Tepsi simgesi gizlendi.";
-        Turkish["Tray icon enabled."] = "Tepsi simgesi etkinleştirildi.";
-        Turkish["Direct-EC Safe Self-Test"] = "Direct-EC Güvenli Kendi Kendine Test";
-        Turkish["Cannot switch to iGPU Only while an active display or external monitor is connected to the NVIDIA GPU. Disconnect the external monitor first."] =
-            "NVIDIA GPU'ya bağlı etkin bir ekran veya harici monitör varken Yalnızca iGPU moduna geçilemez. Önce harici monitörü çıkarın.";
-        Turkish["dGPU Processes Active"] = "Etkin dGPU Süreçleri";
-        Turkish["Switch Anyway"] = "Yine de Geç";
         Turkish["One-Time 100% Charge"] = "Tek Seferlik %100 Şarj";
         Turkish["Keyboard Backlight Off"] = "Klavye Işığını Kapat";
         Turkish["Boot Sound"] = "Açılış Sesi";
@@ -88,14 +54,6 @@ internal static partial class UiText
         Turkish["Turn off keyboard lighting while this game is running and restore it on exit."] =
             "Bu oyun çalışırken klavye aydınlatmasını kapatır ve çıkışta geri yükler.";
         Turkish["Default"] = "Varsayılan";
-        Turkish["Window pinned open."] = "Pencere sabitlendi.";
-        Turkish["Window auto-hide restored."] = "Pencere otomatik gizleme geri yüklendi.";
-        Turkish["Windows key locked."] = "Windows tuşu kilitlendi.";
-        Turkish["Windows key unlocked."] = "Windows tuşu kilidi açıldı.";
-        Turkish["One-time 100% charge active — will return to 80% automatically when full or unplugged."] =
-            "Tek seferlik %100 şarj etkin — dolduğunda veya fiş çekildiğinde otomatik %80 sınırına döner.";
-        Turkish["One-time 100% charge cancelled; 80% limit restored."] = "Tek seferlik %100 şarj iptal edildi; %80 sınırı geri yüklendi.";
-        Turkish["One-time 100% charge complete — 80% battery limit restored."] = "Tek seferlik %100 şarj tamamlandı — %80 pil sınırı geri yüklendi.";
         Turkish["General & Appearance"] = "Genel ve Görünüm";
         Turkish["Battery & Power"] = "Pil ve Güç";
         Turkish["Hardware & Audio"] = "Donanım ve Ses";
