@@ -1519,6 +1519,52 @@ public class FanCurveFollowerTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void EvaluateClosedLoop_DirectEcLevel_StaysPutOnceTheFanIsCloseToTheTarget(bool estimated)
+    {
+        // Measured on an AN515-58: level 12 turns at 1282 RPM and each level adds about 90 RPM, so a target usually lies
+        // between two levels. A level change also makes the fan dip for a moment.
+        static double Settled(int level) => 1282 + (level - 12) * 90;
+        var cal = NitroController.Core.Hardware.CompalDirectEcFanController.CreateLinearCalibration();
+        cal.Cpu.IsEstimatedLinear = cal.Gpu.IsEstimatedLinear = estimated;
+        int[] noise = [0, 18, -12, 25, -20, 8, -25, 14];
+        int total = 0, worst = 0, worstTarget = 0;
+        double worstError = 0;
+
+        for (int target = 1240; target <= 3600; target += 20)
+        {
+            var profile = new FanCurveProfile
+            {
+                ControlMode = FanControlMode.Custom,
+                RampUpSeconds = 3,
+                RampDownSeconds = 5,
+                MinRpmFloor = 1200,
+                UseEcAutoBelowMin = false,
+                CpuPoints = [new(30, target), new(70, target), new(95, 6000)],
+                GpuPoints = [new(30, target), new(70, target), new(95, 6000)]
+            };
+            var follower = new FanCurveFollower();
+            double rpm = 1500;
+            int level = 0, changes = 0;
+            for (int i = 0; i <= 100; i++)
+            {
+                var (duty, _, _) = follower.EvaluateClosedLoop(60, 60, (int)rpm + noise[i % 8], (int)rpm, profile, cal, i * 3000L);
+                int next = NitroController.Core.Hardware.CompalDirectEcFanController.DutyPercentToLevel(duty);
+                if (next != level && i >= 30) changes++;
+                rpm = next == level || level == 0 ? Settled(next) : Settled(level) - 60;
+                level = next;
+            }
+            total += changes;
+            if (changes > worst) (worst, worstTarget) = (changes, target);
+            worstError = Math.Max(worstError, Math.Abs(follower.LastTargetCpuRpm - Settled(level)));
+        }
+
+        Assert.IsLessThanOrEqualTo(3, worst, $"{total} level changes in all, {worst} of them at {worstTarget} RPM.");
+        Assert.IsLessThanOrEqualTo(150.0, worstError, "A steady level must still be close to the target.");
+    }
+
+    [TestMethod]
     public void AcousticFanBalancing_BalancesImbalancedFansWithBeatOffset()
     {
         var (cpu, gpu) = FanCurveFollower.ApplyAcousticFanBalancing(

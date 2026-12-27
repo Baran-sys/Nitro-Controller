@@ -263,6 +263,7 @@ public sealed class FanCurveFollower
 
         // Slope-inversion guard state
         public int PrevManualDuty;
+        public long LastDutyChangeMs;
         public int PrevMeasuredRpm = -1;
         public int PrevPrevMeasuredRpm = -1;
         public int RuntimeMinDuty;
@@ -1303,6 +1304,9 @@ public sealed class FanCurveFollower
         return rawRpm;
     }
 
+    private const long DutySettleMs = 4000;
+    private const double DutySettleMaxErrorRpm = 300.0;
+
     private static int ComputeClosedLoopDuty(
         ClosedLoopFanState state,
         string fanLabel,
@@ -1423,7 +1427,7 @@ public sealed class FanCurveFollower
         // Uncalibrated and synthetic Direct-EC linear curves can be off by 1000+ RPM on Acer Nitro/Predator fans;
         // wider trim authority + derivative-on-measurement damping converges to exact target RPM without hunting.
         double maxTrim = isMeasuredCalibration ? 8.0 : (isCalibrated ? 28.0 : 32.0);
-        double deadbandRpm = isMeasuredCalibration ? 75.0 : 60.0;
+        double deadbandRpm = isCalibrated ? 75.0 : 60.0;
 
         double error = 0.0;
         if (measuredRpm >= 0)
@@ -1489,7 +1493,12 @@ public sealed class FanCurveFollower
             state.PlateauHoldDir = 0;
         }
 
-        if (!freezeIntegral && !plateauFreezeIntegral && dtSec > 0.0 && error != 0.0)
+        // Without a calibration the duty can be far off, so that search must stay fast.
+        bool settling = isCalibrated && !targetRamping
+            && nowMs - state.LastDutyChangeMs < DutySettleMs
+            && Math.Abs(error) < DutySettleMaxErrorRpm;
+
+        if (!freezeIntegral && !plateauFreezeIntegral && !settling && dtSec > 0.0 && error != 0.0)
         {
             double candidateIntegral = Math.Clamp(state.Integral + ki * error * dtSec, -maxTrim, maxTrim);
             double candidateTrim = pTerm + candidateIntegral + dTerm;
@@ -1522,6 +1531,9 @@ public sealed class FanCurveFollower
             && Math.Min(finalDuty, feedforwardDuty) > state.PrevManualDuty + maxTrimStep;
         if (steadyStatePiTrim && !dutyStillRampingUp && !wasEcAuto && state.PrevManualDuty > 0 && dtSec > 0.0)
         {
+            // Close to the target one step at a time, or the right step between two others is skipped.
+            if (isCalibrated && Math.Abs(error) < DutySettleMaxErrorRpm)
+                maxTrimStep = 1;
             finalDuty = Math.Clamp(
                 finalDuty,
                 Math.Max(minManualDuty, state.PrevManualDuty - maxTrimStep),
@@ -1556,6 +1568,19 @@ public sealed class FanCurveFollower
                     Math.Max(minManualDuty, referencePrevDuty - maxDownDutyStep),
                     Math.Min(100, referencePrevDuty + maxUpDutyStep));
             }
+        }
+
+        // A duty step is coarser than the integral, and the fan needs a few seconds to settle after one. Correcting a
+        // fan that is already close enough, or one that has not settled yet, makes it go back and forth audibly.
+        if (steadyStatePiTrim && !dutyStillRampingUp && !hardOverride && !wasEcAuto && !wantEcAuto
+            && measuredRpm >= 0 && (error == 0.0 || settling)
+            && state.PrevManualDuty >= minManualDuty
+            && finalDuty != state.PrevManualDuty
+            && Math.Abs(finalDuty - state.PrevManualDuty) <= 2)
+        {
+            finalDuty = state.PrevManualDuty;
+            if (!settling)
+                state.Integral = Math.Clamp(finalDuty - feedforwardDuty, -maxTrim, maxTrim);
         }
 
         // Uncalibrated EC Auto -> Custom kick-zone guard (e.g., Acer Nitro AN515-58 low-duty spin-up spike).
@@ -1683,6 +1708,8 @@ public sealed class FanCurveFollower
             }
         }
 
+        if (finalDuty != state.PrevManualDuty)
+            state.LastDutyChangeMs = nowMs;
         state.PrevManualDuty = finalDuty;
         state.PrevPrevMeasuredRpm = state.PrevMeasuredRpm;
         state.PrevMeasuredRpm = measuredRpm;
