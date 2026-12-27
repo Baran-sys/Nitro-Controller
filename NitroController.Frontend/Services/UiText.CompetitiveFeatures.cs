@@ -103,7 +103,7 @@ internal static partial class UiText
     }
 
     private static void AddCompetitive(
-        Dictionary<string, string> t,
+        UiTextTable t,
         string antiCheatTitle,
         string antiCheatTip,
         string stopServices,

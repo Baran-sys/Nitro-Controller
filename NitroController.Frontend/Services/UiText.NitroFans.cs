@@ -178,7 +178,7 @@ internal static partial class UiText
     }
 
     private static void AddNitroFanEntries(
-        Dictionary<string, string> table,
+        UiTextTable table,
         string idleStopHyst,
         string idleStopHystTip,
         string allowZeroRpm,

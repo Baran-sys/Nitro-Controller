@@ -16,7 +16,7 @@ internal static partial class UiText
         Turkish["Sync All LEDs"] = "Tüm LED'leri eşitle";
     }
 
-    private static void Direction(Dictionary<string, string> table, string direction, string up, string down,
+    private static void Direction(UiTextTable table, string direction, string up, string down,
         string horizontal, string vertical)
     {
         table["Direction"] = direction;

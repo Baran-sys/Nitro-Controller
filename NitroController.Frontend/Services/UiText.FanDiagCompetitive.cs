@@ -80,7 +80,7 @@ internal static partial class UiText
     }
 
     private static void AddFanDiagCompetitiveEntries(
-        Dictionary<string, string> table,
+        UiTextTable table,
         string linkTempTitle,
         string linkTempTip,
         string testCurveBtn,

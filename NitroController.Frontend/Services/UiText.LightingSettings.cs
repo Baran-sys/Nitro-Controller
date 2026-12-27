@@ -19,11 +19,6 @@ internal static partial class UiText
         Turkish["Fan Settings"] = "Fan Ayarları";
         Turkish["Fan RPM Calibration"] = "Fan RPM Kalibrasyonu";
         Turkish["Calibrate"] = "Kalibre Et";
-        Chinese["Effect"] = "效果";
-        Hindi["Effect"] = "प्रभाव";
-        Spanish["Effect"] = "Efecto";
-        French["Effect"] = "Effet";
-        Turkish["Effect"] = "Efekt";
         Chinese["Lighting Settings"] = "灯光模式设置";
         Chinese["Mode Colors"] = "模式颜色";
         Hindi["Lighting Settings"] = "लाइटिंग मोड सेटिंग्स";

@@ -28,7 +28,7 @@ internal static partial class UiText
         Turkish["Enable CPU Boost Tuning"] = "CPU Boost ayarını etkinleştir";
     }
 
-    private static void Add(Dictionary<string, string> table, string games, string mode, string add, string remove,
+    private static void Add(UiTextTable table, string games, string mode, string add, string remove,
         string profile, string executable, string hint)
     {
         table["Games"] = games;

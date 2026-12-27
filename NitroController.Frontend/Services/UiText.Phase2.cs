@@ -10,34 +10,18 @@ internal static partial class UiText
         // TURKISH (tr-TR) — Complete coverage + terminology unification
         // Glossary: Overlay = Ekran Göstergesi | Static = Sabit | Power Limit = Güç Limiti | Battery = Pil
         // ============================================================
-        Turkish["Overlay"] = "Ekran Göstergesi";
-        Turkish["Static"] = "Sabit";
-        Turkish["Power Limit"] = "Güç Limiti";
-        Turkish["GPU Power Limit"] = "GPU Güç Limiti";
-        Turkish["CPU Power Limits"] = "CPU Güç Limitleri";
-        Turkish["GPU Power Limits"] = "GPU Güç Limitleri";
-        Turkish["Platform Power Limit"] = "Platform Güç Limiti";
-        Turkish["Target Power Limit"] = "Hedef Güç Limiti";
-        Turkish["+ Add Slot"] = "+ Yuva Ekle";
-        Turkish["Add Slot"] = "Yuva Ekle";
         Turkish["s"] = " sn";
-        Turkish["Off"] = "Kapalı";
         Turkish["OFF"] = "Kapalı";
         Turkish["Monitor"] = "Monitör";
         Turkish["Mode Brightness"] = "Mod Parlaklığı";
         Turkish["Edit Mode Colors..."] = "Mod Renklerini Düzenle...";
         Turkish["PawnIO Driver"] = "PawnIO Sürücüsü";
-        Turkish["Reduce Load"] = "Yükü Azalt";
         Turkish["Start"] = "Başlat";
         Turkish["Stop"] = "Durdur";
-        Turkish["Enable"] = "Etkinleştir";
         Turkish["Pin Window"] = "Pencereyi Sabitle";
 
         // Updater & PawnIO progress/dialogs
         Turkish["Update Available"] = "Güncelleme Mevcut";
-        Turkish["Update Now"] = "Şimdi Güncelle";
-        Turkish["Later"] = "Sonra";
-        Turkish["Download"] = "İndir";
         Turkish["Downloading Update"] = "Güncelleme İndiriliyor";
         Turkish["Downloading Nitro-Controller {0}..."] = "Nitro-Controller {0} indiriliyor...";
         Turkish["Verifying SHA-256..."] = "SHA-256 doğrulanıyor...";
@@ -45,10 +29,6 @@ internal static partial class UiText
             "Nitro-Controller {0} sürümü mevcut (SHA-256 doğrulamalı otomatik güncelleme hazır).";
         Turkish["Version {0} of Nitro-Controller is available. Open GitHub Releases to download manually."] =
             "Nitro-Controller {0} sürümü mevcut. Elle indirmek için GitHub Sürümleri sayfasını açın.";
-        Turkish[" — Update Check"] = " — Güncelleme Denetimi";
-        Turkish["Nitro-Controller is up to date (v{0})."] = "Nitro-Controller güncel (v{0}).";
-        Turkish["Nitro-Controller could not connect to GitHub. Please check your internet connection."] =
-            "Nitro-Controller GitHub'a bağlanamadı. Lütfen internet bağlantınızı kontrol edin.";
         Turkish["Installing PawnIO"] = "PawnIO Kuruluyor";
         Turkish["Downloading official PawnIO installer..."] = "Resmi PawnIO kurulum dosyası indiriliyor...";
         Turkish["Verifying digital signature..."] = "Dijital imza doğrulanıyor...";
@@ -59,25 +39,12 @@ internal static partial class UiText
         Turkish["Discharging on AC"] = "Adaptörde Deşarj Oluyor";
         Turkish["Idle"] = "Boşta";
         Turkish["Unavailable"] = "Kullanılamıyor";
-        Turkish["Battery Calibration"] = "Pil Kalibrasyonu";
         Turkish["Calibration active"] = "Kalibrasyon etkin";
         Turkish["Calibration cancelled — AC adapter disconnected."] = "Kalibrasyon iptal edildi — güç adaptörü çıkarıldı.";
         Turkish["Battery calibration started (system will stay awake)."] = "Pil kalibrasyonu başlatıldı (sistem uyanık tutulacak).";
         Turkish["Battery calibration stopped."] = "Pil kalibrasyonu durduruldu.";
         Turkish["Battery calibration completed."] = "Pil kalibrasyonu tamamlandı.";
         Turkish["Connect the AC adapter before starting battery calibration."] = "Pil kalibrasyonunu başlatmadan önce güç adaptörünü takın.";
-        Turkish["Power-Loss Safe Downgrade"] = "Güç Kesintisinde Güvenli Düşürme";
-        Turkish["Keep Awake"] = "Uyanık Tut";
-        Turkish["Mode Change Flash"] = "Mod Değişim Flaş Efekti";
-        Turkish["Mode Toast Position"] = "Mod Bildirim Konumu";
-        Turkish["Mode Toast Duration"] = "Mod Bildirim Süresi";
-        Turkish["CPU Temp in Tray"] = "Tepside CPU Sıcaklığı";
-        Turkish["LCD Overdrive"] = "LCD Overdrive";
-        Turkish["DTS Audio Preset"] = "DTS Ses Ön Ayarı";
-        Turkish["Zone Brightness"] = "Bölge Parlaklığı";
-        Turkish["Ambient + Beat"] = "Ekran Ortamı + Ritim";
-        Turkish["Reactive Typing"] = "Tuş Tepkili Işık";
-        Turkish["Screen Ambient"] = "Ekran Ortamı";
 
         // Mode Toast positions & durations
         Turkish["Bottom Center"] = "Alt Orta";
@@ -90,7 +57,6 @@ internal static partial class UiText
         Turkish["3.5 s"] = "3,5 sn";
 
         // Tray & Diagnostics & GPU
-        Turkish["Disable Tray Icon"] = "Tepsi Simgesini Gizle";
         Turkish["Hiding the system tray icon removes the taskbar shortcut. You can still reopen Nitro-Controller using the Nitro/Predator hotkey or by launching NitroController.exe again.\n\nHide the tray icon?"] =
             "Sistem tepsisi simgesini gizlemek görev çubuğu kısayolunu kaldırır. Nitro-Controller'i yine Nitro/Predator tuşuyla veya NitroController.exe dosyasını tekrar çalıştırarak açabilirsiniz.\n\nTepsi simgesi gizlensin mi?";
         Turkish["Tray icon disabled."] = "Tepsi simgesi gizlendi.";
@@ -108,16 +74,6 @@ internal static partial class UiText
         Turkish["Touchpad Lock"] = "Touchpad Kilidi";
         Turkish["Manual Fan Control"] = "Manuel Fan Kontrolü";
         Turkish["Quick Actions"] = "Hızlı İşlemler";
-        Turkish["Hardware Diagnostics"] = "Donanım Tanılama";
-        Turkish["Diagnostic Bundle"] = "Tanılama Paketi";
-        Turkish["Export ZIP"] = "ZIP Dışa Aktar";
-        Turkish["Advanced & Diagnostics"] = "Gelişmiş ve Tanılama";
-        Turkish["Adaptive Idle Polling"] = "Uyarlanabilir Boşta Yoklama";
-        Turkish["Fan Diagnostic Log"] = "Fan Tanılama Günlüğü";
-        Turkish["Acer Services"] = "Acer Servisleri";
-        Turkish["Import Settings"] = "Ayarları İçe Aktar";
-        Turkish["Export Settings"] = "Ayarları Dışa Aktar";
-        Turkish["Check for Updates"] = "Güncellemeleri Denetle";
         Turkish["Dismiss this notice."] = "Bu bildirimi kapat.";
         Turkish["Pin window open so it does not auto-hide when focus moves to another app."] =
             "Odak başka bir uygulamaya geçtiğinde otomatik gizlenmemesi için pencereyi sabitler.";
@@ -129,7 +85,7 @@ internal static partial class UiText
             "Oyun sırasında yanlışlıkla Başlat menüsünün açılmasını önlemek için Windows tuşunu devre dışı bırakır.";
         Turkish["Global Hotkey (Ctrl+Alt+P)"] = "Genel Kısayol (Ctrl+Alt+P)";
         Turkish["Allow toggling Nitro-Controller from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."] =
-            "Nitro/Predator tuşuna ek olarak herhangi bir klavyeden Ctrl+Alt+P ile Nitro-Controller'i açıp kapatmaya izin verir.";
+            "Nitro/Predator tuşuna ek olarak herhangi bir klavyeden Ctrl+Alt+P ile Nitro-Controller penceresini açıp kapatmaya izin verir.";
         Turkish["Toggle Acer BIOS startup animation and boot sound on supported models."] =
             "Destekleyen modellerde Acer BIOS açılış animasyonunu ve açılış sesini açıp kapatır.";
         Turkish["Fan Mode Override"] = "Fan Modu Geçersiz Kılma";
@@ -259,19 +215,19 @@ internal static partial class UiText
         // Add Phase 3 XAML keys to Chinese, Hindi, Spanish, French too so every language has 100% XAML coverage.
         AddPhase3Shared(Chinese, "固定窗口，切换到其他应用时不自动隐藏。", "单次 100% 充电", "临时充满至 100% 方便外出，充满或拔掉电源后自动恢复 80% 上限。",
             "关闭键盘背光", "快速关闭键盘背光，不清除已保存的颜色。", "锁定 Win 键", "游戏时禁用 Windows 键，防止误触弹出开始菜单。",
-            "全局快捷键 (Ctrl+Alt+P)", "除 Nitro/Predator 键外，允许在任意键盘上使用 Ctrl+Alt+P 呼出 Nitro-Controller。", "开机音效", "在支持的机型上切换 Acer BIOS 开机动画和音效。",
+            "全局快捷键 (Ctrl+Alt+P)", "除 Nitro/Predator 键外，允许在任意键盘上使用 Ctrl+Alt+P 显示或隐藏 Nitro-Controller。", "开机音效", "在支持的机型上切换 Acer BIOS 开机动画和音效。",
             "活跃的独显进程", "风扇模式覆盖", "此游戏运行时可选的风扇行为覆盖（默认使用该模式已保存的风扇配置）。", "游戏运行时关闭键盘灯光，退出后恢复。", "默认");
         AddPhase3Shared(Hindi, "विंडो को पिन करें ताकि अन्य ऐप पर जाने पर यह स्वतः न छिपे।", "एक बार 100% चार्ज", "यात्रा के लिए अस्थायी रूप से 100% चार्ज करें, फिर फुल होने या अनप्लग करने पर स्वतः 80% सीमा पर लौटें।",
             "कीबोर्ड बैकलाइट बंद", "सहेजे गए रंग मिटाए बिना कीबोर्ड बैकलाइट तुरंत बंद करें।", "Win कुंजी लॉक", "गेमिंग के दौरान गलती से स्टार्ट मेन्यू खुलने से रोकने के लिए Windows कुंजी अक्षम करें।",
-            "ग्लोबल शॉर्टकट (Ctrl+Alt+P)", "Nitro/Predator कुंजी के अलावा किसी भी कीबोर्ड से Ctrl+Alt+P द्वारा Nitro-Controller टॉगल करें।", "बूट साउंड", "समर्थित मॉडल पर Acer BIOS स्टार्टअप एनीमेशन और बूट साउंड टॉगल करें।",
+            "ग्लोबल शॉर्टकट (Ctrl+Alt+P)", "Nitro/Predator कुंजी के अलावा किसी भी कीबोर्ड से Ctrl+Alt+P द्वारा Nitro-Controller को टॉगल करने की अनुमति दें।", "बूट साउंड", "समर्थित मॉडल पर Acer BIOS स्टार्टअप एनीमेशन और बूट साउंड टॉगल करें।",
             "सक्रिय dGPU प्रक्रियाएँ", "फैन मोड ओवरराइड", "यह गेम सक्रिय होने पर वैकल्पिक फैन व्यवहार ओवरराइड।", "यह गेम चलते समय कीबोर्ड लाइटिंग बंद करें और बंद होने पर पुनर्स्थापित करें।", "डिफ़ॉल्ट");
         AddPhase3Shared(Spanish, "Fija la ventana para que no se oculte automáticamente al cambiar de aplicación.", "Carga única al 100%", "Carga temporalmente al 100% para viajar y restaura automáticamente el límite del 80% al completarse o desconectarse.",
             "Apagar luz del teclado", "Apaga rápidamente la retroiluminación del teclado sin borrar tus colores guardados.", "Bloquear tecla Win", "Desactiva la tecla Windows mientras juegas para evitar abrir el menú Inicio por accidente.",
-            "Atajo global (Ctrl+Alt+P)", "Permite abrir o cerrar Nitro-Controller desde cualquier teclado con Ctrl+Alt+P además de la tecla Nitro/Predator.", "Sonido de arranque", "Activa o desactiva la animación y el sonido de arranque de la BIOS Acer en modelos compatibles.",
+            "Atajo global (Ctrl+Alt+P)", "Permite mostrar u ocultar Nitro-Controller desde cualquier teclado con Ctrl+Alt+P además de la tecla Nitro/Predator.", "Sonido de arranque", "Activa o desactiva la animación y el sonido de arranque de la BIOS Acer en modelos compatibles.",
             "Procesos activos en dGPU", "Anulación de modo de ventilador", "Anulación opcional del comportamiento del ventilador mientras este juego está activo.", "Apaga la iluminación del teclado mientras se ejecuta este juego y la restaura al salir.", "Predeterminado");
         AddPhase3Shared(French, "Épingle la fenêtre pour qu'elle ne se masque pas automatiquement lors d'un changement d'application.", "Charge unique à 100%", "Charge temporairement à 100% pour voyager, puis rétablit automatiquement la limite de 80% une fois plein ou débranché.",
             "Éteindre le rétroéclairage", "Éteint rapidement le rétroéclairage du clavier sans effacer vos couleurs enregistrées.", "Verrouiller la touche Win", "Désactive la touche Windows en jeu pour éviter d'ouvrir le menu Démarrer par erreur.",
-            "Raccourci global (Ctrl+Alt+P)", "Permet d'afficher/masquer Nitro-Controller depuis n'importe quel clavier avec Ctrl+Alt+P en plus de la touche Nitro/Predator.", "Son de démarrage", "Active ou désactive l'animation et le son de démarrage du BIOS Acer sur les modèles pris en charge.",
+            "Raccourci global (Ctrl+Alt+P)", "Permet d’afficher ou masquer Nitro-Controller depuis n’importe quel clavier avec Ctrl+Alt+P en plus de la touche Nitro/Predator.", "Son de démarrage", "Active ou désactive l'animation et le son de démarrage du BIOS Acer sur les modèles pris en charge.",
             "Processus dGPU actifs", "Mode ventilateur forcé", "Remplacement optionnel du comportement des ventilateurs pendant l'exécution de ce jeu.", "Éteint l'éclairage du clavier pendant l'exécution de ce jeu et le restaure à la fermeture.", "Par défaut");
 
         // Core new keys for Chinese, Hindi, Spanish, French
@@ -301,7 +257,7 @@ internal static partial class UiText
     }
 
     private static void AddSharedPhase2(
-        Dictionary<string, string> t,
+        UiTextTable t,
         string addSlot, string updateAvail, string updateNow, string later, string download,
         string downloading, string verifying, string charging, string discharging, string dischargingAc,
         string idle, string unavail, string modeBright, string editModeColors, string monitor,
@@ -339,7 +295,7 @@ internal static partial class UiText
     }
 
     private static void AddPhase3Shared(
-        Dictionary<string, string> t,
+        UiTextTable t,
         string pinTip, string oneTimeTitle, string oneTimeTip,
         string kbdOffTitle, string kbdOffTip, string winLockTitle, string winLockTip,
         string hotkeyTitle, string hotkeyTip, string bootSoundTitle, string bootSoundTip,
