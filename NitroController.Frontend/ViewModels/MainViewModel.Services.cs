@@ -776,17 +776,19 @@ namespace NitroController.Frontend.ViewModels
             {
                 if (IsAcerServicesDebloated)
                 {
-                    await Task.Run(() => NitroController.Core.Services.AcerServiceDebloater.EnableAndStartAll());
-                    IsAcerServicesDebloated = false;
-                    DebloaterStatusText = "Acer OEM Services: Active";
-                    DiagnosticMessage = "Acer Services Restored";
+                    bool restored = await Task.Run(() => NitroController.Core.Services.AcerServiceDebloater.EnableAndStartAll());
+                    await ReadAcerServicesStateAsync();
+                    DiagnosticMessage = restored
+                        ? "Acer Services Restored"
+                        : LocalizationService.Translate("Some Acer services could not be restored.");
                 }
                 else
                 {
-                    await Task.Run(() => NitroController.Core.Services.AcerServiceDebloater.StopAndDisableAll());
-                    IsAcerServicesDebloated = true;
-                    DebloaterStatusText = "Acer OEM Services: Stopped & Disabled (~400MB Saved)";
-                    DiagnosticMessage = "Acer Services Debloated";
+                    bool stopped = await Task.Run(() => NitroController.Core.Services.AcerServiceDebloater.StopAndDisableAll());
+                    await ReadAcerServicesStateAsync();
+                    DiagnosticMessage = stopped && IsAcerServicesDebloated
+                        ? "Acer Services Debloated"
+                        : LocalizationService.Translate("Some Acer services could not be stopped.");
                 }
             }
             catch (Exception ex)
@@ -797,6 +799,15 @@ namespace NitroController.Frontend.ViewModels
             {
                 IsBusy = false;
             }
+        }
+
+        // What Windows reports, not what was asked for: a service can refuse to stop or start.
+        private async Task ReadAcerServicesStateAsync()
+        {
+            IsAcerServicesDebloated = await Task.Run(NitroController.Core.Services.AcerServiceDebloater.AreAllServicesDisabled);
+            DebloaterStatusText = IsAcerServicesDebloated
+                ? "Acer OEM Services: Stopped & Disabled (~400MB Saved)"
+                : "Acer OEM Services: Active";
         }
 
         [RelayCommand]

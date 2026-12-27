@@ -13,5 +13,17 @@ internal static partial class UiText
             hi: "स्टार्टअप पर चलाएँ: चालू। अन्य प्रोग्राम इस फ़ोल्डर को बदल सकते हैं; Nitro-Controller को Program Files में इंस्टॉल करना अधिक सुरक्षित है।",
             es: "Ejecutar al inicio: activado. Otros programas pueden modificar esta carpeta; es más seguro instalar Nitro-Controller en Program Files.",
             fr: "Lancer au démarrage : activé. D'autres programmes peuvent modifier ce dossier ; il est plus sûr d'installer Nitro-Controller dans Program Files.");
+        AddAll("Some Acer services could not be stopped.",
+            tr: "Bazı Acer servisleri durdurulamadı.",
+            zh: "部分 Acer 服务无法停止。",
+            hi: "कुछ Acer सेवाएँ रोकी नहीं जा सकीं।",
+            es: "No se pudieron detener algunos servicios de Acer.",
+            fr: "Certains services Acer n'ont pas pu être arrêtés.");
+        AddAll("Some Acer services could not be restored.",
+            tr: "Bazı Acer servisleri geri açılamadı.",
+            zh: "部分 Acer 服务无法恢复。",
+            hi: "कुछ Acer सेवाएँ बहाल नहीं की जा सकीं।",
+            es: "No se pudieron restaurar algunos servicios de Acer.",
+            fr: "Certains services Acer n'ont pas pu être restaurés.");
     }
 }
