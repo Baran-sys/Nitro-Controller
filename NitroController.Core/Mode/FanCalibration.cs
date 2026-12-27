@@ -54,7 +54,7 @@ public sealed class SingleFanCalibration
         MinQuietRpm = Math.Max(0, MinQuietRpm);
         EcAutoBaselineRpm = Math.Max(0, EcAutoBaselineRpm);
 
-        Points ??= new List<FanCalibrationPoint>();
+        Points = Points?.Where(p => p is not null).ToList() ?? new List<FanCalibrationPoint>();
         if (Points.Count == 0)
         {
             StopThresholdDuty = 0;
