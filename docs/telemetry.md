@@ -1,6 +1,10 @@
 # Telemetry loop
 
-One one-shot, one-second timer in `TelemetryCoordinator` owns the cycle. It
+One one-shot timer in `TelemetryCoordinator` owns the cycle. It runs every second
+while a window or the overlay needs data. With **Adaptive Idle Polling** on (the
+default) and nothing visible, it slows to 3 seconds, and to 5 seconds once the
+temperatures have been stable for 30 seconds. At 70 °C, or after a sudden rise of
+5 °C, it goes back to 1 second. The timer
 restarts after the previous cycle completes, so slow hardware cannot overlap
 the next cycle. Demand changes and settings application do not schedule extra
 hardware work. Explicit poll requests share the same rate limit.
@@ -11,11 +15,11 @@ hardware work. Explicit poll requests share the same rate limit.
 
 | Consumer | Request |
 | --- | --- |
-| Visible main window | CPU/GPU temperatures, both fan RPMs, and the primary display adapter |
+| Visible main window | CPU/GPU temperatures, both fan RPMs, the primary display adapter and battery power |
 | Visible overlay | Only the CPU/GPU metric selected in each column |
-| Active Custom fan profile | CPU/GPU temperatures required by the curve |
-| Fan editor | None; edits saved curves without live sensor markers |
-| Hidden Auto/Max fan profiles | None |
+| Active Custom fan profile, open fan editor, fan calibration | CPU/GPU temperatures and both fan RPMs |
+| Smart Boost | CPU/GPU temperatures |
+| Hidden Auto/Max fan profiles | None, except briefly during a transition or while Smart Boost is on |
 | Visible FPS selection | FPS, average frame time and target PID; no hardware sensors |
 
 The overlay publishes its selection when configuration changes. Hidden overlay
@@ -34,14 +38,14 @@ metadata. Power-source automation uses existing Acer events, not telemetry polli
 The shared timer runs lightweight overlay/FPS housekeeping, samples the requested
 sources, then publishes one completed snapshot. Active Custom fan control and
 the visible main window and overlay consume it without further reads. The main
-window subscribes only while visible and removes its temperature/RPM demand when
+window subscribes only while visible and removes its demand when
 hidden. It displays N/A until a fresh sample arrives. Display refresh-rate status
-is not polled. The active display-GPU label comes from Windows display-adapter enumeration in the same cycle; it does not open a vendor GPU client. The fan editor requests no telemetry.
+is not polled. The active display-GPU label comes from Windows display-adapter enumeration in the same cycle; it does not open a vendor GPU client.
 
 Before accessing the NVIDIA client, the sampler checks Windows-maintained device
-power data. An asleep adapter is not queried through NVAPI/NVML. Custom fans use
-CPU temperature alone while GPU temperature is unavailable; with both available,
-both curves follow the hotter sensor. Custom fan demand contains no RPM, GPU
+power data. An asleep adapter is not queried through NVAPI/NVML. When only the GPU
+temperature is needed, it is read from the Acer firmware first, so that the GPU
+can fall asleep. Custom fan demand contains no GPU
 usage, power, clock, or memory reads. Explicit overlay selections can still request
 these readings, sharing the same cycle.
 
@@ -59,8 +63,8 @@ values rather than reading FPS independently.
 The timer runs only when actual sensor metrics or visible FPS are requested. An
 empty overlay with FPS off does not keep it alive. Changing metric selections
 starts/stops the existing timer even when the consumer demand bit is unchanged.
-Hiding the main window/overlay removes their requests; Custom fan control can
-retain temperature-only demand. With all three consumers idle, the timer stops.
+Hiding the main window/overlay removes their requests; Custom fan control and
+Smart Boost can keep theirs. With all consumers idle, the timer stops.
 
 Removed paths include separate display/overlay/fan-editor timers, independent
 fan-temperature requests, legacy overlay sampling and warmup, extra post-switch
@@ -78,16 +82,16 @@ instead of periodically waiting on each reader. Keyboard idle lighting waits for
 keyboard activity or timeout-setting changes instead of waking every 250 ms while
 idle. Startup lighting is scheduled once after application ownership is ready.
 
-The one-second sensor clock remains necessary because these hardware sources do
+The sensor clock remains necessary because these hardware sources do
 not publish temperature-change events. Animation frames, timed idle transitions,
 UI fade/timeout behavior, ETW capture, and bounded hardware-readiness waits remain
 where time is part of the feature.
 
 ## CPU power and clocks
 
-CPU package power uses the bundled driver's RAPL reads: MSR `0x606` supplies energy units and `0x611` supplies cumulative package energy. Watts are the energy delta divided by elapsed time. The first sample establishes a baseline; failed reads and unavailable hardware remain N/A. The overlay no longer uses PDH power counters.
+These readings need an Intel CPU and the PawnIO driver. CPU package power uses RAPL reads: MSR `0x606` supplies energy units and `0x611` supplies cumulative package energy. Watts are the energy delta divided by elapsed time. The first sample establishes a baseline; failed reads and unavailable hardware remain N/A. The overlay no longer uses PDH power counters.
 
-All CPU clock selections share one topology pass per cycle. Each logical processor is sampled with affinity using APERF, MPERF, and TSC. The overlay exposes CPU Active Clock and CPU Effective Clock. Active Clock shows the maximum active frequency across classes; Effective Clock shows the maximum wall-time effective frequency. These maxima can belong to different cores. CPU clocks require two samples and have no PDH fallback. No selected CPU clock means no clock pass.
+All CPU clock selections share one topology pass per cycle. Each logical processor is sampled with affinity using APERF, MPERF, and TSC. The overlay exposes CPU Active Clock and CPU Effective Clock. Active Clock shows the maximum active frequency across classes; Effective Clock shows the maximum wall-time effective frequency. These maxima can belong to different cores. CPU clocks require two samples. On AMD, or without PawnIO, they come from Windows (`CallNtPowerInformation`) instead: the highest reported clock for Active Clock and the average for Effective Clock. No selected CPU clock means no clock pass.
 
 CPU Voltage is labeled VID because it is requested voltage, not measured Vcore. RAM Data Rate is reported in MT/s using cached configured-module metadata; GPU memory clock remains in MHz.
 
@@ -104,7 +108,7 @@ Overlay and telemetry metrics employ clear, standardized abbreviations to fit co
 - **GPU Voltage**: GPU Core Voltage in Volts (`V`), sampled via NVAPI/NVML.
 - **Active Clock**: Active unhalted core clock frequency in MHz (`(ΔAPERF / ΔMPERF) * RefClock`).
 - **Effective Clock**: Wall-time effective frequency in MHz taking C-state idle/sleep residency into account (`Active Clock * C0 residency`).
-- **PL1 / PL2**: Long-duration and short-duration CPU power limits in Watts (`W`).
+- **PL1 / PL2**: Long-duration and short-duration CPU power limits in Watts (`W`), read from the CPU (Intel only).
 
 ### GPU clock selection
 
@@ -132,4 +136,4 @@ GPU throttle reasons are derived from NVIDIA's NVML clocks event reasons bitmask
 
 ## Missing readings
 
-Failed reads remain unavailable. Package temperature is never substituted with core temperature. CPU active clocks are not substituted with another clock, and wall-time estimates are not substituted for unavailable TSC deltas. Unknown graphs contain gaps instead of zero samples. RAM collection failures invalidate cached readings immediately. Missing GPU baselines leave nominal wattage unavailable while independent, captured offsets remain usable.
+Failed reads remain unavailable. Package temperature is never substituted with core temperature. Apart from the Windows clock source described above, CPU clocks are not substituted with another clock, and wall-time estimates are not substituted for unavailable TSC deltas. Unknown graphs contain gaps instead of zero samples. RAM collection failures invalidate cached readings immediately. Missing GPU baselines leave nominal wattage unavailable while independent, captured offsets remain usable.
