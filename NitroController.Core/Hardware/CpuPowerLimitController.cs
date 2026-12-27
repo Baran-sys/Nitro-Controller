@@ -68,6 +68,15 @@ public sealed class CpuPowerLimitController
         string Status);
 
     private readonly ICpuDriverBackend _backend;
+    // Mode changes, Reset and the quiet-idle fan path all write limits, sometimes from different threads.
+    private readonly object _gate = new();
+
+    /// <summary>
+    /// True after this app left limits other than the calibrated static ones in MSR 0x610. The firmware
+    /// reloads its MMIO limits on a mode change but never this register, so the values stay active in
+    /// every later mode until something writes the register again.
+    /// </summary>
+    public bool HasCustomMsrLimits { get; internal set; }
 
     public CpuPowerLimitController(ICpuDriverBackend backend)
     {
@@ -398,6 +407,73 @@ public sealed class CpuPowerLimitController
         int? staticPl2FloorWatts = null,
         bool restoreMsrToStaticFloor = false)
     {
+        lock (_gate)
+        {
+            if (mchbarBase == 0 && restoreMsrToStaticFloor
+                && staticPl1FloorWatts is int staticPl1 && staticPl2FloorWatts is int staticPl2)
+            {
+                // The per-mode factory limits live in MMIO. Without it they are estimates, and writing them to
+                // the MSR would hold every mode to them, so go back to the register's own calibrated values.
+                return RestoreStaticMsrLimitsLocked(staticPl1, staticPl2, tauSeconds);
+            }
+
+            var result = ExecuteCombinedTransactionLocked(mchbarBase, pl1Watts, pl2Watts, pl2Enable, tauSeconds,
+                staticPl1FloorWatts, staticPl2FloorWatts, restoreMsrToStaticFloor);
+            if (result.MsrUpdated || !result.RollbackSucceeded)
+                HasCustomMsrLimits = !MsrMatches(staticPl1FloorWatts, staticPl2FloorWatts);
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Puts MSR 0x610 back to the calibrated static limits after custom ones were written, so a mode without
+    /// custom limits does not inherit those of the mode before it. Does nothing when no custom limits are left.
+    /// </summary>
+    public bool TryRestoreStaticMsrLimits(int staticPl1Watts, int staticPl2Watts, double tauSeconds, out string status)
+    {
+        lock (_gate)
+        {
+            if (!HasCustomMsrLimits)
+            {
+                status = string.Empty;
+                return true;
+            }
+            var result = RestoreStaticMsrLimitsLocked(staticPl1Watts, staticPl2Watts, tauSeconds);
+            status = result.Status;
+            return result.Success;
+        }
+    }
+
+    private CombinedTransactionResult RestoreStaticMsrLimitsLocked(int pl1Watts, int pl2Watts, double tauSeconds)
+    {
+        if (MsrMatches(pl1Watts, pl2Watts))
+        {
+            HasCustomMsrLimits = false;
+            return new CombinedTransactionResult(true, false, false, false, true,
+                $"CPU power limits already match the calibrated values: PL1={pl1Watts}W, PL2={pl2Watts}W.");
+        }
+        if (!TrySetMsrPowerLimits(pl1Watts, pl2Watts, true, tauSeconds, out string status, out bool attempted, out bool restored))
+            return new CombinedTransactionResult(false, false, false, attempted, restored, status);
+        HasCustomMsrLimits = false;
+        return new CombinedTransactionResult(true, true, false, false, true,
+            $"CPU power limits restored to the calibrated values: PL1={pl1Watts}W, PL2={pl2Watts}W.");
+    }
+
+    private bool MsrMatches(int? pl1Watts, int? pl2Watts) =>
+        pl1Watts.HasValue && pl2Watts.HasValue
+        && ReadMsrPowerLimits() is { Success: true, Pl1Enabled: true, Pl2Enabled: true } live
+        && live.Pl1Watts == pl1Watts && live.Pl2Watts == pl2Watts;
+
+    private CombinedTransactionResult ExecuteCombinedTransactionLocked(
+        ulong mchbarBase,
+        int pl1Watts,
+        int pl2Watts,
+        bool pl2Enable,
+        double tauSeconds,
+        int? staticPl1FloorWatts,
+        int? staticPl2FloorWatts,
+        bool restoreMsrToStaticFloor)
+    {
         if (!_backend.IsInitialized)
         {
             return new CombinedTransactionResult(
@@ -569,8 +645,12 @@ public sealed class CpuPowerLimitController
             MmioUpdated: mmioRequested,
             RollbackAttempted: false,
             RollbackSucceeded: true,
-            Status: $"CPU power limits set: PL1={pl1Watts}W, PL2={pl2Watts}W, Tau={tauSeconds}s.");
+            Status: $"CPU power limits set: PL1={pl1Watts}W, PL2={pl2Watts}W, Tau={tauSeconds}s."
+                + (mmioRequested ? string.Empty : MsrOnlyNote));
     }
+
+    /// <summary>Added when only the MSR could be written: the CPU follows the lower of the MSR and MMIO limits.</summary>
+    public const string MsrOnlyNote = " The firmware may still hold the CPU to a lower limit of its own.";
 
     /// <summary>
     /// Writes back the original MSR value and verifies via readback.

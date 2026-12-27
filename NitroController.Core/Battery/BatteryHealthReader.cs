@@ -114,6 +114,16 @@ public static unsafe class BatteryHealthReader
         SafeFileHandle hDevice, uint dwIoControlCode, void* lpInBuffer, uint nInBufferSize,
         void* lpOutBuffer, uint nOutBufferSize, out uint lpBytesReturned, IntPtr lpOverlapped);
 
+    private const uint BatteryCapacityRelative = 0x40000000u;
+    private const uint BatteryUnknownCapacity = 0xFFFFFFFFu;
+
+    /// <summary>
+    /// Capacity in mWh, or 0 when the battery reports it as unknown (0xFFFFFFFF) or in relative units,
+    /// where the number is a percentage or an arbitrary scale rather than energy.
+    /// </summary>
+    internal static uint UsableCapacityMwh(uint rawCapacity, uint capabilities = 0) =>
+        rawCapacity == BatteryUnknownCapacity || (capabilities & BatteryCapacityRelative) != 0 ? 0 : rawCapacity;
+
     public static BatteryHealthSnapshot Compute(uint designedCapacityMwh, uint fullChargedCapacityMwh, uint cycleCount)
     {
         if (designedCapacityMwh == 0 && fullChargedCapacityMwh == 0)
@@ -196,8 +206,8 @@ public static unsafe class BatteryHealthReader
                         continue;
 
                     foundAny = true;
-                    totalDesign += info.DesignedCapacity;
-                    totalFull += info.FullChargedCapacity;
+                    totalDesign += UsableCapacityMwh(info.DesignedCapacity, info.Capabilities);
+                    totalFull += UsableCapacityMwh(info.FullChargedCapacity, info.Capabilities);
                     if (info.CycleCount > maxCycles) maxCycles = info.CycleCount;
                 }
                 finally
@@ -229,7 +239,7 @@ public static unsafe class BatteryHealthReader
         {
             using var s1 = new ManagementObjectSearcher(@"root\WMI", "SELECT DesignedCapacity FROM BatteryStaticData");
             foreach (ManagementObject obj in s1.Get())
-                design += Convert.ToUInt32(obj["DesignedCapacity"] ?? 0);
+                design += UsableCapacityMwh(Convert.ToUInt32(obj["DesignedCapacity"] ?? 0));
         }
         catch (Exception ignored) { AppLogger.Ignored(ignored); }
 
@@ -237,7 +247,7 @@ public static unsafe class BatteryHealthReader
         {
             using var s2 = new ManagementObjectSearcher(@"root\WMI", "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity");
             foreach (ManagementObject obj in s2.Get())
-                full += Convert.ToUInt32(obj["FullChargedCapacity"] ?? 0);
+                full += UsableCapacityMwh(Convert.ToUInt32(obj["FullChargedCapacity"] ?? 0));
         }
         catch (Exception ignored) { AppLogger.Ignored(ignored); }
 

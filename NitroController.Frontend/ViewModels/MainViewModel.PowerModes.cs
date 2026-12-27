@@ -631,6 +631,10 @@ namespace NitroController.Frontend.ViewModels
             if (source == PowerSourceKind.Unknown || _suppressPowerProfile || _isRestoringSession || _disposed)
                 return;
 
+            // Windows repeats battery events while unplugged. They must not undo the power-loss downgrade.
+            if (source == PowerSourceKind.Battery && _prePowerLossAcMode.HasValue && PeekPendingOrActiveMode() == 0x01)
+                return;
+
             byte rawMode = ProfileManager.SourceProfileMode(ProfileIndexFor(source));
             byte mode = ResolveSupportedPowerMode(rawMode, preferLowest: source == PowerSourceKind.Battery);
             if (PeekPendingOrActiveMode() == mode)
@@ -652,6 +656,9 @@ namespace NitroController.Frontend.ViewModels
         private void RememberSourceProfile(byte mode)
         {
             if (_suppressPowerProfile)
+                return;
+            // Power-loss protection picked this mode, not the user: keep their own battery profile.
+            if (mode == 0x01 && _prePowerLossAcMode.HasValue && _currentPowerSource == PowerSourceKind.Battery)
                 return;
 
             int index = ProfileManager.SourceProfileIndex(mode);

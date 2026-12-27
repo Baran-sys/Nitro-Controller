@@ -80,7 +80,7 @@ namespace NitroController.Frontend.ViewModels
                 // the EC can complete the full 100% -> 5% -> 100% cycle (without altering saved user preference).
                 if (start && IsBatteryLimitEnabled)
                 {
-                    await Task.Run(() => _hw.SetBatteryChargeLimit(0));
+                    await Task.Run(() => _hw.SetTemporaryBatteryChargeLimit(0));
                 }
 
                 bool ok = await Task.Run(() => _hw.SetBatteryCalibration(start));
@@ -131,7 +131,8 @@ namespace NitroController.Frontend.ViewModels
 
             if (reading is { } bp)
             {
-                if (!bp.IsAcConnected)
+                // A failed reading also says "not on AC", but then it has no percentage.
+                if (!bp.IsAcConnected && bp.BatteryPercent is not null)
                 {
                     // AC adapter was disconnected mid-calibration: cleanly abort and restore limit.
                     IsBatteryCalibrationRunning = false;
@@ -863,8 +864,9 @@ namespace NitroController.Frontend.ViewModels
             bool enabled = !IsBatteryLimitEnabled;
             try
             {
-                await Task.Run(() => _hw.SetBatteryChargeLimit(enabled ? 1 : 0));
+                bool ok = await Task.Run(() => _hw.SetBatteryChargeLimit(enabled ? 1 : 0));
                 if (_disposed) return;
+                if (!ok) { await ReportBatteryLimitFailureAsync(); return; }
                 IsOneTimeFullChargeActive = false;
                 IsBatteryLimitEnabled = enabled;
                 BatteryLimitPercent = enabled ? 80 : 100;
@@ -888,9 +890,11 @@ namespace NitroController.Frontend.ViewModels
             bool enable = percent <= 80;
             try
             {
-                await Task.Run(() => _hw.SetBatteryChargeLimit(enable ? 1 : 0));
+                bool ok = await Task.Run(() => _hw.SetBatteryChargeLimit(enable ? 1 : 0));
                 if (_disposed) return;
+                if (!ok) { await ReportBatteryLimitFailureAsync(); return; }
                 IsOneTimeFullChargeActive = false;
+                percent = enable ? 80 : 100; // The firmware knows only these two limits.
                 BatteryLimitPercent = percent;
                 IsBatteryLimitEnabled = enable;
                 DiagnosticMessage = enable ? $"Battery Care Limit: {percent}% (Preserving Health)" : "Battery Charge Limit: 100% (Full Capacity)";

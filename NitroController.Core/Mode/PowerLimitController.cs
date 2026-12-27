@@ -37,7 +37,7 @@ namespace NitroController.Mode
                 return smuOk;
             }
             pl1Watts = Math.Clamp(pl1Watts, 5, NitroController.Core.Driver.CpuPowerLimitConfiguration.MaxPowerLimitWatts);
-            pl2Watts = Math.Clamp(pl2Watts, 5, NitroController.Core.Driver.CpuPowerLimitConfiguration.MaxPowerLimitWatts);
+            pl2Watts = Math.Clamp(pl2Watts, pl1Watts, NitroController.Core.Driver.CpuPowerLimitConfiguration.MaxPowerLimitWatts);
             var driverController = NitroController.Core.Hardware.CpuDriverRuntime.PowerLimits;
             var backend = NitroController.Core.Hardware.CpuDriverRuntime.Backend;
             if (driverController == null || backend == null)

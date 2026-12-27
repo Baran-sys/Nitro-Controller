@@ -8,6 +8,11 @@ namespace NitroController.Core.Hardware;
 /// </summary>
 public sealed class PawnIoCpuDriverBackend : ICpuDriverBackend, IPhysicalMemoryByteAccess
 {
+    // Registers that ioctl_write_msr in the bundled IntelMSR.bin accepts. The module refuses every other
+    // one with STATUS_ACCESS_DENIED, including 0x1A2 (PROCHOT offset), which it only reads.
+    // PawnIoModuleCapabilityTests checks this list against the module itself.
+    internal static readonly uint[] IntelWritableMsrs = [0x150, 0x1A4, 0x601, 0x607, 0x608, 0x610];
+
     private readonly object _lock = new();
     private PawnIoModule? _module;
     private bool _disposed;
@@ -67,9 +72,14 @@ public sealed class PawnIoCpuDriverBackend : ICpuDriverBackend, IPhysicalMemoryB
         }
     }
 
+    public bool CanWriteMsr(uint msr) =>
+        !CpuVendorHelper.IsAmd
+        && Array.IndexOf(IntelWritableMsrs, msr) >= 0
+        && !PreySenseDriverBackend.IsMsrRestricted(msr);
+
     public bool WriteMsr(uint msr, ulong value)
     {
-        if (PreySenseDriverBackend.IsMsrRestricted(msr))
+        if (!CanWriteMsr(msr))
             return false;
 
         lock (_lock)
@@ -82,6 +92,7 @@ public sealed class PawnIoCpuDriverBackend : ICpuDriverBackend, IPhysicalMemoryB
     }
 
     // PawnIO intentionally does not expose arbitrary physical memory R/W to remain HVCI- and anti-cheat-safe.
+    public bool SupportsPhysicalMemory => false;
     public bool ReadPhysicalDword(ulong physicalAddress, out uint value) { value = 0; return false; }
     public bool WritePhysicalDword(ulong physicalAddress, uint value) => false;
     public bool ReadPhysicalByte(ulong physicalAddress, out byte value) { value = 0; return false; }

@@ -30,6 +30,15 @@ public interface ICpuDriverBackend : IDisposable
     bool WriteMsr(uint msr, ulong value);
 
     /// <summary>
+    /// False when the driver is known to refuse every write to this register, so callers can say so
+    /// up front instead of reporting a failed write. True does not promise that a write succeeds.
+    /// </summary>
+    bool CanWriteMsr(uint msr) => true;
+
+    /// <summary>False when the driver has no physical memory access at all (MCHBAR, ERM4).</summary>
+    bool SupportsPhysicalMemory => true;
+
+    /// <summary>
     /// Reads a 32-bit doubleword from physical memory (MMIO).
     /// </summary>
     /// <param name="physicalAddress">64-bit physical address.</param>
