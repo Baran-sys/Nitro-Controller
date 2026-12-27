@@ -29,13 +29,13 @@
 | **Background Services** | 4–6 heavy OEM services + webview bloat | **Single lightweight process** (on-demand helpers) |
 | **Silent 0 RPM & Sub-2000 RPM Fans** | Locked to 2400–3000+ RPM minimums | **0 RPM idle & smooth Direct-EC PWM curves** ([supported ECs only](#supported-hardware)) |
 | **Fan Curve Calibration** | Fixed coarse 10% gears | **Bi-directional RPM probing + cubic spline curves** |
-| **Dynamic Thermal Guard** | None | **SmartBoost v3.6** (5s sustain, median filter, PROCHOT-aware) |
+| **Dynamic Thermal Guard** | None | **SmartBoost** (5s sustain, median filter, PROCHOT-aware) |
 | **External PROCHOT / ThrottleStop** | Conflicts or ignored | **Automatically adapts thresholds (`< 90°C`)** |
 | **Keyboard Off With Display** | Fixed 30s timeout only | **Zero-CPU `powrprof.dll` instant display-off sync** |
-| **Windows 11 UI & OSDs** | Heavy Electron/UWP shell | **Native Acrylic/Mica/Aero Blur + WinUI 3 OSD & Media Flyout** |
+| **Windows 11 UI & OSDs** | Heavy Electron/UWP shell | **Native Acrylic/Mica/Aero Blur + WinUI 3-style OSD & Media Flyout** |
 | **Feature Detection** | Often broken or hardcoded | **Dynamic hardware & audio capability probing** |
-| **In-Game Telemetry HUD** | None | **DWM HUD without game injection (ETW FPS, 1%/0.1% lows)** |
-| **Open Source & Privacy** | Closed source, telemetry | **MIT License, zero telemetry, SHA-256 verified** |
+| **In-Game Telemetry HUD** | None | **DWM HUD without game injection (ETW FPS, 1% lows)** |
+| **Open Source & Privacy** | Closed source, telemetry | **MIT License, zero telemetry, SHA-256 verified updates** |
 
 ---
 
@@ -63,24 +63,24 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 </p>
 
 - **Compal Direct-EC PWM Control**: Unlocks smooth N-step PWM fan control, sub-2000 RPM quiet profiles, and true **0 RPM Silent Idle** on supported Compal ENE 8051 Acer ECs (e.g., Nitro 5 AN515-58), protected by thermal fail-safes and an on-demand out-of-process `FanGuard` watchdog.
-- **Bi-Directional Calibration & Cubic Splines**: Maps real physical RPM response from 0% to 100% duty (`FanCalibrationService`) and drives smooth, hunt-free curves via monotone cubic spline interpolation (`30°C–100°C`), slew-rate limiting, and PI anti-hunt tracking.
-- **Acoustic Fan Balancing (Cross-Cooling)**: Assists cooling across shared heatpipes with a 200 RPM anti-beat offset to eliminate harmonic fan hum.
+- **Bi-Directional Calibration & Cubic Splines**: Maps real physical RPM response from 0% to 100% duty (`FanCalibrationService`) and drives smooth, hunt-free curves via monotone cubic spline interpolation (`30°C–100°C`), ramp limiting, and PI anti-hunt tracking.
+- **Acoustic Fan Balancing (Cross-Cooling)**: Assists cooling across shared heatpipes and keeps the two fans at least 200 RPM apart to avoid harmonic fan hum.
 
 ### 2. Universal Hardware Tuning & SmartBoost
 <p align="center">
   <img src="pics/Power-Limits.png" alt="Nitro-Controller Tuning and Power Limits" width="440"/>
 </p>
 
-- **Intel Core & AMD Ryzen**: Supports Intel Core (10th–14th Gen, Core Ultra) and AMD Ryzen mobile CPUs for EC modes, fan curves, boost policies, and power telemetry.
-- **PawnIO Driver (optional)**: One-click installer for the official Microsoft-signed **PawnIO** driver enabling Intel MSR/MCHBAR PL1/PL2 power limits, **PROCHOT Offset (`MSR 0x1A2`)**, and AMD SMU power limits where supported — with native Windows `CallNtPowerInformation` fallback. Some anti-cheats block it; see [Anti-Cheat](#anti-cheat).
-- **GPU MUX & Lazy NVAPI Tuning**: Full **Auto (DDS)**, **Hybrid (Optimus)**, **Advanced Optimus**, **dGPU Only** (with black-screen safety guard), and **iGPU Only** support. Core/VRAM clock offsets and NVML frequency ceilings apply lazily without waking a sleeping discrete GPU from D3cold.
+- **Intel Core & AMD Ryzen**: Supports Intel Core (10th–14th Gen, Core Ultra) and AMD Ryzen mobile CPUs for EC modes, fan curves, and boost policies. CPU power readings need an Intel CPU.
+- **PawnIO Driver (optional)**: One-click installer for the official Microsoft-signed **PawnIO** driver enabling Intel PL1/PL2 power limits (`MSR 0x610`), **PROCHOT Offset (`MSR 0x1A2`)**, and CPU power, voltage, and clock readings. CPU power limits are not available on AMD. Without PawnIO, CPU clocks come from Windows (`CallNtPowerInformation`). Some anti-cheats block it; see [Anti-Cheat](#anti-cheat).
+- **GPU MUX & Lazy NVAPI Tuning**: Full **Auto (DDS)**, **Hybrid (Optimus)**, **Advanced Optimus**, **dGPU Only** (with black-screen safety guard), and **iGPU Only** support. Core/VRAM clock offsets, a GPU thermal target, and NVML frequency ceilings. Clock changes wait instead of waking a sleeping discrete GPU from D3cold.
 
 ### 3. RGB Keyboard & Display-Synced Lighting
 <p align="center">
   <img src="pics/Lighting.png" alt="Nitro-Controller RGB Keyboard Lighting" width="440"/>
 </p>
 
-- Multi-zone RGB customization across Acer EC, HID, and OEM USB transports: Static, Breathing, Wave, Zoom, Neon, direction control, and per-mode color profiles.
+- Multi-zone RGB customization across Acer EC, HID, and OEM USB transports: Static, Breathing, Wave, Zoom, Neon, direction control, software effects such as Screen Ambient, and per-mode colors.
 - **Turn Off With Display**: Instant zero-CPU backlight off on display sleep, full restore on wake.
 - Lid logo and chassis light bar controls on supported Predator laptops.
 
@@ -91,8 +91,9 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 
 - **DTS:X Ultra & TrueHarmony Audio**: Automatic detection and preset switching (including endpoint `APO4-*` profiles).
 - **Battery Health Limiter**: Hardware 80% charge cap on AC plus **One-Time 100% Charge** for travel (auto-reverts to 80% when full or unplugged).
-- **Auto Refresh Rate & LCD Overdrive**: Drops panel refresh rate to 60 Hz on battery, restores 144/165/240 Hz on AC; toggles LCD Overdrive on supported panels.
-- **Acer OEM Debloater & Per-Game Profiles**: Disables heavy OEM services (`AcerCareCenter`, `PredatorSenseService`, `AcerAgent`); auto-scans Steam, Epic, GOG, and Xbox games to apply per-game modes, fan profiles, Win-Key Lock, and lighting automatically.
+- **Auto Refresh Rate & LCD Overdrive**: Drops panel refresh rate to 60 Hz on battery, restores the highest rate on AC; toggles LCD Overdrive on supported panels.
+- **Acer OEM Debloater**: Disables heavy OEM services (such as `AcerCareCenterService`, `PredatorSenseService`, `AcerAgentService`) and can turn them back on.
+- **Per-Game Profiles**: Finds installed Steam, Epic, GOG, and Xbox games. Each game can have its own performance mode, fan mode, CPU and GPU settings, and keyboard light off, applied while it runs.
 
 ### 5. HUD Overlay & Telemetry
 <p align="center">
@@ -101,7 +102,7 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 </p>
 
 - Borderless Win32/DWM layered HUD — **no DLL injection, no Direct3D hooking**.
-- Live CPU/GPU temps, clocks, fan RPM, wattage, VRAM, ETW FPS, **1% / 0.1% lows**, and frametime graph.
+- Live CPU/GPU temps, clocks, fan RPM, wattage, VRAM, ETW FPS, and **1% lows**, with optional graphs for the sensor readings.
 
 ---
 
@@ -109,8 +110,8 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 
 | Series | Recognized Models |
 | :--- | :--- |
-| **Acer Nitro** | Nitro 5 (`AN515`), Nitro 16 (`AN16`), Nitro 17 (`AN17`), Nitro V 15 (`ANV15`), Nitro V 16 (`ANV16`, `ANV16S`) |
-| **Acer Predator** | Predator Helios (`PH16`, `PH18`, `PHN16`, `PHN16S`) |
+| **Acer Nitro** | Nitro 5 (`AN515`, `AN517`), Nitro 16 (`AN16`), Nitro 17 (`AN17`), Nitro V 15 (`ANV15`), Nitro V 16 (`ANV16`, `ANV16S`), Nitro Lite (`NL16`) |
+| **Acer Predator** | Predator Helios (`PH315`, `PH317`, `PH717`, `PH16`, `PH18`, `PHN16`, `PHN16S`) |
 | **CPUs** | Intel Core 10th–14th Gen & Core Ultra · AMD Ryzen Mobile |
 | **GPUs** | NVIDIA GeForce GTX / RTX Laptop GPUs + Intel / AMD iGPUs |
 | **Languages** | English (`en-US`), Türkçe (`tr-TR`), 简体中文 (`zh-CN`), हिन्दी (`hi-IN`), Español (`es-ES`), Français (`fr-FR`) |
@@ -129,7 +130,7 @@ Tried it on another model? Please [open an issue](https://github.com/Baran-sys/N
 
 - The HUD does not inject into or hook games.
 - Direct-EC fan control and power limits use **kernel drivers**, and an anti-cheat may block those or refuse to start a game. FACEIT is known to block PawnIO.
-- **Settings → Anti-Cheat Safe Mode** unloads these drivers. Direct-EC fan curves, 0 RPM, and driver-based power limits are unavailable while it is on.
+- **Settings → Advanced & Diagnostics → Anti-Cheat Safe Mode** unloads these drivers. Direct-EC fan curves, 0 RPM, and driver-based power limits are unavailable while it is on.
 - No tool can promise it will never be flagged. Turn Safe Mode on before playing protected games.
 
 ---
@@ -140,8 +141,8 @@ Tried it on another model? Please [open an issue](https://github.com/Baran-sys/N
    - **`NitroController.exe`** *(Recommended)* — Self-contained single-file executable, no .NET runtime required.
    - **`NitroController-FrameworkDependent.exe`** — Lightweight build for systems with [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed.
 2. Run as **Administrator** (required for WMI/EC hardware access).
-3. *(Optional)* Accept the one-click **PawnIO** prompt to unlock MSR power limits (PL1/PL2) and PROCHOT control.
-4. *(Recommended)* Open **Settings → Acer OEM Services** to disable redundant Acer background services.
+3. *(Optional)* Accept the one-click **PawnIO** prompt to unlock power limits (PL1/PL2) and PROCHOT control on Intel CPUs.
+4. *(Recommended)* In **Settings**, turn on **Show Advanced Settings**, then turn off **Acer Services** under **Advanced & Diagnostics** to disable redundant Acer background services.
 
 ---
 
@@ -177,20 +178,26 @@ No. It is an independent project, not affiliated with Acer. Acer, Nitro, Predato
 | **Nitro / Predator Key** or `Ctrl+Alt+P` | Show / hide Nitro-Controller |
 | **Nitro / Predator + `1`–`5`** | Switch performance mode (Eco / Quiet / Balanced / Performance / Turbo) |
 | **Nitro / Predator + `R`** | Toggle in-game HUD overlay |
+| `Ctrl+Shift+F5` | Switch to the next performance mode |
 | `NitroController.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Switch mode (works with or without the app running) |
-| `NitroController.exe --fan <auto\|max>` | Switch fan mode (works with or without the app running) |
-| `NitroController.exe --battery-limit <80\|100>` | Set battery charge cap (options can be combined) |
+| `NitroController.exe --fan <auto\|max\|custom>` | Switch fan mode (`custom` needs the app running) |
+| `NitroController.exe --battery-limit <80\|100>` | Set battery charge cap (works with or without the app running) |
+| `NitroController.exe --rgb <on\|off>` / `--brightness <0..100>` | Keyboard light on/off or brightness (needs the app running) |
+| `NitroController.exe --status` | Show the current state (needs the app running) |
+| `NitroController.exe --help` | List the options |
 | `NitroController.exe --minimized` / `--apply-lighting` | Start in tray / apply saved RGB |
+
+Options can be combined. The exit code is 0 on success, 1 if a command failed, and 2 if the app had to be running but was not reachable.
 
 ---
 
 ## Architecture
 
-Built with **.NET 10** and **C# 13**:
-- **`NitroController.Core`** — Hardware abstraction layer, Acer WMI & Compal Direct-EC PWM controllers, NVML/NVAPI GPU control, PawnIO MSR/SMU telemetry, SmartBoost engine, `DisplayPowerWatcher`, `FanGuardWatchdog`, fan calibration, and cubic spline solvers.
-- **`NitroController.Frontend`** — Modern WPF UI (CommunityToolkit MVVM), Windows 11 DWM Acrylic/Mica/Aero blur & WinUI 3 solid fallback, native OSD toasts & SMTC Media Flyout, and 6-language localization.
-- **`NitroController.Overlay`** — Injection-free Win32/DWM borderless HUD with ETW FPS and frametime graph.
-- **`NitroController.Tests`** — Automated MSTests covering thermal/fan/SmartBoost safety bounds, Direct-EC/WMI protocols, GPU MUX, config serialization, localization completeness, and release packaging.
+Built with **.NET 10** and **C# 14**:
+- **`NitroController.Core`** — Hardware abstraction layer, Acer WMI & Compal Direct-EC PWM controllers, NVML/NVAPI GPU control, PawnIO CPU telemetry, SmartBoost engine, `DisplayPowerWatcher`, `FanGuardHost`, fan calibration, and cubic spline solvers.
+- **`NitroController.Frontend`** — Modern WPF UI (CommunityToolkit MVVM), Windows 11 DWM Acrylic/Mica/Aero blur & solid fallback, native OSD toasts & SMTC Media Flyout, and 6-language localization.
+- **`NitroController.Overlay`** — Injection-free Win32/DWM borderless HUD with ETW FPS and sensor graphs.
+- **`NitroController.Tests`** — Automated MSTest tests covering thermal/fan/SmartBoost safety bounds, Direct-EC/WMI protocols, GPU MUX, config serialization, localization completeness, and release packaging.
 
 ---
 
