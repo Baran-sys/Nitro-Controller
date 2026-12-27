@@ -843,7 +843,8 @@ namespace NitroController.Helpers
                         pl2Enable: true,
                         tauSeconds: tau,
                         staticPl1FloorWatts: tuning.FactoryStaticCpuPl1Watts,
-                        staticPl2FloorWatts: tuning.FactoryStaticCpuPl2Watts);
+                        staticPl2FloorWatts: tuning.FactoryStaticCpuPl2Watts,
+                        restoreMsrToStaticFloor: true);
                     AppLogger.Log($"[SafeQuietIdle] Preserved factory CPU limits for 0x{userPowerMode:X2} (PL1={pl1}W, PL2={pl2}W, Tau={tau}s): ok={ok}");
                 }
             }

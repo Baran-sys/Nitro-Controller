@@ -527,4 +527,65 @@ actualError, $"Tau encoding for {seconds}s (TU={timeUnitExp}) selected 0x{encode
         Assert.AreEqual(origMsr, mock.MsrRegisters[CpuPowerLimitController.MSR_PKG_POWER_LIMIT]);
         Assert.AreEqual(0, mock.WriteMsrCallCount);
     }
+
+    private static (MockCpuDriverBackend Backend, CpuPowerLimitController Controller) MsrOnly(int pl1 = 55, int pl2 = 140)
+    {
+        var mock = new MockCpuDriverBackend();
+        mock.MsrRegisters[CpuPowerLimitController.MSR_RAPL_POWER_UNIT] = MakeUnits(3, 10);
+        mock.MsrRegisters[CpuPowerLimitController.MSR_PKG_POWER_LIMIT] = ((ulong)(pl2 * 8) << 32) | (uint)(pl1 * 8)
+            | CpuPowerLimitController.MSR_610_PL1_ENABLE_BIT | CpuPowerLimitController.MSR_610_PL2_ENABLE_BIT;
+        return (mock, new CpuPowerLimitController(mock));
+    }
+
+    [TestMethod]
+    public void MsrOnly_CustomLimitsAreClearedForTheNextMode()
+    {
+        var (mock, controller) = MsrOnly();
+        var quiet = controller.ExecuteCombinedTransaction(0, 25, 35, true, 28, 55, 140);
+        Assert.IsTrue(quiet.Success, quiet.Status);
+        Assert.Contains("lower limit of its own", quiet.Status);
+        Assert.IsTrue(controller.HasCustomMsrLimits);
+
+        Assert.IsTrue(controller.TryRestoreStaticMsrLimits(55, 140, 56, out string status), status);
+        Assert.AreEqual(55, controller.ReadMsrPowerLimits().Pl1Watts);
+        Assert.AreEqual(140, controller.ReadMsrPowerLimits().Pl2Watts);
+        Assert.IsFalse(controller.HasCustomMsrLimits);
+
+        int writes = mock.WriteMsrCallCount;
+        Assert.IsTrue(controller.TryRestoreStaticMsrLimits(55, 140, 56, out _));
+        Assert.AreEqual(writes, mock.WriteMsrCallCount, "Nothing to clear must mean no write.");
+    }
+
+    [TestMethod]
+    public void MsrOnly_LimitsSetByAnotherToolAreLeftAlone()
+    {
+        var (mock, controller) = MsrOnly(pl1: 30, pl2: 60);
+        Assert.IsTrue(controller.TryRestoreStaticMsrLimits(55, 140, 56, out _));
+        Assert.AreEqual(30, controller.ReadMsrPowerLimits().Pl1Watts);
+        Assert.AreEqual(0, mock.WriteMsrCallCount);
+    }
+
+    [TestMethod]
+    [DataRow(45, 50)] [DataRow(85, 140)]
+    public void MsrOnly_ResetWritesTheCalibratedLimitsNotThePerModeEstimate(int estimatePl1, int estimatePl2)
+    {
+        var (_, controller) = MsrOnly(pl1: 100, pl2: 160);
+        var result = controller.ExecuteCombinedTransaction(0, estimatePl1, estimatePl2, true, 56, 45, 115, restoreMsrToStaticFloor: true);
+        Assert.IsTrue(result.Success, result.Status);
+        Assert.Contains("PL1=45W, PL2=115W", result.Status);
+        Assert.AreEqual(45, controller.ReadMsrPowerLimits().Pl1Watts);
+        Assert.AreEqual(115, controller.ReadMsrPowerLimits().Pl2Watts);
+        Assert.IsFalse(controller.HasCustomMsrLimits);
+    }
+
+    [TestMethod]
+    public void MsrOnly_FailedClearKeepsAskingForIt()
+    {
+        var (mock, controller) = MsrOnly();
+        Assert.IsTrue(controller.ExecuteCombinedTransaction(0, 25, 35, true, 28, 55, 140).Success);
+        mock.FailMsrWrites = true;
+        Assert.IsFalse(controller.TryRestoreStaticMsrLimits(55, 140, 56, out string status));
+        Assert.IsFalse(string.IsNullOrEmpty(status));
+        Assert.IsTrue(controller.HasCustomMsrLimits);
+    }
 }
