@@ -1,18 +1,10 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Nitro-Controller Settings",
-  "description": "Readable Nitro-Controller schema version 2 settings. Older files are not migrated; unsupported or missing schema versions are rejected without modifying the file.",
+  "description": "Readable Nitro-Controller schema version 2 settings. Older files are not migrated; unsupported or missing schema versions are rejected without modifying the file. Sections left out are filled with defaults.",
   "type": "object",
   "required": [
-    "SchemaVersion",
-    "General",
-    "Display",
-    "Battery",
-    "Session",
-    "Tuning",
-    "Fans",
-    "Lighting",
-    "Overlay"
+    "SchemaVersion"
   ],
   "properties": {
     "SchemaVersion": {
@@ -26,28 +18,254 @@
       "properties": {
         "Language": {
           "type": "string",
-          "description": "Supported UI language code (e.g., en-US, zh-CN, hi-IN, es-ES, fr-FR).",
-          "title": "Language"
+          "description": "UI language code.",
+          "title": "Language",
+          "enum": [
+            "en-US",
+            "zh-CN",
+            "hi-IN",
+            "es-ES",
+            "fr-FR",
+            "tr-TR"
+          ],
+          "default": "en-US"
         },
         "LightTheme": {
           "type": "boolean",
           "description": "True for light UI theme, false for dark UI theme.",
-          "title": "Light Theme"
+          "title": "Light Theme",
+          "default": false
         },
         "AcerServicesDebloated": {
           "type": "boolean",
           "description": "True if Acer background services are stopped and disabled.",
-          "title": "Acer Services Debloated"
+          "title": "Acer Services Debloated",
+          "default": true
         },
         "HardwareTuningEnabled": {
           "type": "boolean",
           "description": "Enables optional driver-based tuning controls; this is not a measured hardware state.",
-          "title": "Hardware Tuning Enabled"
+          "title": "Hardware Tuning Enabled",
+          "default": false
         },
         "ShowAdvancedSettings": {
           "type": "boolean",
           "description": "True if the settings window lists the advanced settings too.",
-          "title": "Show Advanced Settings"
+          "title": "Show Advanced Settings",
+          "default": false
+        },
+        "DisableTrayIcon": {
+          "type": "boolean",
+          "default": false,
+          "title": "Disable Tray Icon",
+          "description": "Hide the system tray icon."
+        },
+        "GlassEffect": {
+          "type": "boolean",
+          "default": false,
+          "title": "Glass Effect",
+          "description": "Translucent glass effect on application windows."
+        },
+        "GlassBackdropStyle": {
+          "type": "string",
+          "enum": [
+            "Acrylic",
+            "Mica",
+            "MicaAlt",
+            "BlurBehind"
+          ],
+          "default": "Acrylic",
+          "title": "Glass Backdrop Style",
+          "description": "Backdrop used when GlassEffect is on."
+        },
+        "GlassOpacityPercent": {
+          "type": "integer",
+          "default": 35,
+          "title": "Glass Opacity Percent",
+          "description": "Stored, but this build always uses a fixed 5 percent."
+        },
+        "SmartBoostEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Smart Boost Enabled",
+          "description": "Steps CPU boost down under sustained heat and restores it when cool."
+        },
+        "SyncAllFanModes": {
+          "type": "boolean",
+          "default": false,
+          "title": "Sync All Fan Modes",
+          "description": "Save fan edits to all power modes."
+        },
+        "SyncAllTuningModes": {
+          "type": "boolean",
+          "default": false,
+          "title": "Sync All Tuning Modes",
+          "description": "Save tuning edits to all power modes."
+        },
+        "FanDiagnosticsLogEnabled": {
+          "type": "boolean",
+          "default": false,
+          "title": "Fan Diagnostics Log Enabled",
+          "description": "Write the fan diagnostic log (fanlog.csv)."
+        },
+        "AdaptiveIdlePolling": {
+          "type": "boolean",
+          "default": true,
+          "title": "Adaptive Idle Polling",
+          "description": "Poll sensors less often while the window is hidden and the laptop is cool."
+        },
+        "KeepAwakeEnabled": {
+          "type": "boolean",
+          "default": false,
+          "title": "Keep Awake Enabled",
+          "description": "Keep the system and display awake."
+        },
+        "ShowCpuTempInTray": {
+          "type": "boolean",
+          "default": false,
+          "title": "Show CPU Temp In Tray",
+          "description": "Show the CPU temperature on the tray icon."
+        },
+        "ModeFlashEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Mode Flash Enabled",
+          "description": "Flash the keyboard in the mode color after a mode switch."
+        },
+        "ModeToastPosition": {
+          "type": "string",
+          "enum": [
+            "BottomCenter",
+            "TopCenter",
+            "TopRight",
+            "BottomRight",
+            "Off"
+          ],
+          "default": "BottomCenter",
+          "title": "Mode Toast Position",
+          "description": "Position of the mode-change notification."
+        },
+        "ModeToastDurationMs": {
+          "type": "integer",
+          "minimum": 800,
+          "maximum": 5000,
+          "default": 1800,
+          "title": "Mode Toast Duration Ms",
+          "description": "How long the notification stays, in milliseconds."
+        },
+        "WindowPinned": {
+          "type": "boolean",
+          "default": false,
+          "title": "Window Pinned",
+          "description": "Keep the windows open when they lose focus."
+        },
+        "GlobalToggleShortcutEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Global Toggle Shortcut Enabled",
+          "description": "Ctrl+Alt+P shows or hides the window."
+        },
+        "GlobalModeCycleHotkeyEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Global Mode Cycle Hotkey Enabled",
+          "description": "Ctrl+Shift+F5 switches to the next power mode."
+        },
+        "ModeKeyAction": {
+          "type": "string",
+          "enum": [
+            "CycleModes",
+            "ToggleTurbo",
+            "ToggleMaxFans",
+            "ToggleMicrophone",
+            "ToggleOverlay",
+            "ToggleKeyboardLight",
+            "ToggleWindow",
+            "OpenProgram",
+            "None"
+          ],
+          "default": "CycleModes",
+          "title": "Mode Key Action",
+          "description": "What the laptop's Mode / Turbo key does."
+        },
+        "ModeKeyProgramPath": {
+          "type": "string",
+          "default": "",
+          "title": "Mode Key Program Path",
+          "description": "Program or shortcut opened when ModeKeyAction is OpenProgram."
+        },
+        "LockKeyOsdEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Lock Key Osd Enabled",
+          "description": "Show a notification for Caps Lock, Num Lock, Scroll Lock and Insert."
+        },
+        "MediaFlyoutEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Media Flyout Enabled",
+          "description": "Show the media player flyout when media keys are pressed."
+        },
+        "MediaFlyoutAutoShowOnTrackChange": {
+          "type": "boolean",
+          "default": false,
+          "title": "Media Flyout Auto Show On Track Change",
+          "description": "Also show the flyout when the track changes on its own."
+        },
+        "LastVerifiedHardwareFingerprint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "title": "Last Verified Hardware Fingerprint",
+          "description": "Written by the app after its startup hardware check."
+        },
+        "AntiCheatSafeMode": {
+          "type": "boolean",
+          "default": false,
+          "title": "Anti Cheat Safe Mode",
+          "description": "Do not use kernel drivers (PawnIO, Direct-EC)."
+        },
+        "CustomModeKeyHidHex": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "title": "Custom Mode Key Hid Hex",
+          "description": "Learned HID report of the Mode / Turbo key."
+        },
+        "CustomModeKeyScanCode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "title": "Custom Mode Key Scan Code",
+          "description": "Learned keyboard scan code of the Mode / Turbo key."
+        },
+        "CustomModeKeyVkCode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "title": "Custom Mode Key Vk Code",
+          "description": "Learned virtual-key code of the Mode / Turbo key."
+        },
+        "AutomationEnabled": {
+          "type": "boolean",
+          "default": false,
+          "title": "Automation Enabled",
+          "description": "Run the automation rules."
+        },
+        "AutomationRules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AutomationRule"
+          },
+          "title": "Automation Rules"
         }
       },
       "title": "General"
@@ -58,7 +276,38 @@
         "AutoRefreshRate": {
           "type": "boolean",
           "description": "Automatic 60Hz switch on battery.",
-          "title": "Auto Refresh Rate"
+          "title": "Auto Refresh Rate",
+          "default": false
+        },
+        "LcdOverdriveEnabled": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "title": "Lcd Overdrive Enabled",
+          "description": "LCD Overdrive preference of the internal panel. Null leaves the firmware setting."
+        },
+        "PerMonitorRefreshRates": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "AcRefreshRateHz": {
+                "type": "integer",
+                "default": 0,
+                "title": "Ac Refresh Rate Hz",
+                "description": "0 leaves the Windows setting."
+              },
+              "AutoDropOnBattery": {
+                "type": "boolean",
+                "default": true,
+                "title": "Auto Drop On Battery"
+              }
+            }
+          },
+          "title": "Per Monitor Refresh Rates",
+          "description": "Stored, but not used by this build."
         }
       },
       "title": "Display"
@@ -68,7 +317,12 @@
       "properties": {
         "UsbPowerOffChargingCutoffPercent": {
           "type": "integer",
-          "enum": [0, 10, 20, 30],
+          "enum": [
+            0,
+            10,
+            20,
+            30
+          ],
           "default": 0,
           "title": "USB Power-Off Charging Battery Cutoff",
           "description": "0 disables USB charging while off. Otherwise charge attached devices until laptop battery reaches 10, 20 or 30 percent. Supported USB port only."
@@ -82,7 +336,22 @@
         "BatteryEnergySaver": {
           "type": "boolean",
           "description": "Automatic Windows energy saver toggle when on battery.",
-          "title": "Battery Energy Saver"
+          "title": "Battery Energy Saver",
+          "default": false
+        },
+        "AutoDowngradeOnPowerLoss": {
+          "type": "boolean",
+          "default": false,
+          "title": "Auto Downgrade On Power Loss",
+          "description": "Switch Turbo or Performance to Balanced when AC power is lost, and back when it returns."
+        },
+        "HibernateAfterBatteryMinutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 240,
+          "default": 0,
+          "title": "Hibernate After Battery Minutes",
+          "description": "Hibernate after this many minutes of sleep on battery: 0 is off, otherwise 5-240. Values of 1-4 are treated as 5."
         }
       },
       "title": "Battery"
@@ -100,7 +369,8 @@
             6
           ],
           "description": "0 = Quiet, 1 = Balanced, 4 = Performance, 5 = Turbo, 6 = Eco.",
-          "title": "Active Power Mode"
+          "title": "Active Power Mode",
+          "default": 1
         },
         "AcPowerMode": {
           "type": "integer",
@@ -111,7 +381,8 @@
             5,
             6
           ],
-          "title": "Ac Power Mode"
+          "title": "AC Power Mode",
+          "default": 1
         },
         "BatteryPowerMode": {
           "type": "integer",
@@ -122,7 +393,8 @@
             5,
             6
           ],
-          "title": "Battery Power Mode"
+          "title": "Battery Power Mode",
+          "default": 6
         },
         "GpuModePreference": {
           "type": "integer",
@@ -132,7 +404,8 @@
             2
           ],
           "description": "0 = Integrated, 1 = Dynamic/Optimus, 2 = Discrete.",
-          "title": "GPU Mode Preference"
+          "title": "GPU Mode Preference",
+          "default": 1
         }
       },
       "title": "Session"
@@ -171,7 +444,8 @@
         "ApplyProchotOffset": {
           "type": "boolean",
           "description": "Include the global PROCHOT offset when applying tuning. False leaves it untouched.",
-          "title": "Apply PROCHOT Offset"
+          "title": "Apply PROCHOT Offset",
+          "default": false
         },
         "ProchotOffsetCelsius": {
           "type": [
@@ -207,6 +481,73 @@
           "maximum": 999,
           "description": "Hardware default GPU power limit in Watts detected via NVML or factory calibration. Null until captured once. Valid range matches GpuPowerBaseline / GpuPowerLimitConfiguration (1-999 W).",
           "title": "GPU Base Power Watts"
+        },
+        "WindowsPowerModeOverride": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "enum": [
+            0,
+            1,
+            2,
+            null
+          ],
+          "default": null,
+          "title": "Windows Power Mode Override",
+          "description": "Reserved. The app uses the value of each profile, not this one."
+        },
+        "EnableCpuPowerLimitControl": {
+          "type": "boolean",
+          "default": true,
+          "title": "Enable CPU Power Limit Control",
+          "description": "Master switch for CPU power limits in all modes."
+        },
+        "EnableGpuPowerLimitControl": {
+          "type": "boolean",
+          "default": true,
+          "title": "Enable GPU Power Limit Control",
+          "description": "Master switch for GPU power limits in all modes."
+        },
+        "EnableGpuOverclockingControl": {
+          "type": "boolean",
+          "default": true,
+          "title": "Enable GPU Overclocking Control",
+          "description": "Master switch for GPU clock offsets in all modes."
+        },
+        "EnableCpuBoostTuningControl": {
+          "type": "boolean",
+          "default": true,
+          "title": "Enable CPU Boost Tuning Control",
+          "description": "Master switch for the CPU boost policy in all modes."
+        },
+        "FactoryTjMaxCelsius": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "title": "Factory Tj Max Celsius",
+          "description": "CPU Tj-Max read from the processor during calibration."
+        },
+        "FactoryStaticCpuPl1Watts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 5,
+          "maximum": 300,
+          "title": "Factory Static CPU Pl1 Watts",
+          "description": "Global CPU PL1 captured during calibration. Set together with PL2."
+        },
+        "FactoryStaticCpuPl2Watts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 5,
+          "maximum": 300,
+          "title": "Factory Static CPU Pl2 Watts",
+          "description": "Global CPU PL2 captured during calibration; at least PL1."
         }
       },
       "title": "Tuning"
@@ -225,14 +566,20 @@
           "title": "Firmware Fan Mode Override"
         },
         "HardOverrideCpuTempC": {
-          "type": ["integer", "null"],
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 75,
           "maximum": 100,
           "default": null,
           "title": "CPU Hard Override Temperature (°C)"
         },
         "HardOverrideGpuTempC": {
-          "type": ["integer", "null"],
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 68,
           "maximum": 95,
           "default": null,
@@ -257,6 +604,30 @@
         "Turbo": {
           "$ref": "#/definitions/ModeFanCurve",
           "title": "Turbo"
+        },
+        "Calibration": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FanCalibration"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Calibration",
+          "description": "Written by Calibrate Fans. Null until calibrated."
+        },
+        "DirectEcVerification": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/DirectEcVerification"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Direct EC Verification",
+          "description": "Written by the app after a passed Direct-EC check. Do not edit by hand."
         }
       },
       "title": "Fans"
@@ -271,67 +642,146 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 100,
-              "title": "Brightness"
+              "title": "Brightness",
+              "default": 100
             },
             "Speed": {
               "type": "integer",
               "minimum": 0,
               "maximum": 100,
-              "title": "Speed"
+              "title": "Speed",
+              "default": 50
             },
             "BacklightTimeoutSeconds": {
               "type": "integer",
               "minimum": 0,
               "maximum": 120,
-              "title": "Backlight Timeout Seconds"
+              "title": "Backlight Timeout Seconds",
+              "default": 30,
+              "description": "Seconds without input before the backlight turns off; 0 never turns it off."
             },
             "BacklightTimeoutBatterySeconds": {
               "type": "integer",
               "minimum": -1,
               "maximum": 120,
-              "title": "Backlight Timeout Battery Seconds"
+              "title": "Backlight Timeout Battery Seconds",
+              "default": -1,
+              "description": "The same while on battery; -1 uses the AC value."
             },
             "TurnOffOnBattery": {
               "type": "boolean",
-              "title": "Turn Off On Battery"
+              "title": "Turn Off On Battery",
+              "default": false
             },
             "SelectedColorHex": {
               "type": "string",
-              "title": "Selected Color Hex"
+              "title": "Selected Color Hex",
+              "default": "#00AEC7"
             },
             "SelectedZone": {
               "type": "integer",
               "minimum": 1,
               "maximum": 4,
-              "title": "Selected Zone"
+              "title": "Selected Zone",
+              "default": 1
             },
             "SyncZones": {
               "type": "boolean",
-              "title": "Sync Zones"
+              "title": "Sync Zones",
+              "default": false
             },
             "Zone1ColorHex": {
               "type": "string",
-              "title": "Zone1 Color Hex"
+              "title": "Zone 1 Color Hex",
+              "default": "#00AEC7"
             },
             "Zone2ColorHex": {
               "type": "string",
-              "title": "Zone2 Color Hex"
+              "title": "Zone 2 Color Hex",
+              "default": "#00AEC7"
             },
             "Zone3ColorHex": {
               "type": "string",
-              "title": "Zone3 Color Hex"
+              "title": "Zone 3 Color Hex",
+              "default": "#00E5FF"
             },
             "Zone4ColorHex": {
               "type": "string",
-              "title": "Zone4 Color Hex"
+              "title": "Zone 4 Color Hex",
+              "default": "#00E5FF"
             },
             "EffectTag": {
               "type": "string",
-              "title": "Effect Tag"
+              "title": "Effect Tag",
+              "default": "MODE"
             },
             "PresetTheme": {
               "type": "string",
-              "title": "Preset Theme"
+              "title": "Preset Theme",
+              "default": "Mode"
+            },
+            "Direction": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "default": null,
+              "title": "Direction",
+              "description": "Effect direction code."
+            },
+            "PowerModeColors": {
+              "type": "object",
+              "maxProperties": 32,
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^#[0-9A-Fa-f]{6}$"
+              },
+              "title": "Power Mode Colors",
+              "description": "Colors per operating mode; keys are hex mode bytes: 00 Quiet, 01 Balanced, 04 Performance, 05 Turbo, 06 Eco."
+            },
+            "TurnOffWithDisplay": {
+              "type": "boolean",
+              "default": false,
+              "title": "Turn Off With Display",
+              "description": "Turn the keyboard light off with the display."
+            },
+            "Zone1Brightness": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 100,
+              "title": "Zone 1 Brightness",
+              "description": "Used when SyncZones is false."
+            },
+            "Zone2Brightness": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 100,
+              "title": "Zone 2 Brightness",
+              "description": "Used when SyncZones is false."
+            },
+            "Zone3Brightness": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 100,
+              "title": "Zone 3 Brightness",
+              "description": "Used when SyncZones is false."
+            },
+            "Zone4Brightness": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "default": 100,
+              "title": "Zone 4 Brightness",
+              "description": "Used when SyncZones is false."
+            },
+            "IsOff": {
+              "type": "boolean",
+              "default": false,
+              "title": "Is Off",
+              "description": "Keyboard light off; the saved effect and colors are kept."
             }
           },
           "title": "Keyboard"
@@ -341,34 +791,68 @@
           "properties": {
             "Enabled": {
               "type": "boolean",
-              "title": "Enabled"
+              "title": "Enabled",
+              "default": true
             },
             "Mode": {
               "type": "integer",
-              "title": "Mode"
+              "title": "Mode",
+              "default": 4,
+              "description": "1 = Static, 2 = Breathing, 3 = Neon Wave, 4 = Mode."
             },
             "ColorHex": {
               "type": "string",
-              "title": "Color Hex"
+              "title": "Color Hex",
+              "default": "#00AEC7"
             },
             "Brightness": {
               "type": "integer",
               "minimum": 0,
               "maximum": 100,
-              "title": "Brightness"
+              "title": "Brightness",
+              "default": 100
             },
             "Speed": {
               "type": "integer",
               "minimum": 0,
               "maximum": 100,
-              "title": "Speed"
+              "title": "Speed",
+              "default": 50
             },
             "SyncWithKeyboard": {
               "type": "boolean",
-              "title": "Sync With Keyboard"
+              "title": "Sync With Keyboard",
+              "default": false
             }
           },
           "title": "Cover"
+        },
+        "ModeBrightness": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 100,
+          "title": "Mode Brightness",
+          "description": "Brightness of Mode lighting."
+        },
+        "PowerModeColors": {
+          "type": "object",
+          "maxProperties": 32,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "title": "Power Mode Colors",
+          "description": "Shared colors for Mode lighting on every device. Colors per operating mode; keys are hex mode bytes: 00 Quiet, 01 Balanced, 04 Performance, 05 Turbo, 06 Eco."
+        },
+        "Devices": {
+          "type": "object",
+          "maxProperties": 128,
+          "additionalProperties": {
+            "$ref": "#/definitions/DeviceLighting"
+          },
+          "title": "Devices",
+          "description": "Saved settings of other detected lighting devices, keyed by device."
         }
       },
       "title": "Lighting"
@@ -376,33 +860,48 @@
     "Overlay": {
       "type": "object",
       "properties": {
+        "Theme": {
+          "type": "string",
+          "enum": [
+            "Dark",
+            "White"
+          ],
+          "default": "Dark",
+          "title": "Theme",
+          "description": "Choosing another theme in the app resets the colors, both opacities and the background shading."
+        },
         "Enabled": {
           "type": "boolean",
-          "title": "Enabled"
+          "title": "Enabled",
+          "default": false
         },
         "ShowFps": {
           "type": "boolean",
-          "title": "Show Fps"
+          "title": "Show FPS",
+          "default": true
         },
         "ScalePercent": {
           "type": "integer",
           "minimum": 50,
           "maximum": 200,
-          "title": "Scale Percent"
+          "title": "Scale Percent",
+          "default": 100
         },
         "BackgroundOpacityPercent": {
           "type": "integer",
           "minimum": 0,
           "maximum": 100,
           "title": "Background Opacity Percent",
-          "description": "Overlay background opacity: 0 is transparent, 100 is opaque."
+          "description": "Overlay background opacity: 0 is transparent, 100 is opaque.",
+          "default": 50
         },
         "TextOpacityPercent": {
           "type": "integer",
           "minimum": 0,
           "maximum": 100,
           "title": "Text Opacity Percent",
-          "description": "Overlay text opacity: 0 is transparent, 100 is opaque."
+          "description": "Overlay text opacity: 0 is transparent, 100 is opaque.",
+          "default": 100
         },
         "PositionHorizontal": {
           "type": "string",
@@ -411,7 +910,8 @@
             "Center",
             "Right"
           ],
-          "title": "Position Horizontal"
+          "title": "Position Horizontal",
+          "default": "Left"
         },
         "PositionVertical": {
           "type": "string",
@@ -420,19 +920,31 @@
             "Center",
             "Bottom"
           ],
-          "title": "Position Vertical"
+          "title": "Position Vertical",
+          "default": "Top"
         },
         "Anchor": {
           "type": "integer",
-          "title": "Anchor"
+          "title": "Anchor",
+          "default": -1,
+          "enum": [
+            -1,
+            0,
+            1,
+            2,
+            3
+          ],
+          "description": "Corner used when a position is empty: 0 top left, 1 top right, 2 bottom left, 3 bottom right, -1 unset."
         },
         "OffsetX": {
           "type": "integer",
-          "title": "OffsetX"
+          "title": "Offset X",
+          "default": 10
         },
         "OffsetY": {
           "type": "integer",
-          "title": "OffsetY"
+          "title": "Offset Y",
+          "default": 10
         },
         "Slots": {
           "type": "array",
@@ -441,21 +953,54 @@
             "properties": {
               "CpuMetric": {
                 "type": "string",
-                "title": "CPU Metric"
+                "title": "CPU Metric",
+                "enum": [
+                  "None",
+                  "Temperature",
+                  "Fan Speed",
+                  "Usage",
+                  "Active Clock",
+                  "Effective Clock",
+                  "Voltage",
+                  "VID",
+                  "CPU VID",
+                  "Power",
+                  "Power Limit",
+                  "PL1",
+                  "PL2",
+                  "Memory",
+                  "Memory Speed"
+                ],
+                "default": "None"
               },
               "GpuMetric": {
                 "type": "string",
-                "title": "GPU Metric"
+                "title": "GPU Metric",
+                "enum": [
+                  "None",
+                  "Temperature",
+                  "Hotspot",
+                  "Hotspot Temperature",
+                  "Memory Temperature",
+                  "Fan Speed",
+                  "Usage",
+                  "Clock",
+                  "Active Clock",
+                  "Voltage",
+                  "Power",
+                  "Power Limit",
+                  "PerfCap Reason",
+                  "Memory",
+                  "Memory Speed"
+                ],
+                "default": "None"
               },
               "ShowGraph": {
                 "type": "boolean",
-                "title": "Show Graph"
+                "title": "Show Graph",
+                "default": false
               }
-            },
-            "required": [
-              "CpuMetric",
-              "GpuMetric"
-            ]
+            }
           },
           "title": "Slots"
         },
@@ -463,53 +1008,95 @@
           "type": "string",
           "pattern": "^#[0-9A-Fa-f]{6}$",
           "default": "#000000",
-          "description": "JSON-only RGB color; edit with Nitro-Controller closed."
+          "description": "RGB color without a control of its own in the app; edit with Nitro-Controller closed.",
+          "title": "Background Color Hex"
         },
         "CpuTextColorHex": {
           "type": "string",
           "pattern": "^#[0-9A-Fa-f]{6}$",
           "default": "#FFFFFF",
-          "description": "JSON-only RGB color; edit with Nitro-Controller closed."
+          "description": "RGB color without a control of its own in the app; edit with Nitro-Controller closed.",
+          "title": "CPU Text Color Hex"
         },
         "GpuTextColorHex": {
           "type": "string",
           "pattern": "^#[0-9A-Fa-f]{6}$",
           "default": "#FFFFFF",
-          "description": "JSON-only RGB color; edit with Nitro-Controller closed."
+          "description": "RGB color without a control of its own in the app; edit with Nitro-Controller closed.",
+          "title": "GPU Text Color Hex"
         },
         "CpuGraphColorHex": {
           "type": "string",
           "pattern": "^#[0-9A-Fa-f]{6}$",
           "default": "#2C7CB4",
-          "description": "JSON-only RGB color; edit with Nitro-Controller closed."
+          "description": "RGB color without a control of its own in the app; edit with Nitro-Controller closed.",
+          "title": "CPU Graph Color Hex"
         },
         "GpuGraphColorHex": {
           "type": "string",
           "pattern": "^#[0-9A-Fa-f]{6}$",
           "default": "#3AAA54",
-          "description": "JSON-only RGB color; edit with Nitro-Controller closed."
+          "description": "RGB color without a control of its own in the app; edit with Nitro-Controller closed.",
+          "title": "GPU Graph Color Hex"
         },
         "CornerRadiusPixels": {
           "type": "integer",
           "minimum": 0,
           "maximum": 16,
           "default": 6,
-          "description": "JSON-only corner radius in base overlay pixels; 0 gives square corners. Scales with overlay size."
+          "description": "Corner radius in base overlay pixels; 0 gives square corners. Scales with overlay size.",
+          "title": "Corner Radius Pixels"
         },
         "GraphLineWidthPixels": {
           "type": "number",
           "minimum": 0.5,
           "maximum": 4,
           "default": 1.5,
-          "description": "JSON-only graph stroke width in screen pixels."
+          "description": "JSON-only graph stroke width in screen pixels.",
+          "title": "Graph Line Width Pixels"
         },
         "ShowBackgroundShading": {
           "type": "boolean",
           "default": false,
-          "description": "JSON-only subtle top highlight and bottom shading."
+          "description": "JSON-only subtle top highlight and bottom shading.",
+          "title": "Show Background Shading"
         }
       },
       "title": "Overlay"
+    },
+    "WindowsPowerModeOverride": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "enum": [
+        0,
+        1,
+        2,
+        null
+      ],
+      "default": null,
+      "title": "Windows Power Mode Override",
+      "description": "Reserved. The app uses the WindowsPowerModeOverride of each Tuning profile, not this one."
+    },
+    "Games": {
+      "type": "object",
+      "properties": {
+        "Enabled": {
+          "type": "boolean",
+          "default": false,
+          "title": "Enabled",
+          "description": "Apply game profiles automatically."
+        },
+        "Profiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/GameProfile"
+          },
+          "title": "Profiles"
+        }
+      },
+      "title": "Games"
     }
   },
   "definitions": {
@@ -597,11 +1184,13 @@
         },
         "ApplyCpuLimits": {
           "type": "boolean",
-          "title": "Apply CPU Limits"
+          "title": "Apply CPU Limits",
+          "default": false
         },
         "ApplyGpuLimits": {
           "type": "boolean",
-          "title": "Apply GPU Limits"
+          "title": "Apply GPU Limits",
+          "default": false
         },
         "PlatformPowerOffsetWatts": {
           "title": "Platform power offset (W)",
@@ -639,7 +1228,67 @@
         "ApplyGpuClockOffsets": {
           "type": "boolean",
           "title": "Apply GPU Clock Offsets",
-          "description": "Whether custom GPU clock offsets are applied for this mode."
+          "description": "Whether custom GPU clock offsets are applied for this mode.",
+          "default": false
+        },
+        "WindowsPowerModeOverride": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "enum": [
+            0,
+            1,
+            2,
+            null
+          ],
+          "default": null,
+          "title": "Windows Power Mode Override",
+          "description": "Windows power mode: 0 = Best Power Efficiency, 1 = Balanced, 2 = Best Performance. Null chooses automatically."
+        },
+        "ApplyCpuBoost": {
+          "type": "boolean",
+          "default": false,
+          "title": "Apply CPU Boost",
+          "description": "Apply CpuBoostMode in this mode, independently of the power limits."
+        },
+        "GpuRuntimeLimitWatts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "title": "GPU Runtime Limit Watts",
+          "description": "Optional GPU power target in watts. The Tuning window does not set it."
+        },
+        "ApplyGpuClockLock": {
+          "type": "boolean",
+          "default": false,
+          "title": "Apply GPU Clock Lock",
+          "description": "Apply the GPU frequency ceiling. Used only on laptops without the Acer GPU profile table."
+        },
+        "GpuClockLockWatts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "title": "GPU Clock Lock Watts",
+          "description": "Target watts the frequency ceiling is estimated from. The app offers 35-140 W; this is not an enforced power limit."
+        },
+        "GpuFrequencyCeilingMhz": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "title": "GPU Frequency Ceiling Mhz",
+          "description": "Highest GPU core clock in MHz. Takes priority over GpuClockLockWatts."
+        },
+        "GpuThermalTargetCelsius": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "title": "GPU Thermal Target Celsius",
+          "description": "NVIDIA thermal throttle target. Limited to the range the driver reports; null keeps the driver default."
         }
       }
     },
@@ -653,19 +1302,23 @@
             1,
             2
           ],
-          "title": "Control Mode"
+          "title": "Control Mode",
+          "default": 0,
+          "description": "0 = Auto, 1 = Max, 2 = Custom."
         },
         "RampUpSeconds": {
           "type": "integer",
           "minimum": 0,
           "maximum": 10,
-          "title": "Ramp Up Seconds"
+          "title": "Ramp Up Seconds",
+          "default": 2
         },
         "RampDownSeconds": {
           "type": "integer",
           "minimum": 0,
           "maximum": 10,
-          "title": "Ramp Down Seconds"
+          "title": "Ramp Down Seconds",
+          "default": 4
         },
         "CooldownDwellSeconds": {
           "type": "integer",
@@ -674,15 +1327,94 @@
           "default": 3,
           "title": "Cooldown Dwell Seconds"
         },
+        "HysteresisCelsius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "default": 2,
+          "title": "Hysteresis Celsius",
+          "description": "Temperature drop needed before a fan slows down."
+        },
+        "IdleStopHysteresisCelsius": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15,
+          "default": 0,
+          "title": "Idle Stop Hysteresis Celsius",
+          "description": "Separate drop before returning to silent idle; 0 uses HysteresisCelsius."
+        },
+        "MinRpmFloor": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4000,
+          "default": 1800,
+          "title": "Min Rpm Floor",
+          "description": "Lowest speed held by manual control."
+        },
+        "UseEcAutoBelowMin": {
+          "type": "boolean",
+          "default": true,
+          "title": "Use Ec Auto Below Min",
+          "description": "Hand the fan to the firmware when the curve goes below MinRpmFloor."
+        },
+        "SafeQuietIdleBase": {
+          "type": "boolean",
+          "default": true,
+          "title": "Safe Quiet Idle Base",
+          "description": "Step the firmware mode down while idle in the stronger modes."
+        },
+        "AllowZeroRpmSilentIdle": {
+          "type": "boolean",
+          "default": false,
+          "title": "Allow Zero Rpm Silent Idle",
+          "description": "Allow stopped fans at idle where calibration verified it."
+        },
+        "UseDirectEcFanControl": {
+          "type": "boolean",
+          "default": false,
+          "title": "Use Direct Ec Fan Control",
+          "description": "Use Direct-EC fan control. Works only on verified hardware."
+        },
+        "AcousticFanBalancing": {
+          "type": "boolean",
+          "default": false,
+          "title": "Acoustic Fan Balancing",
+          "description": "Raise the slower fan to share cooling and trim peak noise."
+        },
+        "Cpu": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/FanCurvePoint"
+          },
+          "title": "CPU Curve",
+          "description": "CPU fan curve: temperature to RPM. RPM may not fall as the temperature rises; the app raises lower values."
+        },
+        "Gpu": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/FanCurvePoint"
+          },
+          "title": "GPU Curve",
+          "description": "GPU fan curve: temperature to RPM. RPM may not fall as the temperature rises; the app raises lower values."
+        },
         "Stages": {
-          "type": "array",
+          "type": [
+            "array",
+            "null"
+          ],
           "minItems": 1,
           "maxItems": 12,
           "items": {
             "$ref": "#/definitions/FanStage"
           },
           "title": "Stages",
-          "description": "Only reachable stages are stored, including the final plateau; 127 disables that sensor transition."
+          "description": "Older stage table. Read only when neither Cpu nor Gpu has points, and removed at the next fan save."
         }
       }
     },
@@ -690,28 +1422,593 @@
       "type": "object",
       "properties": {
         "CpuTempC": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 0,
           "maximum": 127,
           "title": "CPU temperature threshold (°C)"
         },
         "GpuTempC": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 0,
           "maximum": 127,
           "title": "GPU temperature threshold (°C)"
         },
         "CpuDutyPercent": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 0,
           "maximum": 100,
           "title": "CPU Duty Percent"
         },
         "GpuDutyPercent": {
-          "type": "integer",
+          "type": [
+            "integer",
+            "null"
+          ],
           "minimum": 0,
           "maximum": 100,
           "title": "GPU Duty Percent"
+        }
+      },
+      "description": "Older stage format, read for migration only."
+    },
+    "FanCurvePoint": {
+      "type": "object",
+      "properties": {
+        "TempC": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 100,
+          "title": "Temperature (°C)"
+        },
+        "Rpm": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10000,
+          "title": "Fan speed (RPM)"
+        }
+      }
+    },
+    "SingleFanCalibration": {
+      "type": "object",
+      "properties": {
+        "StopThresholdDuty": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "title": "Stop Threshold Duty"
+        },
+        "MinStableDuty": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "title": "Min Stable Duty"
+        },
+        "MinStableRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Min Stable Rpm"
+        },
+        "MinQuietDuty": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "title": "Min Quiet Duty"
+        },
+        "MinQuietRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Min Quiet Rpm"
+        },
+        "BlackoutMaxDuty": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "title": "Blackout Max Duty"
+        },
+        "EcAutoBaselineRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Ec Auto Baseline Rpm"
+        },
+        "MaxRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Max Rpm"
+        },
+        "Points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "Duty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100,
+                "title": "Duty Percent"
+              },
+              "Rpm": {
+                "type": "integer",
+                "minimum": 0,
+                "title": "RPM"
+              }
+            }
+          },
+          "title": "Points"
+        }
+      }
+    },
+    "FanCalibration": {
+      "type": "object",
+      "properties": {
+        "Cpu": {
+          "$ref": "#/definitions/SingleFanCalibration",
+          "title": "CPU"
+        },
+        "Gpu": {
+          "$ref": "#/definitions/SingleFanCalibration",
+          "title": "GPU"
+        },
+        "CalibratedAtUtc": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "title": "Calibrated At Utc"
+        },
+        "RecommendedIdleEcMode": {
+          "type": "integer",
+          "enum": [
+            0,
+            1,
+            6
+          ],
+          "default": 1,
+          "title": "Recommended Idle Ec Mode",
+          "description": "0 = Quiet, 1 = Balanced, 6 = Eco."
+        },
+        "QuietAutoCpuRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Quiet Auto CPU Rpm"
+        },
+        "QuietAutoGpuRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Quiet Auto GPU Rpm"
+        },
+        "BalancedAutoCpuRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Balanced Auto CPU Rpm"
+        },
+        "BalancedAutoGpuRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Balanced Auto GPU Rpm"
+        },
+        "EcoAutoCpuRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Eco Auto CPU Rpm"
+        },
+        "EcoAutoGpuRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Eco Auto GPU Rpm"
+        },
+        "ManualZeroCpuRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Manual Zero CPU Rpm"
+        },
+        "ManualZeroGpuRpm": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Manual Zero GPU Rpm"
+        },
+        "PreferManualZeroIdle": {
+          "type": "boolean",
+          "title": "Prefer Manual Zero Idle"
+        },
+        "ManualZeroStopsFans": {
+          "type": "boolean",
+          "title": "Manual Zero Stops Fans",
+          "description": "True when both fans were seen to stop at manual 0%."
+        }
+      }
+    },
+    "DirectEcVerification": {
+      "type": "object",
+      "properties": {
+        "ProfileId": {
+          "type": "string",
+          "title": "Profile Id"
+        },
+        "ModelName": {
+          "type": "string",
+          "title": "Model Name"
+        },
+        "BaseBoardProduct": {
+          "type": "string",
+          "title": "Base Board Product"
+        },
+        "BiosVersion": {
+          "type": "string",
+          "title": "Bios Version"
+        },
+        "EcVersion": {
+          "type": "string",
+          "title": "Ec Version"
+        },
+        "MmioBase": {
+          "type": "integer",
+          "minimum": 0,
+          "title": "Mmio Base"
+        },
+        "MaxDirectLevel": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "title": "Max Direct Level"
+        },
+        "ZeroRpmVerified": {
+          "type": "boolean",
+          "title": "Zero Rpm Verified"
+        },
+        "VerifiedAtUtc": {
+          "type": "string",
+          "format": "date-time",
+          "title": "Verified At Utc"
+        }
+      }
+    },
+    "DeviceLighting": {
+      "type": "object",
+      "properties": {
+        "Mode": {
+          "type": "integer",
+          "default": -2,
+          "title": "Mode",
+          "description": "-2 follows the operating mode; other values are the device's own effect numbers."
+        },
+        "Brightness": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 100,
+          "title": "Brightness"
+        },
+        "Speed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 50,
+          "title": "Speed"
+        },
+        "AnimationSpeedLevel": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 65535,
+          "default": null,
+          "title": "Animation Speed Level",
+          "description": "The device's own speed level. Null uses Speed."
+        },
+        "Direction": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 5,
+          "default": null,
+          "title": "Direction"
+        },
+        "ColorHex": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "default": "#00AEC7",
+          "title": "Color Hex"
+        },
+        "IndividualColors": {
+          "type": "boolean",
+          "default": false,
+          "title": "Individual Colors"
+        },
+        "SyncLeds": {
+          "type": "boolean",
+          "default": false,
+          "title": "Sync Leds"
+        },
+        "RandomColors": {
+          "type": "boolean",
+          "default": false,
+          "title": "Random Colors"
+        },
+        "LedColors": {
+          "type": "object",
+          "maxProperties": 1024,
+          "propertyNames": {
+            "pattern": "^[0-9]{1,4}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "title": "Led Colors",
+          "description": "Colors keyed by LED index (0-4095)."
+        },
+        "PowerModeColors": {
+          "type": "object",
+          "maxProperties": 32,
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "title": "Power Mode Colors",
+          "description": "Colors per operating mode; keys are hex mode bytes: 00 Quiet, 01 Balanced, 04 Performance, 05 Turbo, 06 Eco."
+        },
+        "SyncWithKeyboard": {
+          "type": "boolean",
+          "default": false,
+          "title": "Sync With Keyboard",
+          "description": "Follow the keyboard color and brightness."
+        }
+      }
+    },
+    "AutomationRule": {
+      "type": "object",
+      "properties": {
+        "Id": {
+          "type": "string",
+          "title": "Id",
+          "description": "Unique rule id."
+        },
+        "Name": {
+          "type": "string",
+          "title": "Name"
+        },
+        "Enabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Enabled"
+        },
+        "Trigger": {
+          "type": "string",
+          "enum": [
+            "AcConnected",
+            "BatteryPower",
+            "ExternalMonitorConnected",
+            "TimeWindow",
+            "ProcessRunning"
+          ],
+          "title": "Trigger"
+        },
+        "TriggerParameter": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "title": "Trigger Parameter",
+          "description": "TimeWindow: start-end, for example 22:00-07:00. ProcessRunning: process names separated by comma or semicolon."
+        },
+        "Action": {
+          "type": "string",
+          "enum": [
+            "SetPowerMode",
+            "SetRefreshRate",
+            "SetRgbEnabled",
+            "SetRgbBrightness",
+            "SetFanMode",
+            "SleepDgpu"
+          ],
+          "title": "Action"
+        },
+        "ActionParameter": {
+          "type": "string",
+          "default": "",
+          "title": "Action Parameter",
+          "description": "SetPowerMode: mode name or code. SetRefreshRate: Hz. SetRgbEnabled: on or off. SetRgbBrightness: 0-100. SetFanMode: Auto, Max or Custom."
+        },
+        "Priority": {
+          "type": "integer",
+          "default": 0,
+          "title": "Priority",
+          "description": "When several rules start together, higher priority runs first."
+        }
+      }
+    },
+    "GameProfile": {
+      "type": "object",
+      "properties": {
+        "ExecutablePath": {
+          "type": "string",
+          "title": "Executable Path",
+          "description": "Full path of the game executable."
+        },
+        "DisplayName": {
+          "type": "string",
+          "title": "Display Name"
+        },
+        "PowerMode": {
+          "type": "integer",
+          "enum": [
+            0,
+            1,
+            4,
+            5,
+            6
+          ],
+          "default": 5,
+          "title": "Power Mode",
+          "description": "0 = Quiet, 1 = Balanced, 4 = Performance, 5 = Turbo, 6 = Eco."
+        },
+        "Enabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Enabled"
+        },
+        "ApplyCpuLimits": {
+          "type": "boolean",
+          "default": false,
+          "title": "Apply CPU Limits"
+        },
+        "CpuPl1Watts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 5,
+          "maximum": 300,
+          "title": "CPU Pl1 Watts"
+        },
+        "CpuPl2Watts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 5,
+          "maximum": 300,
+          "title": "CPU Pl2 Watts"
+        },
+        "TauSeconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 449,
+          "title": "Tau Seconds",
+          "description": "Named CpuTurboTimeLimitSeconds in the Tuning profiles."
+        },
+        "ApplyGpuLimits": {
+          "type": "boolean",
+          "default": false,
+          "title": "Apply GPU Limits"
+        },
+        "GpuPowerWatts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "title": "GPU Power Watts",
+          "description": "GPU target, used only when the three offsets below are not all set."
+        },
+        "GpuDeltaWatts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100,
+          "multipleOf": 5,
+          "title": "GPU Delta Watts",
+          "description": "Named GpuPowerOffsetWatts in the Tuning profiles."
+        },
+        "GpuDynamicBoostWatts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 25,
+          "multipleOf": 5,
+          "title": "GPU Dynamic Boost Watts"
+        },
+        "PlatformPowerOffsetWatts": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100,
+          "multipleOf": 5,
+          "title": "Platform Power Offset Watts"
+        },
+        "ApplyCpuBoost": {
+          "type": "boolean",
+          "default": false,
+          "title": "Apply CPU Boost"
+        },
+        "CpuBoostMode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 6,
+          "title": "CPU Boost Mode"
+        },
+        "FanControlModeOverride": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "Default",
+            "Auto",
+            "Max",
+            "Custom",
+            null
+          ],
+          "default": null,
+          "title": "Fan Control Mode Override",
+          "description": "Null keeps the fan setting of the power mode."
+        },
+        "GpuThermalTargetCelsius": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "title": "GPU Thermal Target Celsius"
+        },
+        "RefreshRateHz": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null,
+          "title": "Refresh Rate Hz",
+          "description": "Stored, but not used by this build."
+        },
+        "LcdOverdriveOverride": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "title": "Lcd Overdrive Override"
+        },
+        "DtsPresetKey": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "title": "Dts Preset Key",
+          "description": "DTS preset key, for example APO4-Game1."
+        },
+        "KeyboardLightingOff": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "title": "Keyboard Lighting Off"
         }
       }
     }
