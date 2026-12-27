@@ -24,5 +24,8 @@ public enum FanOverrideReason
     SensorFailsafe,
 
     /// <summary>External EC contention / stale sensor latency held fans at the highest recent safe temperature.</summary>
-    EcStaleSafe
+    EcStaleSafe,
+
+    /// <summary>The curve asks for 0 RPM, but the laptop is too warm to stop the fans, so they turn slowly.</summary>
+    WarmIdle
 }

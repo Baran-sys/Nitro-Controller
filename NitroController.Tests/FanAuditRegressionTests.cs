@@ -693,6 +693,7 @@ public class FanAuditRegressionTests
         Assert.IsFalse(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
         CollectionAssert.Contains(hw.Calls, "directEc:15/15");
         CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto");
+        Assert.AreEqual(FanOverrideReason.WarmIdle, vm.ActiveFanOverrideReason, "The window must say why the fans turn.");
 
         // 4. Drops to 63C -> inside 61..65C hysteresis band, stays at gentle floor (does not oscillate to 0/0).
         hw.Calls.Clear();
@@ -715,6 +716,7 @@ public class FanAuditRegressionTests
         }
         Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
         CollectionAssert.Contains(hw.Calls, "directEc:0/0");
+        Assert.AreEqual(FanOverrideReason.Curve, vm.ActiveFanOverrideReason);
 
         // 6. A really hot reading does not wait.
         Warm(86, 1);

@@ -187,6 +187,7 @@ public partial class MainViewModel
         FanOverrideReason.Emergency => "Thermal Emergency",
         FanOverrideReason.SensorFailsafe => "Sensor Failsafe",
         FanOverrideReason.EcStaleSafe => "EC Contention Safe",
+        FanOverrideReason.WarmIdle => NitroController.Frontend.Services.LocalizationService.Translate("Too Warm for 0 RPM"),
         _ => reason.ToString()
     };
 
@@ -1267,6 +1268,8 @@ public partial class MainViewModel
 
                     if (cpu == 0 && gpu == 0)
                     {
+                        if (!_directEcZeroRpmAllowed && _directEcOverrideActive)
+                            SetActiveFanOverrideReasonLocked(FanOverrideReason.WarmIdle);
                         if (allowZeroHere)
                         {
                             ApplyDirectEcLevelsLocked(0, 0, mode, telemetry, cal, nowUtc);

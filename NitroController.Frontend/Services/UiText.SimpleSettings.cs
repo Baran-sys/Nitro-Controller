@@ -103,6 +103,12 @@ internal static partial class UiText
             hi: "तापमान सीमाएँ, सीधा नियंत्रण",
             es: "Límites de temperatura, control directo",
             fr: "Limites de température, contrôle direct");
+        AddAll("Too Warm for 0 RPM",
+            tr: "0 RPM için fazla sıcak",
+            zh: "温度过高，无法停转",
+            hi: "0 RPM के लिए बहुत गर्म",
+            es: "Demasiado caliente para 0 RPM",
+            fr: "Trop chaud pour 0 tr/min");
         AddAll("Calibration",
             tr: "Kalibrasyon",
             zh: "校准",
