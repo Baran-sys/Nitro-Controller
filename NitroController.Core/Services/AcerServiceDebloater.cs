@@ -231,6 +231,16 @@ namespace NitroController.Core.Services
                 .ToList();
         }
 
+        /// <summary>
+        /// What the setting shows. With no Acer service installed there is nothing left to disable, which must not
+        /// turn "enabled" back into "disabled".
+        /// </summary>
+        public static bool IsShownAsDisabled(bool wantsDisabled) =>
+            IsShownAsDisabled(wantsDisabled, GetAllAcerServiceNames().Any(IsServiceInstalled), AreAllServicesDisabled());
+
+        internal static bool IsShownAsDisabled(bool wantsDisabled, bool anyInstalled, bool allDisabled) =>
+            allDisabled && (wantsDisabled || anyInstalled);
+
         public static bool AreAllServicesDisabled()
         {
             var allNames = GetAllAcerServiceNames();

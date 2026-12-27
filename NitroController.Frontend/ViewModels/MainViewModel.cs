@@ -338,7 +338,7 @@ namespace NitroController.Frontend.ViewModels
                     {
                         try { AcerServiceDebloater.StopAndDisableAll(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                     }
-                    bool acerDisabled = AcerServiceDebloater.AreAllServicesDisabled();
+                    bool acerDisabled = AcerServiceDebloater.IsShownAsDisabled(cfg.General.AcerServicesDebloated);
                     _dispatcher.InvokeAsync(() =>
                     {
                         if (_disposed)

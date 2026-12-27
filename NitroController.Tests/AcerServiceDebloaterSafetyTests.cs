@@ -63,6 +63,30 @@ public sealed class AcerServiceDebloaterSafetyTests
     }
 
     [TestMethod]
+    [DataRow(false, false, true, false)] // NitroSense uninstalled: "enabled" used to turn itself off again here.
+    [DataRow(true, false, true, true)]
+    [DataRow(false, true, true, true)]
+    [DataRow(true, true, false, false)]
+    public void ShownState_KeepsTheChoice_WhenNoAcerServiceIsInstalled(bool wants, bool installed, bool allDisabled, bool shown) =>
+        Assert.AreEqual(shown, AcerServiceDebloater.IsShownAsDisabled(wants, installed, allDisabled));
+
+    [TestMethod]
+    public void SavingTheSession_DoesNotReplaceTheChoice()
+    {
+        var config = NitroController.Core.Configuration.ConfigurationService.Instance;
+        bool before = config.GetCurrent().General.AcerServicesDebloated;
+        config.Update(c => c.General.AcerServicesDebloated = false);
+        try
+        {
+            using var vm = new NitroController.Frontend.ViewModels.MainViewModel(new MockHardwareService());
+            vm.IsAcerServicesDebloated = true; // What the live check may put on screen.
+            vm.PersistSessionSettings();
+            Assert.IsFalse(config.GetCurrent().General.AcerServicesDebloated);
+        }
+        finally { config.Update(c => c.General.AcerServicesDebloated = before); }
+    }
+
+    [TestMethod]
     public void TaskWithoutAProgram_IsAcersOnlyInAcersFolder()
     {
         Assert.IsTrue(AcerServiceDebloater.IsAcerTask(@"\Acer\Launch", [], _ => null));

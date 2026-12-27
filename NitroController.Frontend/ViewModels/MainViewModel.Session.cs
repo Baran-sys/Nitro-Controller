@@ -250,7 +250,6 @@ namespace NitroController.Frontend.ViewModels
                     cfg.Session.ActivePowerMode = (byte)ActivePowerMode;
                     cfg.Display.AutoRefreshRate = IsAutoRefreshRateEnabled;
                     cfg.Battery.ChargeLimitEnabled = IsBatteryLimitEnabled;
-                    cfg.General.AcerServicesDebloated = IsAcerServicesDebloated;
                     cfg.General.DisableTrayIcon = IsTrayIconDisabled;
                     cfg.General.GlassEffect = IsGlassEffectEnabled;
                     cfg.General.GlassBackdropStyle = ThemeManager.FormatGlassBackdropMode(ThemeManager.ParseGlassBackdropMode(SelectedGlassBackdropStyle));
