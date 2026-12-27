@@ -121,6 +121,15 @@ public sealed class CoreServicesRegressionTests
     }
 
     [TestMethod]
+    public void Sanitizer_KeepsTheModel_WhenThePcIsNamedAfterIt()
+    {
+        string text = DiagnosticReportSanitizer.Sanitize(
+            @"Nitro-Controller on Nitro AN515-58, C:\Users\acer\file", userName: "acer", machineName: "NITRO");
+        StringAssert.StartsWith(text, "Nitro-Controller on Nitro AN515-58, ");
+        Assert.DoesNotContain("acer", text);
+    }
+
+    [TestMethod]
     public void Import_OfAnUnrelatedJsonFile_KeepsTheCurrentSettings()
     {
         var service = new ConfigurationService(Path.Combine(_dir, "nitro-controller.json"));

@@ -16,6 +16,19 @@ public static partial class DiagnosticReportSanitizer
     private static readonly string? CachedUserName = TryGetEnv(() => Environment.UserName);
     private static readonly string? CachedMachineName = TryGetEnv(() => Environment.MachineName);
 
+    /// <summary>
+    /// PCs and accounts are often named after the laptop. Such a name points to nobody, and hiding it would
+    /// blank the model and this app's own name all over the report.
+    /// </summary>
+    private static readonly HashSet<string> GenericNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Acer", "Nitro", "Predator", "Nitro-Controller", "NitroController", "PreySense",
+        "Windows", "Desktop", "Laptop", "Notebook", "Admin", "Administrator", "User"
+    };
+
+    private static bool IsPersonalName([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name.Length >= 3 && !GenericNames.Contains(name);
+
     public static string Sanitize(
         string? input,
         string? userName = null,
@@ -46,10 +59,10 @@ public static partial class DiagnosticReportSanitizer
         text = SerialIdentifierRegex().Replace(text, "$1" + Redacted);
         text = GuidRegex().Replace(text, Redacted);
 
-        if (!string.IsNullOrWhiteSpace(resolvedUser) && resolvedUser.Length >= 3)
+        if (IsPersonalName(resolvedUser))
             text = Regex.Replace(text, $@"(?<![A-Za-z0-9_]){Regex.Escape(resolvedUser)}(?![A-Za-z0-9_])", Redacted, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-        if (!string.IsNullOrWhiteSpace(resolvedMachine) && resolvedMachine.Length >= 3)
+        if (IsPersonalName(resolvedMachine))
             text = Regex.Replace(text, $@"(?<![A-Za-z0-9_]){Regex.Escape(resolvedMachine)}(?![A-Za-z0-9_])", Redacted, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         return text;
