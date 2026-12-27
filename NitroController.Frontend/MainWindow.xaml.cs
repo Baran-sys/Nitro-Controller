@@ -45,6 +45,7 @@ namespace NitroController.Frontend
                     viewModel.SetMainWindowTelemetryVisible(IsVisible && WindowState != WindowState.Minimized);
             }
             StateChanged += (_, _) => SyncMainWindowTelemetry();
+            WindowPlacement.KeepGrowthOnScreen(this);
             IsVisibleChanged += (_, _) =>
             {
                 SyncMainWindowTelemetry();
@@ -376,6 +377,7 @@ namespace NitroController.Frontend
             {
                 window = new TWindow { Owner = this, DataContext = DataContext, ShowInTaskbar = false };
                 _toolWindows.Add(typeof(TWindow), window);
+                WindowPlacement.KeepGrowthOnScreen(window);
                 window.Activated += (_, _) => _lastActiveWindow = window;
                 window.Closing += (_, _) => GuardToolWindowClose();
                 window.Closed += (_, _) =>

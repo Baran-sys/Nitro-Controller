@@ -19,7 +19,6 @@ public partial class MediaFlyoutWindow : Window
     private const int WsExNoActivate = 0x08000000;
     private const int WmMouseActivate = 0x0021;
     private const int MaNoActivate = 3;
-    private const uint MonitorDefaultToNearest = 2;
     private const double TopLeftMarginDips = 16.0;
     private const double CornerRadiusDips = 8.0;
     private const uint SwpNoMove = 0x0002;
@@ -309,19 +308,17 @@ public partial class MediaFlyoutWindow : Window
             return;
 
         var handle = new WindowInteropHelper(this).Handle;
-        if (handle == IntPtr.Zero)
+        if (handle == IntPtr.Zero || !WindowPlacement.TryGetBounds(handle, out var bounds))
             return;
 
         uint dpi = GetDpiForWindow(handle);
         double scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        int physX = (int)Math.Round(Left * scale);
-        int physY = (int)Math.Round(Top * scale);
         int physW = Math.Max(1, (int)Math.Round(ActualWidth * scale));
         int physH = Math.Max(1, (int)Math.Round(ActualHeight * scale));
         float radiusPx = (float)(CornerRadiusDips * scale);
 
         _compositionBackdrop.ShowAt(
-            physX, physY, physW, physH,
+            bounds.Left, bounds.Top, physW, physH,
             radiusPx,
             ThemeManager.IsLightTheme,
             overlayHwnd: handle,
@@ -344,21 +341,8 @@ public partial class MediaFlyoutWindow : Window
                             mainWindow.WindowState != WindowState.Minimized
             ? new WindowInteropHelper(mainWindow).Handle
             : nint.Zero;
-        if (targetHandle == nint.Zero)
-            targetHandle = new WindowInteropHelper(this).Handle;
-
-        nint monitor = MonitorFromWindow(targetHandle, MonitorDefaultToNearest);
-        var monitorInfo = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (monitor == nint.Zero || !GetMonitorInfo(monitor, ref monitorInfo))
-            return;
-
-        uint dpi = GetDpiForWindow(targetHandle);
-        double scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        double workLeft = monitorInfo.WorkArea.Left / scale;
-        double workTop = monitorInfo.WorkArea.Top / scale;
-
-        Left = workLeft + TopLeftMarginDips;
-        Top = workTop + TopLeftMarginDips;
+        WindowPlacement.PlaceOverlay(this, targetHandle, static area =>
+            new PixelPoint(area.Work.Left + area.Px(TopLeftMarginDips), area.Work.Top + area.Px(TopLeftMarginDips)));
     }
 
     private void OnHideTimerTick(object? sender, EventArgs e)
@@ -448,36 +432,11 @@ public partial class MediaFlyoutWindow : Window
         _sessionService?.SkipNext();
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MonitorInfo
-    {
-        public int Size;
-        public NativeRect Monitor;
-        public NativeRect WorkArea;
-        public uint Flags;
-    }
-
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(nint windowHandle, int index);
 
     [DllImport("user32.dll")]
     private static extern int SetWindowLong(nint windowHandle, int index, int newLong);
-
-    [DllImport("user32.dll")]
-    private static extern nint MonitorFromWindow(nint windowHandle, uint flags);
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo monitorInfo);
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint windowHandle);

@@ -36,8 +36,8 @@ namespace NitroController.Frontend.Views
                 _verificationTimer.Stop();
                 SetVerificationText(string.Empty);
             };
-            MaxHeight = SystemParameters.WorkArea.Height - 40;
-            TuningScroll.MaxHeight = Math.Max(1, MaxHeight - 292);
+            LimitHeight(SystemParameters.WorkArea.Height);
+            Services.WindowPlacement.TrackWorkAreaHeight(this, LimitHeight);
             Loaded += ModeSettingsWindow_Loaded;
             foreach (string name in MainViewModel.CpuBoostModeNames)
                 DropdownCpuBoost.Items.Add(name);
@@ -53,6 +53,12 @@ namespace NitroController.Frontend.Views
                 DropdownCpuBoost.SelectionChanged -= CpuBoostDropdown_Changed;
                 DropdownWindowsPowerMode.SelectionChanged -= WindowsPowerModeDropdown_Changed;
             };
+        }
+
+        private void LimitHeight(double workAreaHeight)
+        {
+            MaxHeight = Math.Max(400, workAreaHeight - 40);
+            TuningScroll.MaxHeight = MaxHeight - 292;
         }
 
         private void SetVerificationText(string text, Brush? foreground = null)

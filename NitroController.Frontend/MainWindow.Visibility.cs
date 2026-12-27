@@ -83,6 +83,7 @@ public partial class MainWindow
                     Services.FluentWindowAnimator.PrepareWindowEnter(this, fromOffsetYDips: 14.0, fromScale: 0.975);
                     Services.WindowSystemShadow.SuppressBorderNow(this);
                     Show();
+                    Services.WindowPlacement.BringBackIfUnreachable(this);
                     Services.WindowSystemShadow.SuppressBorderNow(this);
                     Services.FluentWindowAnimator.AnimateWindowEnter(this, fromOffsetYDips: 14.0, fromScale: 0.975, durationMs: 205);
                     _ = Services.UpdateCheckService.TryPromptPendingUpdateAsync();
@@ -103,6 +104,7 @@ public partial class MainWindow
                             Services.FluentWindowAnimator.PrepareWindowEnter(window, fromOffsetYDips: 12.0, fromScale: 0.98);
                             Services.WindowSystemShadow.SuppressBorderNow(window);
                             window.Show();
+                            Services.WindowPlacement.BringBackIfUnreachable(window);
                             Services.WindowSystemShadow.SuppressBorderNow(window);
                             Services.FluentWindowAnimator.AnimateWindowEnter(window, fromOffsetYDips: 12.0, fromScale: 0.98, durationMs: 195);
                         }

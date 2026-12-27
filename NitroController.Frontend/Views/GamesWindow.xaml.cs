@@ -13,8 +13,8 @@ public partial class GamesWindow : Window
     public GamesWindow()
     {
         InitializeComponent();
-        MaxHeight = Math.Max(400, SystemParameters.WorkArea.Height - 48);
-        UpdateScrollLimit();
+        LimitHeight(SystemParameters.WorkArea.Height);
+        Services.WindowPlacement.TrackWorkAreaHeight(this, LimitHeight);
         Loaded += (_, _) => UpdateScrollLimit();
         DataContextChanged += (_, _) =>
         {
@@ -24,6 +24,12 @@ public partial class GamesWindow : Window
             LoadGameControls();
         };
         Closed += (_, _) => { if (_viewModel is not null) _viewModel.PropertyChanged -= ViewModelChanged; };
+    }
+
+    private void LimitHeight(double workAreaHeight)
+    {
+        MaxHeight = Math.Max(400, workAreaHeight - 48);
+        UpdateScrollLimit();
     }
 
     private void UpdateScrollLimit()
