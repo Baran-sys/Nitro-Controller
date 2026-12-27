@@ -21,6 +21,7 @@ namespace NitroController.Frontend.ViewModels
         [ObservableProperty] private bool _isLcdOverdriveSupported = false;
         [ObservableProperty] private bool _isLcdOverdriveEnabled = false;
         private bool _updatingLcdOverdrive;
+        private readonly Services.LatestRequest _lcdOverdriveRequests = new();
 
         // DTS:X Ultra / Acer TrueHarmony (DTS APO4)
         [ObservableProperty] private bool _isDtsInstalled = false;
@@ -107,18 +108,20 @@ namespace NitroController.Frontend.ViewModels
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Display.LcdOverdriveEnabled = value);
             }
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
-            _ = Task.Run(() =>
+            _ = SetLcdOverdriveAsync(value);
+        }
+
+        private async Task SetLcdOverdriveAsync(bool value)
+        {
+            // One at a time, so quick clicks cannot leave the panel on an older choice than the switch shows.
+            var (isNewest, ok) = await _lcdOverdriveRequests.RunAsync(() =>
             {
-                bool ok = _hw.SetLcdOverdrive(value);
-                if (!ok)
-                {
-                    _dispatcher.BeginInvoke(() =>
-                    {
-                        RefreshLcdOverdriveState();
-                        DiagnosticMessage = "Could not apply LCD Overdrive.";
-                    });
-                }
-            });
+                try { return _hw.SetLcdOverdrive(value); }
+                catch (Exception ignored) { AppLogger.Ignored(ignored); return false; }
+            }).ConfigureAwait(false);
+            if (!isNewest || ok || _disposed) return;
+            RefreshLcdOverdriveState(); // Slow firmware calls: stay off the UI thread.
+            _ = _dispatcher.BeginInvoke(() => DiagnosticMessage = "Could not apply LCD Overdrive.");
         }
 
         [RelayCommand]
