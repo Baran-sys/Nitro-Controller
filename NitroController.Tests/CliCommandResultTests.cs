@@ -119,6 +119,27 @@ public class CliCommandResultTests
         finally { FanCurveStorage.Save(0x01, original); }
     });
 
+    [TestMethod]
+    public void Status_ShowsTheFanLoopsTemperatures_WhileTheWindowIsHidden() => RunWithDispatcher(async () =>
+    {
+        TelemetryCoordinator.Reset();
+        try
+        {
+            TelemetryCoordinator.ConfigureSampler(
+                fullSampler: null,
+                fanOnlySampler: () => new TelemetrySnapshot { IsValid = true, CpuTemp = 62, GpuTemp = null, ThermalTimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp() });
+            TelemetryCoordinator.SetDemand(TelemetryDemand.FanController, true);
+            TelemetryCoordinator.Poll();
+            Assert.AreEqual(62, TelemetryCoordinator.GetFanTemperaturesSnapshot().CpuTemp);
+
+            var vm = new MainViewModel(new SwitchableHardware());
+            string status = await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.Status, null, null));
+            StringAssert.Contains(status, "CPU=62°C");
+            StringAssert.Contains(status, $"GPU={vm.GpuTemperatureText}", "A sleeping GPU has no temperature.");
+        }
+        finally { TelemetryCoordinator.Reset(); }
+    });
+
     /// <summary>CLI commands are marshalled to the UI dispatcher, so it must be pumping during the test.</summary>
     private static void RunWithDispatcher(Func<Task> body)
     {

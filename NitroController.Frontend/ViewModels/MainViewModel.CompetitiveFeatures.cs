@@ -139,7 +139,11 @@ namespace NitroController.Frontend.ViewModels
                     switch (cmd.Kind)
                     {
                         case CliCommandKind.Status:
-                            return $"Mode={PowerModeName} Fan={GetActiveFanControlModeLabel()} CPU={CpuTemperatureText} GPU={GpuTemperatureText} RGB={(IsKeyboardLightingOff ? "Off" : "On")} Brightness={RgbBrightness}%";
+                            // The window's own texts are empty while it is hidden, which is when scripts ask.
+                            var temperatures = TelemetryCoordinator.GetFanTemperaturesSnapshot();
+                            string cpuText = temperatures.CpuTemp > 0 ? $"{temperatures.CpuTemp}°C" : CpuTemperatureText;
+                            string gpuText = temperatures.GpuTemp > 0 ? $"{temperatures.GpuTemp}°C" : GpuTemperatureText;
+                            return $"Mode={PowerModeName} Fan={GetActiveFanControlModeLabel()} CPU={cpuText} GPU={gpuText} RGB={(IsKeyboardLightingOff ? "Off" : "On")} Brightness={RgbBrightness}%";
 
                         case CliCommandKind.SetMode:
                         {
@@ -167,7 +171,7 @@ namespace NitroController.Frontend.ViewModels
                             string fanMode = string.IsNullOrWhiteSpace(cmd.Value) ? "Auto" : cmd.Value.Trim();
                             return await ApplyQuickFanModeAsync(fanMode)
                                 ? $"OK: Fan={fanMode}"
-                                : $"ERROR: Fan={fanMode} was saved but could not be applied.";
+                                : $"ERROR: Fan={fanMode} could not be set.";
                         }
 
                         case CliCommandKind.SetRgb:
