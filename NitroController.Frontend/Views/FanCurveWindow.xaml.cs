@@ -310,6 +310,9 @@ public partial class FanCurveWindow : Window
         // The end of a running curve test would restore its fan settings in the middle of the calibration.
         if (_testCurveActive)
             await StopTestCurveAndRevertAsync();
+        // A second click can start the calibration while the test is being ended.
+        if (_applying || _calibrationCts != null)
+            return;
 
         _calibrationCts = new CancellationTokenSource();
         SetApplying(true);
