@@ -215,8 +215,8 @@ namespace NitroController.Frontend.ViewModels
                 bool applied = await ApplyModeSwitchCoreAsync(toApply);
                 lock (ModeSwitchSync)
                 {
-                    if (applied)
-                        _lastAppliedHardwareMode = toApply;
+                    // After a failed switch the mode the laptop is in is not known, so the next one is never skipped.
+                    _lastAppliedHardwareMode = applied ? toApply : (byte)0xFF;
                     if (_pendingHardwareMode == toApply)
                         _pendingHardwareMode = 0xFF;
                 }
@@ -297,8 +297,7 @@ namespace NitroController.Frontend.ViewModels
                     bool morePending;
                     lock (ModeSwitchSync)
                     {
-                        if (applied)
-                            _lastAppliedHardwareMode = toApply;
+                        _lastAppliedHardwareMode = applied ? toApply : (byte)0xFF;
                         if (_pendingHardwareMode == toApply)
                         {
                             _pendingHardwareMode = 0xFF;
@@ -408,8 +407,7 @@ namespace NitroController.Frontend.ViewModels
                 bool applied = await ApplyModeSwitchCoreAsync(mode, applyCustomLimits);
                 lock (ModeSwitchSync)
                 {
-                    if (applied)
-                        _lastAppliedHardwareMode = mode;
+                    _lastAppliedHardwareMode = applied ? mode : (byte)0xFF;
                     _pendingHardwareMode = 0xFF;
                     _modeSwitchCooldownActive = false;
                 }

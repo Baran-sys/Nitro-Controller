@@ -14,10 +14,16 @@ public class CliCommandResultTests
         public bool AcceptMode = true;
         public bool AcceptFans = true;
         private byte _mode = 0x01;
+        public bool ChangesModeAnyway;
+        public byte Mode => _mode;
 
         bool IHardwareService.SetPowerMode(byte mode)
         {
-            if (!AcceptMode) return false;
+            if (!AcceptMode)
+            {
+                if (ChangesModeAnyway) _mode = mode;
+                return false;
+            }
             _mode = mode;
             return true;
         }
@@ -46,6 +52,26 @@ public class CliCommandResultTests
         Assert.AreEqual("OK: Mode=Performance", await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.SetMode, "Performance", null)));
         Assert.AreEqual("OK: Mode=Quiet", await vm.ExecuteCliCommandAsync(new CliCommand(CliCommandKind.SetMode, "Quiet", null)));
         Assert.AreEqual((byte)0x00, vm.ActivePowerMode);
+    });
+
+    [TestMethod]
+    public void ClickingTheOldMode_AfterAFailedSwitch_WritesItAgain() => RunWithDispatcher(async () =>
+    {
+        var hw = new SwitchableHardware();
+        var vm = new MainViewModel(hw);
+        Assert.IsTrue(await vm.ApplyModeSwitchAsync(0x00));
+
+        // The switch is reported as failed, but the laptop did leave the old mode.
+        hw.AcceptMode = false;
+        hw.ChangesModeAnyway = true;
+        await vm.SetModeAsync((byte)0x04);
+        Assert.AreEqual((byte)0x04, hw.Mode);
+        hw.AcceptMode = true;
+
+        await vm.SetModeAsync((byte)0x00);
+        for (int i = 0; i < 60 && hw.Mode != 0x00; i++) await Task.Delay(100);
+
+        Assert.AreEqual((byte)0x00, hw.Mode);
     });
 
     [TestMethod]

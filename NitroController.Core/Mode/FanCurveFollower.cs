@@ -305,6 +305,7 @@ public sealed class FanCurveFollower
             AutoExitStreak = 0;
 
             PrevManualDuty = 0;
+            LastDutyChangeMs = 0;
             PrevMeasuredRpm = -1;
             PrevPrevMeasuredRpm = -1;
             DropWindowActive = false;
@@ -1532,7 +1533,7 @@ public sealed class FanCurveFollower
         if (steadyStatePiTrim && !dutyStillRampingUp && !wasEcAuto && state.PrevManualDuty > 0 && dtSec > 0.0)
         {
             // Close to the target one step at a time, or the right step between two others is skipped.
-            if (isCalibrated && Math.Abs(error) < DutySettleMaxErrorRpm)
+            if (isCalibrated && !hardOverride && Math.Abs(error) < DutySettleMaxErrorRpm)
                 maxTrimStep = 1;
             finalDuty = Math.Clamp(
                 finalDuty,

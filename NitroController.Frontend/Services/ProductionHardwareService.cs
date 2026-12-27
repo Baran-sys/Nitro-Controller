@@ -20,7 +20,8 @@ namespace NitroController.Frontend.Services
         private NitroController.Core.Hardware.CompalDirectEcFanController? _directEcFans;
         private bool _directEcAttempted;
         private const int DirectEcRetryDelayMs = 30_000;
-        private int _directEcRetriesLeft = 3;
+        private const int DirectEcRetries = 3;
+        private int _directEcRetriesLeft = DirectEcRetries;
         private long _directEcRetryAt = long.MaxValue;
         private bool _directEcWmiClearedOnce;
         private int _directEcVerificationsInFlight;
@@ -483,6 +484,7 @@ namespace NitroController.Frontend.Services
                 _directEcFans?.Dispose();
                 _directEcFans = null;
                 _directEcAttempted = false;
+                _directEcRetriesLeft = DirectEcRetries;
                 _directEcWmiClearedOnce = false;
                 NitroController.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode(enabled);
                 return true;
