@@ -813,14 +813,17 @@ namespace NitroController.Frontend.ViewModels
                 {
                     bool success = StartupTaskService.SetStartupEnabled(enable);
                     // Create already verifies XML readback; a successful delete is serialized with repair.
-                    return (success, enabled: success ? enable : StartupTaskService.IsStartupEnabled());
+                    return (success, enabled: success ? enable : StartupTaskService.IsStartupEnabled(),
+                        replaceable: success && enable && StartupTaskService.IsStartupExeReplaceable());
                 });
                 if (_disposed) return;
                 IsRunOnStartupEnabled = result.enabled;
                 bool success = result.success && result.enabled == enable;
                 if (success)
                 {
-                    DiagnosticMessage = enable ? "Run on Startup: Enabled (Elevated Task)" : "Run on Startup: Disabled";
+                    DiagnosticMessage = !enable ? "Run on Startup: Disabled"
+                        : result.replaceable ? LocalizationService.Translate(UiText.StartupFromReplaceableFolderEn)
+                        : "Run on Startup: Enabled (Elevated Task)";
                 }
                 else
                 {
