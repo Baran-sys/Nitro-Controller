@@ -101,4 +101,6 @@ Verified on live `Nitro AN515-58` / `Jimny_ADH` / `BIOS V2.21` / `EC 2.12` via `
   - Below-factory-Auto (`15/79`, `INIT=0`): `GPU = 1,463 RPM (15/79)` (below factory 1,800 RPM floor!)
   - True 0 RPM stop (`0/79`, `INIT=0`): **`CPU = 0 RPM (0/79)`**, **`GPU = 0 RPM (0/79)`**, `CTMP = 49 °C`
   - Clean `RestoreAuto()` (`INIT=1`): EC immediately resumed Auto control (`24/79`, `25/79`) with zero glitch.
-* Production safety enforcement in `CompalDirectEcFanController` + `MainViewModel`: opt-in toggle (`UseDirectEcFanControl`, default `false`), 5-gate hardware qualification (`AN515-58` + `Jimny_ADH` + `EC 2.12` + `ECMM @ 0xFE0B0800` + `DistinctNonTrivial`), thermal emergency restore (`CPU >= 88 °C` / `GPU >= 82 °C`), suspend (`PowerModes.Suspend`), app exit (`Dispose` + `ProcessExit`), and calibration/mode-switch auto-restore.
+* Production safety enforcement in `CompalDirectEcFanController` + `MainViewModel`: opt-in toggle (`UseDirectEcFanControl`, default `false`), 5-gate hardware qualification (`AN515-58` + `Jimny_ADH` + `EC 2.12` + `ECMM @ 0xFE0B0800` + `DistinctNonTrivial`), thermal emergency restore (`CPU >= 100 °C`, or the GPU hard override temperature), suspend (`PowerModes.Suspend`), app exit (`Dispose` + `ProcessExit`), and calibration/mode-switch auto-restore.
+
+**Since this research:** the code also lists EC 2.10 and 2.14 of the `AN515-58` and several other Compal models. Those stay off until a self-test passes on the laptop itself. See [Custom fans](fan_control.md#0-rpm-and-direct-ec).
