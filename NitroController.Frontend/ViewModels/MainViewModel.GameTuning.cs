@@ -27,6 +27,12 @@ public partial class MainViewModel
     internal Func<GameGpuProfile, DriverTuningResult>? GameGpuProfileRestorer { get; set; }
     internal Func<byte, Task<bool>>? GameModeSwitcher { get; set; }
 
+    // The game window hides the sections that are switched off here, since a game would ignore them.
+    public bool EnableCpuPowerLimitControl => CurrentTuningConfig.EnableCpuPowerLimitControl;
+    public bool EnableGpuPowerLimitControl => CurrentTuningConfig.EnableGpuPowerLimitControl;
+    public bool EnableCpuBoostTuningControl => CurrentTuningConfig.EnableCpuBoostTuningControl;
+    private TuningConfig CurrentTuningConfig => (TuningConfigurationReader?.Invoke() ?? TuningStore.GetCurrent()).Tuning;
+
     internal bool TryCreateGameTuningPlan(GameProfile game, out GameTuningPlan plan, out string status)
     {
         plan = default;

@@ -278,6 +278,8 @@ public class GameTuningTests
         config.Tuning.EnableCpuPowerLimitControl = false;
         config.Tuning.EnableGpuPowerLimitControl = false;
         config.Tuning.EnableCpuBoostTuningControl = false;
+        Assert.IsFalse(vm.EnableCpuPowerLimitControl || vm.EnableGpuPowerLimitControl || vm.EnableCpuBoostTuningControl,
+            "The game window must hide the sections that are switched off.");
         config.Tuning.FactoryDefaults.Clear();
         var game = Game(); game.CpuPl1Watts = -1; game.GpuPowerWatts = -1; game.CpuBoostMode = 100;
         vm.GameGpuProfileReader = _ => throw new AssertFailedException("Disabled GPU section must not read hardware.");
