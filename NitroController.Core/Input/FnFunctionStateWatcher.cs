@@ -31,9 +31,11 @@ public sealed class FnFunctionStateWatcher : IDisposable
     private CoreAudioInterop.IMMDevice? _micDevice;
     private CoreAudioInterop.IAudioEndpointVolume? _micEndpointVolume;
     private MicVolumeCallback? _micCallback;
+    private DefaultMicrophoneChanges? _micChanges;
+    private readonly object _micGate = new();
     private bool _hasMicBaseline;
     private bool _lastMicMuted;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public event Action<FnFunctionKind, bool>? StateChanged;
 
@@ -48,7 +50,7 @@ public sealed class FnFunctionStateWatcher : IDisposable
                 TryReadTouchpadEnabled,
                 _cts.Token));
 
-            _ = Task.Run(AttachCoreAudioMicCallback);
+            _ = Task.Run(StartMicrophoneWatch);
         }
     }
 
@@ -189,59 +191,98 @@ public sealed class FnFunctionStateWatcher : IDisposable
         }
     }
 
-    private void AttachCoreAudioMicCallback()
+    private void StartMicrophoneWatch()
+    {
+        lock (_micGate)
+        {
+            if (_disposed) return;
+            try
+            {
+                _audioEnumerator = (CoreAudioInterop.IMMDeviceEnumerator)new CoreAudioInterop.MMDeviceEnumeratorClass();
+                var changes = new DefaultMicrophoneChanges(() => Task.Run(AttachToDefaultMicrophone));
+                if (_audioEnumerator.RegisterEndpointNotificationCallback(changes) == 0)
+                    _micChanges = changes;
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+        AttachToDefaultMicrophone();
+    }
+
+    /// <summary>Listens to the microphone Windows uses now, in place of the one before it.</summary>
+    private void AttachToDefaultMicrophone()
+    {
+        lock (_micGate)
+        {
+            DetachMicrophoneLocked();
+            if (_disposed || _audioEnumerator is null) return;
+            try
+            {
+                if (_audioEnumerator.GetDefaultAudioEndpoint(CoreAudioInterop.ECapture, CoreAudioInterop.EConsole, out _micDevice) != 0
+                    || _micDevice is null)
+                    return;
+
+                Guid iid = CoreAudioInterop.IidIAudioEndpointVolume;
+                if (_micDevice.Activate(ref iid, CoreAudioInterop.CLSCTX_ALL, IntPtr.Zero, out object obj) != 0)
+                {
+                    DetachMicrophoneLocked();
+                    return;
+                }
+                _micEndpointVolume = obj as CoreAudioInterop.IAudioEndpointVolume;
+                if (_micEndpointVolume is null)
+                {
+                    CoreAudioInterop.SafeReleaseComObject(obj);
+                    DetachMicrophoneLocked();
+                    return;
+                }
+
+                // Another microphone with another mute state is not a key press, so it only sets the baseline.
+                _hasMicBaseline = _micEndpointVolume.GetMute(out bool muted) == 0;
+                _lastMicMuted = muted;
+
+                var callback = new MicVolumeCallback(OnCoreAudioMicNotify);
+                if (_micEndpointVolume.RegisterControlChangeNotify(callback) == 0)
+                    _micCallback = callback;
+                else
+                    DetachMicrophoneLocked();
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Ignored(ex);
+                DetachMicrophoneLocked();
+            }
+        }
+    }
+
+    private void DetachMicrophoneLocked()
     {
         try
         {
-            var enumerator = (CoreAudioInterop.IMMDeviceEnumerator)new CoreAudioInterop.MMDeviceEnumeratorClass();
-            int hr = enumerator.GetDefaultAudioEndpoint(CoreAudioInterop.ECapture, CoreAudioInterop.EConsole, out var device);
-            if (hr != 0 || device == null)
-            {
-                CoreAudioInterop.SafeReleaseComObject(enumerator);
-                return;
-            }
-
-            Guid iid = CoreAudioInterop.IidIAudioEndpointVolume;
-            hr = device.Activate(ref iid, CoreAudioInterop.CLSCTX_ALL, IntPtr.Zero, out object obj);
-            if (hr != 0 || obj is not CoreAudioInterop.IAudioEndpointVolume vol)
-            {
-                CoreAudioInterop.SafeReleaseComObject(device);
-                CoreAudioInterop.SafeReleaseComObject(enumerator);
-                return;
-            }
-
-            if (vol.GetMute(out bool initialMuted) == 0)
-            {
-                _lastMicMuted = initialMuted;
-                _hasMicBaseline = true;
-            }
-
-            var cb = new MicVolumeCallback(OnCoreAudioMicNotify);
-            if (vol.RegisterControlChangeNotify(cb) != 0)
-            {
-                CoreAudioInterop.SafeReleaseComObject(vol);
-                CoreAudioInterop.SafeReleaseComObject(device);
-                CoreAudioInterop.SafeReleaseComObject(enumerator);
-                return;
-            }
-
-            lock (_sync)
-            {
-                if (_disposed)
-                {
-                    try { vol.UnregisterControlChangeNotify(cb); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-                    CoreAudioInterop.SafeReleaseComObject(vol);
-                    CoreAudioInterop.SafeReleaseComObject(device);
-                    CoreAudioInterop.SafeReleaseComObject(enumerator);
-                    return;
-                }
-                _audioEnumerator = enumerator;
-                _micDevice = device;
-                _micEndpointVolume = vol;
-                _micCallback = cb;
-            }
+            if (_micEndpointVolume is not null && _micCallback is not null)
+                _micEndpointVolume.UnregisterControlChangeNotify(_micCallback);
         }
         catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        _micCallback = null;
+        CoreAudioInterop.SafeReleaseComObject(_micEndpointVolume);
+        _micEndpointVolume = null;
+        CoreAudioInterop.SafeReleaseComObject(_micDevice);
+        _micDevice = null;
+    }
+
+    private void StopMicrophoneWatch()
+    {
+        lock (_micGate)
+        {
+            DetachMicrophoneLocked();
+            try
+            {
+                if (_audioEnumerator is not null && _micChanges is not null)
+                    _audioEnumerator.UnregisterEndpointNotificationCallback(_micChanges);
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            _micChanges = null;
+            CoreAudioInterop.SafeReleaseComObject(_audioEnumerator);
+            _audioEnumerator = null;
+        }
     }
 
     private void OnCoreAudioMicNotify(bool isMuted)
@@ -272,6 +313,22 @@ public sealed class FnFunctionStateWatcher : IDisposable
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
             return 0;
         }
+    }
+
+    /// <summary>Windows calls this on its own audio thread, which must not call back into the audio objects.</summary>
+    internal sealed class DefaultMicrophoneChanges(Action onChanged) : CoreAudioInterop.IMMNotificationClient
+    {
+        public int OnDefaultDeviceChanged(int dataFlow, int role, string? deviceId)
+        {
+            // One switch is reported once per role.
+            if (dataFlow == CoreAudioInterop.ECapture && role == CoreAudioInterop.EConsole) onChanged();
+            return 0;
+        }
+
+        public int OnDeviceStateChanged(string deviceId, uint newState) => 0;
+        public int OnDeviceAdded(string deviceId) => 0;
+        public int OnDeviceRemoved(string deviceId) => 0;
+        public int OnPropertyValueChanged(string deviceId, CoreAudioInterop.PropertyKey key) => 0;
     }
 
     private delegate bool StateReader(out bool value);
@@ -319,23 +376,13 @@ public sealed class FnFunctionStateWatcher : IDisposable
 
     public void Dispose()
     {
-        CoreAudioInterop.IAudioEndpointVolume? vol;
-        MicVolumeCallback? cb;
-        CoreAudioInterop.IMMDevice? dev;
-        CoreAudioInterop.IMMDeviceEnumerator? en;
         lock (_sync)
         {
             if (_disposed) return;
             _disposed = true;
-            vol = _micEndpointVolume; _micEndpointVolume = null;
-            cb = _micCallback; _micCallback = null;
-            dev = _micDevice; _micDevice = null;
-            en = _audioEnumerator; _audioEnumerator = null;
         }
-        try { if (vol != null && cb != null) vol.UnregisterControlChangeNotify(cb); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-        CoreAudioInterop.SafeReleaseComObject(vol);
-        CoreAudioInterop.SafeReleaseComObject(dev);
-        CoreAudioInterop.SafeReleaseComObject(en);
+        // The audio objects were made on a pool thread and may refuse calls from the window's thread.
+        try { Task.Run(StopMicrophoneWatch).Wait(1000); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         try { _cts.Cancel(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         try { _cts.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
     }
