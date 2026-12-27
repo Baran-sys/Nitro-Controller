@@ -59,7 +59,7 @@ internal static partial class UiText
             "Sistem tepsisi simgesini gizlemek görev çubuğu kısayolunu kaldırır. Nitro-Controller'i yine Nitro/Predator tuşuyla veya NitroController.exe dosyasını tekrar çalıştırarak açabilirsiniz.\n\nTepsi simgesi gizlensin mi?";
         Turkish["Tray icon disabled."] = "Tepsi simgesi gizlendi.";
         Turkish["Tray icon enabled."] = "Tepsi simgesi etkinleştirildi.";
-        Turkish["Direct-EC Safe Self-Test"] = "Direct-EC Güvenli Öz-Test";
+        Turkish["Direct-EC Safe Self-Test"] = "Direct-EC Güvenli Kendi Kendine Test";
         Turkish["Cannot switch to iGPU Only while an active display or external monitor is connected to the NVIDIA GPU. Disconnect the external monitor first."] =
             "NVIDIA GPU'ya bağlı etkin bir ekran veya harici monitör varken Yalnızca iGPU moduna geçilemez. Önce harici monitörü çıkarın.";
         Turkish["dGPU Processes Active"] = "Etkin dGPU Süreçleri";
@@ -82,9 +82,9 @@ internal static partial class UiText
             "Nitro/Predator tuşuna ek olarak herhangi bir klavyeden Ctrl+Alt+P ile Nitro-Controller penceresini açıp kapatmaya izin verir.";
         Turkish["Toggle Acer BIOS startup animation and boot sound on supported models."] =
             "Destekleyen modellerde Acer BIOS açılış animasyonunu ve açılış sesini açıp kapatır.";
-        Turkish["Fan Mode Override"] = "Fan Modu Geçersiz Kılma";
+        Turkish["Fan Mode Override"] = "Oyuna Özel Fan Modu";
         Turkish["Optional fan behavior override while this game is active (Default uses the mode's saved fan profile)."] =
-            "Bu oyun etkinken isteğe bağlı fan davranışı geçersiz kılması (Varsayılan, modun kayıtlı fan profilini kullanır).";
+            "Bu oyun açıkken kullanılacak isteğe bağlı fan modu (Varsayılan, modun kayıtlı fan profilini kullanır).";
         Turkish["Turn off keyboard lighting while this game is running and restore it on exit."] =
             "Bu oyun çalışırken klavye aydınlatmasını kapatır ve çıkışta geri yükler.";
         Turkish["Default"] = "Varsayılan";
@@ -187,7 +187,7 @@ internal static partial class UiText
         French["Theme, language, startup, tray"] = "Thème, langue, démarrage, zone de notification";
         French["Charge limit, calibration, USB, power profiles"] = "Limite de charge, calibrage, USB, profils";
         French["Overdrive, DTS audio, lighting, boot sound"] = "Overdrive, audio DTS, éclairage, son de démarrage";
-        French["Hotkeys, lock keys, toasts, keep awake"] = "Raccourcis, verrouillage, notifications, veille";
+        French["Hotkeys, lock keys, toasts, keep awake"] = "Raccourcis, verrouillage, notifications, anti-veille";
         French["Diagnostics, dGPU sentinel, logs, backup"] = "Diagnostics, processus dGPU, journaux, sauvegarde";
         French["Keyboard Brightness"] = "Luminosité du clavier";
 
@@ -199,15 +199,15 @@ internal static partial class UiText
         AddPhase3Shared(Hindi, "विंडो को पिन करें ताकि अन्य ऐप पर जाने पर यह स्वतः न छिपे।", "एक बार 100% चार्ज", "यात्रा के लिए अस्थायी रूप से 100% चार्ज करें, फिर फुल होने या अनप्लग करने पर स्वतः 80% सीमा पर लौटें।",
             "कीबोर्ड बैकलाइट बंद", "सहेजे गए रंग मिटाए बिना कीबोर्ड बैकलाइट तुरंत बंद करें।", "Win कुंजी लॉक", "गेमिंग के दौरान गलती से स्टार्ट मेन्यू खुलने से रोकने के लिए Windows कुंजी अक्षम करें।",
             "ग्लोबल शॉर्टकट (Ctrl+Alt+P)", "Nitro/Predator कुंजी के अलावा किसी भी कीबोर्ड से Ctrl+Alt+P द्वारा Nitro-Controller को टॉगल करने की अनुमति दें।", "बूट साउंड", "समर्थित मॉडल पर Acer BIOS स्टार्टअप एनीमेशन और बूट साउंड टॉगल करें।",
-            "सक्रिय dGPU प्रक्रियाएँ", "फैन मोड ओवरराइड", "यह गेम सक्रिय होने पर वैकल्पिक फैन व्यवहार ओवरराइड।", "यह गेम चलते समय कीबोर्ड लाइटिंग बंद करें और बंद होने पर पुनर्स्थापित करें।", "डिफ़ॉल्ट");
+            "सक्रिय dGPU प्रक्रियाएँ", "फैन मोड ओवरराइड", "यह गेम सक्रिय होने पर वैकल्पिक फैन मोड (डिफ़ॉल्ट, मोड की सहेजी गई फैन प्रोफ़ाइल का उपयोग करता है)।", "यह गेम चलते समय कीबोर्ड लाइटिंग बंद करें और बंद होने पर पुनर्स्थापित करें।", "डिफ़ॉल्ट");
         AddPhase3Shared(Spanish, "Fija la ventana para que no se oculte automáticamente al cambiar de aplicación.", "Carga única al 100%", "Carga temporalmente al 100% para viajar y restaura automáticamente el límite del 80% al completarse o desconectarse.",
             "Apagar luz del teclado", "Apaga rápidamente la retroiluminación del teclado sin borrar tus colores guardados.", "Bloquear tecla Win", "Desactiva la tecla Windows mientras juegas para evitar abrir el menú Inicio por accidente.",
             "Atajo global (Ctrl+Alt+P)", "Permite mostrar u ocultar Nitro-Controller desde cualquier teclado con Ctrl+Alt+P además de la tecla Nitro/Predator.", "Sonido de arranque", "Activa o desactiva la animación y el sonido de arranque de la BIOS Acer en modelos compatibles.",
-            "Procesos activos en dGPU", "Anulación de modo de ventilador", "Anulación opcional del comportamiento del ventilador mientras este juego está activo.", "Apaga la iluminación del teclado mientras se ejecuta este juego y la restaura al salir.", "Predeterminado");
+            "Procesos activos en dGPU", "Modo de ventilador para el juego", "Modo de ventilador opcional mientras este juego está activo (Predeterminado usa el perfil de ventilador guardado del modo).", "Apaga la iluminación del teclado mientras se ejecuta este juego y la restaura al salir.", "Predeterminado");
         AddPhase3Shared(French, "Épingle la fenêtre pour qu'elle ne se masque pas automatiquement lors d'un changement d'application.", "Charge unique à 100%", "Charge temporairement à 100% pour voyager, puis rétablit automatiquement la limite de 80% une fois plein ou débranché.",
             "Éteindre le rétroéclairage", "Éteint rapidement le rétroéclairage du clavier sans effacer vos couleurs enregistrées.", "Verrouiller la touche Win", "Désactive la touche Windows en jeu pour éviter d'ouvrir le menu Démarrer par erreur.",
             "Raccourci global (Ctrl+Alt+P)", "Permet d’afficher ou masquer Nitro-Controller depuis n’importe quel clavier avec Ctrl+Alt+P en plus de la touche Nitro/Predator.", "Son de démarrage", "Active ou désactive l'animation et le son de démarrage du BIOS Acer sur les modèles pris en charge.",
-            "Processus dGPU actifs", "Mode ventilateur forcé", "Remplacement optionnel du comportement des ventilateurs pendant l'exécution de ce jeu.", "Éteint l'éclairage du clavier pendant l'exécution de ce jeu et le restaure à la fermeture.", "Par défaut");
+            "Processus dGPU actifs", "Mode ventilateur forcé", "Mode de ventilation optionnel pendant l'exécution de ce jeu (Par défaut utilise le profil de ventilation enregistré du mode).", "Éteint l'éclairage du clavier pendant l'exécution de ce jeu et le restaure à la fermeture.", "Par défaut");
 
         // Core new keys for Chinese, Hindi, Spanish, French
         AddSharedPhase2(Chinese, "+ 添加栏", "更新可用", "立即更新", "稍后", "下载", "正在下载更新", "正在验证 SHA-256...",

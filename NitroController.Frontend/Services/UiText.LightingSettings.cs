@@ -24,7 +24,7 @@ internal static partial class UiText
             "लाइव बैटरी चार्ज/डिस्चार्ज वाट और पावर स्थिति।",
             "Potencia de carga/descarga de batería y estado de energía en vivo.",
             "Puissance de charge/décharge de la batterie et état d’alimentation en direct.",
-            "Anlık batarya şarj/deşarj gücü ve güç durumu.");
+            "Anlık pil şarj/deşarj gücü ve güç durumu.");
         AddAll("Hardware Diagnostics",
             "硬件诊断", "हार्डवेयर डायग्नोस्टिक्स", "Diagnóstico de hardware", "Diagnostics matériels", "Donanım Tanılama");
         AddAll("View and export a sanitized report of EC modes, MUX capabilities, CPU registers, and battery telemetry.",
@@ -32,7 +32,7 @@ internal static partial class UiText
             "EC मोड, MUX क्षमता, CPU रजिस्टर और बैटरी टेलीमेट्री की सुरक्षित रिपोर्ट देखें और निर्यात करें।",
             "Ver y exportar un informe anonimizado de modos EC, capacidades MUX, registros CPU y telemetría de batería.",
             "Afficher et exporter un rapport anonymisé des modes EC, capacités MUX, registres CPU et télémétrie batterie.",
-            "EC modları, MUX yetenekleri, CPU kayıtları ve batarya telemetrisinin anonim raporunu görüntüleyin ve dışa aktarın.");
+            "EC modları, MUX yetenekleri, CPU yazmaçları ve pil telemetrisinin kişisel bilgilerden arındırılmış raporunu görüntüleyin ve dışa aktarın.");
         AddAll("LCD Overdrive",
             "LCD 响应加速", "LCD ओवरड्राइव", "LCD Overdrive", "Overdrive LCD", "LCD Overdrive");
         AddAll("Reduce internal LCD panel pixel response time for sharper motion on supported Acer displays.",

@@ -101,14 +101,14 @@ internal static partial class UiText
             zeroCapable: "0 RPM Destekli",
             directEcSmoothTitle: "Direct EC Pürüzsüz Fan Kontrolü",
             directEcStepsTitle: "Direct EC {0} Kademeli Fan Kontrolü",
-            directEcTip: "Doğrulanmış Compal EC cihazlarda kaba WMI %10 viteslerini ve 3000 RPM sıçramasını atlayıp pürüzsüz çok kademeli PWM ve otomatik ısı/çıkış koruması sağlar.",
+            directEcTip: "Doğrulanmış Compal EC cihazlarda kaba WMI %10 kademelerini ve 3000 RPM sıçramasını atlayıp pürüzsüz çok kademeli PWM ve otomatik ısı/çıkış koruması sağlar.",
             directEcZeroStopFmt: "0 RPM -> Direct-EC Fan Durdurma (0/{0})",
             directEcActiveFmt: "Direct-EC {0} Kademe Aktif",
-            calibrateAutoTip: "Cihazınızın desteklediği en iyi fan kontrolünü (Compal Direct-EC PWM veya WMI) tek tıkla güvenli şekilde doğrular, kalibre eder ve otomatik etkinleştirir.",
+            calibrateAutoTip: "Cihazınızın desteklediği en iyi fan kontrolünü (Compal Direct-EC PWM veya WMI) ek kurulum gerektirmeden doğrular ve gerçek RPM - fan gücü tepkisini kalibre eder.",
             directEcTestBtn: "Direct-EC Test",
-            directEcTestTip: "Nazik 11 saniyelik Direct-EC doğrulaması çalıştırır (düşük hız -> 0 RPM -> Auto dönüş; asla Max basmaz).",
+            directEcTestTip: "11 saniyelik hafif bir Direct-EC doğrulaması çalıştırır (düşük hız -> 0 RPM -> Auto dönüş; asla maksimum hıza çıkmaz).",
             acousticBalanceTitle: "Akustik Fan Dengeleme (Çapraz Soğutma)",
-            acousticBalanceTip: "Ortak ısı borularında soğutmaya destek için yavaş fanı asimetrik olarak yükseltir ve daha sessiz çalışma için tepe devri hafifçe kırpar; 200 RPM vuruş önleme farkı ve yüksek ısı kilidi (CPU ≥ 88°C / GPU ≥ 82°C) korur.",
+            acousticBalanceTip: "Ortak ısı borularında soğutmaya destek olmak için yavaş fanı hızlandırır ve daha sessiz çalışma için tepe devrini hafifçe düşürür. Uğultuyu önlemek için fanlar arasında 200 RPM fark bırakır; yüksek sıcaklıkta (CPU ≥ 88°C / GPU ≥ 82°C) devir düşürmeyi bırakır.",
             idleBehaviorTitle: "Boşta Fan Davranışı",
             idleBehaviorTip: "Eğri 0 RPM hedeflediğinde fanların ne yapacağını seçin: gerçek 0 RPM durdurma (destekleniyorsa), sessiz EC Auto veya minimum manuel devir.",
             idleOptZero: "0 RPM (Fan Durdur)",
@@ -124,27 +124,27 @@ internal static partial class UiText
 
         Chinese["Mode Button Action"] = "模式键操作";
         Chinese["Cycle Modes"] = "循环切换模式";
-        Chinese["Toggle Turbo"] = "开关 Turbo";
+        Chinese["Toggle Turbo"] = "开关极速模式";
         Chinese["Step Down EC Mode at Idle"] = "待机时降低 EC 模式";
-        Chinese["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "在性能或 Turbo 模式下，待机时临时将 EC 降至静音/平衡以保持风扇安静（机身模式灯颜色可能变化），负载时自动恢复。关闭以保持原生 EC 模式与指示灯不变。";
+        Chinese["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "在性能或极速模式下，待机时临时将 EC 降至安静/均衡以保持风扇安静（机身模式灯颜色可能变化），负载时自动恢复极速/性能模式。关闭以保持原生 EC 模式与指示灯不变。";
 
         Hindi["Mode Button Action"] = "मोड बटन क्रिया";
         Hindi["Cycle Modes"] = "मोड क्रम से बदलें";
         Hindi["Toggle Turbo"] = "टर्बो चालू / बंद";
         Hindi["Step Down EC Mode at Idle"] = "आइडल में EC मोड कम करें";
-        Hindi["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "परफॉर्मेंस या टर्बो मोड में आइडल के दौरान पंखे शांत रखने के लिए EC को अस्थायी रूप से Quiet/Balanced पर लाता है (मोड LED का रंग बदल सकता है) और लोड पर अपने आप वापस आ जाता है।";
+        Hindi["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "परफॉर्मेंस या टर्बो मोड में आइडल के दौरान पंखे शांत रखने के लिए EC को अस्थायी रूप से Quiet/Balanced पर लाता है (मोड LED का रंग बदल सकता है) और लोड पर अपने आप Turbo/Performance पर वापस आ जाता है। मूल EC मोड और LED को अपरिवर्तित रखने के लिए इसे बंद करें।";
 
         Spanish["Mode Button Action"] = "Acción del botón de modo";
         Spanish["Cycle Modes"] = "Alternar modos";
         Spanish["Toggle Turbo"] = "Activar/desactivar Turbo";
         Spanish["Step Down EC Mode at Idle"] = "Reducir modo EC en reposo";
-        Spanish["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "En modo Rendimiento o Turbo, reduce temporalmente el EC a Silencioso/Equilibrado en reposo para mantener los ventiladores silenciosos (el LED de modo puede cambiar de color) y restaura Turbo automáticamente bajo carga.";
+        Spanish["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "En modo Rendimiento o Turbo, reduce temporalmente el EC a Silencioso/Equilibrado en reposo para mantener los ventiladores silenciosos (el LED de modo puede cambiar de color) y restaura Turbo/Rendimiento automáticamente bajo carga. Desactívalo para mantener sin cambios el modo EC nativo y el LED.";
 
         French["Mode Button Action"] = "Action du bouton Mode";
         French["Cycle Modes"] = "Parcourir les modes";
         French["Toggle Turbo"] = "Basculer Turbo";
         French["Step Down EC Mode at Idle"] = "Abaisser le mode EC au repos";
-        French["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "En mode Performance ou Turbo, abaisse temporairement l'EC en Silencieux/Équilibré au repos pour garder les ventilateurs silencieux (la LED Mode peut changer de couleur) et restaure automatiquement Turbo en charge.";
+        French["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "En mode Performance ou Turbo, abaisse temporairement l'EC en Silencieux/Équilibré au repos pour garder les ventilateurs silencieux (la LED Mode peut changer de couleur) et restaure automatiquement Turbo/Performance en charge. Désactivez cette option pour conserver le mode EC natif et la LED inchangés.";
     }
 
     private static void AddNitroFanEntries(

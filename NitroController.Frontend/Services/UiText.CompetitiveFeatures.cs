@@ -61,7 +61,7 @@ internal static partial class UiText
             antiCheatBusyMsg: "No se pudo cambiar el modo seguro antitrampas porque los ventiladores siguen en uso. Ponlos en Automático e inténtalo de nuevo.");
 
         AddCompetitive(French,
-            antiCheatTitle: "Mode sans échec anti-triche",
+            antiCheatTitle: "Mode sécurisé anti-triche",
             antiCheatTip: "Fonctionne en espace utilisateur pur sans charger de pilotes noyau (désactive PawnIO MSR et Direct-EC MMIO) pour une compatibilité maximale avec les systèmes anti-triche stricts.",
             stopServices: "Arrêter les services",
             stopServicesTip: "Arrête et désactive les services OEM Acer en conflit afin d'éviter les conflits EC, ventilateurs et raccourcis.",
@@ -74,9 +74,9 @@ internal static partial class UiText
             defaultAutoDetect: "Par défaut (détection auto)",
             automationTitle: "Règles d'automatisation",
             automationTip: "Exécute automatiquement les règles enregistrées d'alimentation, de taux de rafraîchissement, de ventilateurs et d'éclairage selon le secteur, un écran externe, une plage horaire ou les applications actives.",
-            antiCheatEnabledMsg: "Mode sans échec anti-triche activé (espace utilisateur pur ; pilotes noyau désactivés).",
-            antiCheatDisabledMsg: "Mode sans échec anti-triche désactivé (pilotes noyau réactivés).",
-            antiCheatBusyMsg: "Impossible de modifier le mode sans échec anti-triche car les ventilateurs sont encore utilisés. Réglez-les sur Auto et réessayez.");
+            antiCheatEnabledMsg: "Mode sécurisé anti-triche activé (espace utilisateur pur ; pilotes noyau désactivés).",
+            antiCheatDisabledMsg: "Mode sécurisé anti-triche désactivé (pilotes noyau réactivés).",
+            antiCheatBusyMsg: "Impossible de modifier le mode sécurisé anti-triche car les ventilateurs sont encore utilisés. Réglez-les sur Auto et réessayez.");
 
         AddCompetitive(Turkish,
             antiCheatTitle: "Anti-Cheat Güvenli Modu",
