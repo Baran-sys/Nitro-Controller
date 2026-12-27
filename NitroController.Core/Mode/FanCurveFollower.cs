@@ -715,8 +715,9 @@ public sealed class FanCurveFollower
                 effectiveMinGpuRpm,
                 maxGpuRpm);
 
-            rawCpuRpm = balancedCpuRpm;
-            rawGpuRpm = balancedGpuRpm;
+            // Balancing may trim the louder fan, but never below an active anti-throttle floor.
+            rawCpuRpm = Math.Max(balancedCpuRpm, minCpuRpmFloorOverride);
+            rawGpuRpm = Math.Max(balancedGpuRpm, minGpuRpmFloorOverride);
             if (rawCpuRpm >= effectiveMinCpuRpm)
                 cpuRawCurveZero = false;
             if (rawGpuRpm >= effectiveMinGpuRpm)

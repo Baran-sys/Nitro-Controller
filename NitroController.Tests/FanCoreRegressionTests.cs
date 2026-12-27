@@ -47,6 +47,20 @@ public class FanCoreRegressionTests
     }
 
     [TestMethod]
+    public void AcousticBalancing_NeverTrimsBelowTheAntiThrottleFloor()
+    {
+        var profile = Curve(2000, 95, 2500);
+        profile.AcousticFanBalancing = true;
+        var follower = new FanCurveFollower();
+
+        follower.EvaluateClosedLoop(84, 50, 5000, 2000, profile, nowMs: 1000, minCpuRpmFloorOverride: 5000);
+
+        Assert.AreEqual(FanOverrideReason.AntiThrottle, follower.LastOverrideReason);
+        Assert.IsGreaterThanOrEqualTo(5000.0, follower.LastTargetCpuRpm);
+        Assert.IsGreaterThan(3000.0, follower.LastTargetGpuRpm, "The other fan must still help.");
+    }
+
+    [TestMethod]
     public void LinkedSensors_GpuOverItsHardLimitSpeedsUpBothFansWhenTheCpuIsWarmer()
     {
         var profile = Curve(2000, 90, 6400);
