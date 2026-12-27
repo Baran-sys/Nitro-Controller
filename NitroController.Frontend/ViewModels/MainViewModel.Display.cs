@@ -198,20 +198,33 @@ namespace NitroController.Frontend.ViewModels
         {
             try
             {
-                var monitors = NitroController.Helpers.DisplayManager.GetAttachedMonitors();
-                AttachedMonitors.Clear();
-                foreach (var m in monitors)
-                    AttachedMonitors.Add(m);
-                NitroController.Helpers.DisplayManager.AttachedMonitorInfo? primary = null;
-                foreach (var m in AttachedMonitors)
-                {
-                    if (m.IsPrimary) { primary = m; break; }
-                }
-                SelectedMonitor = primary ?? (AttachedMonitors.Count > 0 ? AttachedMonitors[0] : (NitroController.Helpers.DisplayManager.AttachedMonitorInfo?)null);
-                OnPropertyChanged(nameof(HasMultipleMonitors));
-                OnPropertyChanged(nameof(ActiveMonitorEdidLabel));
+                ApplyAttachedMonitors(ReadAttachedMonitors());
             }
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+
+        internal Func<System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo>>? AttachedMonitorsProvider { get; set; }
+
+        private System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo> ReadAttachedMonitors() =>
+            AttachedMonitorsProvider?.Invoke() ?? NitroController.Helpers.DisplayManager.GetAttachedMonitors();
+
+        private void ApplyAttachedMonitors(System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo> monitors)
+        {
+            // Clearing the list also clears the bound selection, so remember it first.
+            string? selectedDevice = SelectedMonitor?.DeviceName;
+            AttachedMonitors.Clear();
+            foreach (var m in monitors)
+                AttachedMonitors.Add(m);
+
+            NitroController.Helpers.DisplayManager.AttachedMonitorInfo? next = null;
+            foreach (var m in monitors)
+            {
+                if (m.DeviceName == selectedDevice) { next = m; break; }
+                if (m.IsPrimary || next is null) next = m;
+            }
+            SelectedMonitor = next;
+            OnPropertyChanged(nameof(HasMultipleMonitors));
+            OnPropertyChanged(nameof(ActiveMonitorEdidLabel));
         }
 
         partial void OnSelectedMonitorChanged(NitroController.Helpers.DisplayManager.AttachedMonitorInfo? value)
@@ -330,6 +343,9 @@ namespace NitroController.Frontend.ViewModels
                 }
                 bool integratedDisplay = IsIntegratedGpuDrivingDisplay();
 
+                System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo>? monitors = null;
+                try { monitors = ReadAttachedMonitors(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+
                 System.Collections.Generic.List<int>? supportedRates = null;
                 int currentRate = 0;
                 try
@@ -342,7 +358,7 @@ namespace NitroController.Frontend.ViewModels
                     AppLogger.Error($"Display refresh rate read failed: {ex.Message}");
                 }
 
-                return (biosDiscrete, nvidiaDisabled, dds, ddsUnsupported, integratedDisplay, supportedRates, currentRate);
+                return (biosDiscrete, nvidiaDisabled, dds, ddsUnsupported, integratedDisplay, monitors, supportedRates, currentRate);
             });
 
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -360,7 +376,7 @@ namespace NitroController.Frontend.ViewModels
         }
 
         private void ApplyDisplayAndDdsState(
-            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, bool? ddsUnsupported, bool integratedDisplay, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
+            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, bool? ddsUnsupported, bool integratedDisplay, System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo>? monitors, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
             int revision)
         {
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -382,14 +398,15 @@ namespace NitroController.Frontend.ViewModels
             UpdateHybridWithoutDds(result.biosDiscrete, result.nvidiaDisabled, result.integratedDisplay);
             NotifyGpuSelectionsChanged();
 
-            if (result.supportedRates != null && result.supportedRates.Count > 0)
-            {
-                ApplyRefreshRateOptions(result.supportedRates, result.currentRate);
-            }
+            // Monitors can be plugged in or removed while the app runs. The list is null only
+            // in a view model that was built without its constructor.
+            if (result.monitors is { Count: > 0 } monitors && AttachedMonitors is not null)
+                ApplyAttachedMonitors(monitors);
+            // The rates shown belong to the selected monitor, which is not always the primary one.
+            if (SelectedMonitor is { IsPrimary: false } external)
+                ApplyRefreshRateOptions(external.SupportedRefreshRatesHz.ToList(), external.CurrentRefreshRateHz);
             else
-            {
                 ApplyRefreshRateOptions(result.supportedRates, result.currentRate);
-            }
         }
 
         private void UpdateLiveRefreshRate(int hz)
