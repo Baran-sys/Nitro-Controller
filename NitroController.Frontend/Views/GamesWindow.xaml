@@ -170,7 +170,7 @@
                             </Border>
                         </controls:AdvancedOnly>
                     </StackPanel>
-                    <TextBlock Text="{Binding GameModeStatus}" TextWrapping="Wrap" Margin="4,4">
+                    <TextBlock Text="{Binding GameModeStatus, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="4,4">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>

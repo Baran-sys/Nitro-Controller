@@ -10,10 +10,18 @@ using System.Windows.Media;
 
 namespace NitroController.Frontend.Services;
 
+/// <summary>A window that writes translated values next to its controls and repeats that after a language change.</summary>
+internal interface ILocalizedLabels
+{
+    void UpdateLabels();
+}
+
 public static class LocalizationService
 {
     private static readonly string[] TitlePrefixes = ["Nitro-Controller • ", "Nitro-Controller — ", " • ", " — "];
     private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, string>> Originals = new();
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, UiTextTemplates> Templates = new();
 
     public static string CurrentLanguage { get; private set; } = "en-US";
     public static bool IsChinese => CurrentLanguage.Equals("zh-CN", StringComparison.OrdinalIgnoreCase);
@@ -58,6 +66,7 @@ public static class LocalizationService
         foreach (Window window in Application.Current.Windows)
         {
             LocalizeWindow(window);
+            (window as ILocalizedLabels)?.UpdateLabels();
             if (window.DataContext is ViewModels.MainViewModel vm)
                 viewModels.Add(vm);
         }
@@ -84,7 +93,15 @@ public static class LocalizationService
                 return prefix + page;
         }
 
-        return text;
+        return Templates.GetOrAdd(CurrentLanguage, _ => new UiTextTemplates(table)).Translate(text, TranslateValue) ?? text;
+    }
+
+    /// <summary>A value inside a message can be a name of its own, such as a mode, after a separator like " · ".</summary>
+    private static string TranslateValue(string value)
+    {
+        int start = 0;
+        while (start < value.Length && value[start] is ' ' or '·' or '•') start++;
+        return value[..start] + Translate(value[start..]);
     }
 
     public static string Format(string template, params object?[] args)

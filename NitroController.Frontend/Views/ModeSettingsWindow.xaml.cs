@@ -666,7 +666,7 @@ namespace NitroController.Frontend.Views
                     ? Services.LocalizationService.Translate("Applied and read back successfully.")
                     : (string.IsNullOrWhiteSpace(vm.DiagnosticMessage)
                         ? Services.LocalizationService.Translate("Could not apply.")
-                        : vm.DiagnosticMessage);
+                        : Services.LocalizationService.Translate(vm.DiagnosticMessage));
                 SetVerificationText(message, verified
                     ? TryFindResource("SuccessTextBrush") as Brush ?? Brushes.LightGreen
                     : TryFindResource("WarningTextBrush") as Brush ?? Brushes.OrangeRed);
@@ -833,7 +833,7 @@ namespace NitroController.Frontend.Views
                     ? Services.LocalizationService.Translate("Applied and read back successfully.")
                     : (string.IsNullOrWhiteSpace(vm.DiagnosticMessage)
                         ? Services.LocalizationService.Translate("Could not apply.")
-                        : vm.DiagnosticMessage);
+                        : Services.LocalizationService.Translate(vm.DiagnosticMessage));
                 SetVerificationText(message, verified
                     ? TryFindResource("SuccessTextBrush") as Brush ?? Brushes.LightGreen
                     : TryFindResource("WarningTextBrush") as Brush ?? Brushes.OrangeRed);

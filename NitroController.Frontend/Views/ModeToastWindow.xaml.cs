@@ -177,7 +177,7 @@ namespace NitroController.Frontend.Views
             if (string.IsNullOrWhiteSpace(message))
                 return;
 
-            string trimmed = message.Trim();
+            string trimmed = Services.LocalizationService.Translate(message.Trim());
             long now = Environment.TickCount64;
             if (string.Equals(_lastNoticeMessage, trimmed, StringComparison.Ordinal) && now - _lastNoticeTicks < 600)
                 return;

@@ -164,7 +164,7 @@ public partial class MediaFlyoutWindow : Window
             GenericAppBadge.Visibility = isSpotify ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        AppNameText.Text = string.IsNullOrWhiteSpace(snapshot.AppName) ? "Media" : snapshot.AppName;
+        AppNameText.Text = string.IsNullOrWhiteSpace(snapshot.AppName) ? LocalizationService.Translate("Media") : snapshot.AppName;
 
         // Multi-source switcher chevron '>' shown when 2+ media sources are active
         SwitchSourceButton.Visibility = _currentSessionCount > 1 ? Visibility.Visible : Visibility.Collapsed;
