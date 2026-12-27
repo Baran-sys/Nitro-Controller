@@ -31,6 +31,8 @@ public class FanControlLoopTests
 
     private static void Set(MainViewModel vm, string field, object value) =>
         typeof(MainViewModel).GetField(field, Private)!.SetValue(vm, value);
+    private static object? Get(MainViewModel vm, string field) =>
+        typeof(MainViewModel).GetField(field, Private)!.GetValue(vm);
     private static void Run(MainViewModel vm, string method, params object[] args) =>
         typeof(MainViewModel).GetMethod(method, Private)!.Invoke(vm, args);
     private static void Sample(MainViewModel vm, HardwareTelemetry telemetry) => Run(vm, "ProcessFanCurves", telemetry);
@@ -88,6 +90,25 @@ public class FanControlLoopTests
             Run(vm, "RestoreFanMode");
             Assert.AreEqual(TelemetryDemand.FanController, TelemetryCoordinator.ActiveDemand,
                 "The saved fan setting would otherwise never be applied.");
+        }
+        finally { Run(vm, "DisposeFanTelemetry"); TelemetryCoordinator.Reset(); }
+    }
+
+    [TestMethod]
+    public async Task TuningThatSwitchedTheMode_LoadsThatModesFanCurve()
+    {
+        TelemetryCoordinator.Reset();
+        var hardware = new FakeFans();
+        var vm = Create(hardware);
+        Set(vm, "_isHardwareTuningEnabled", true);
+        Load(vm, 1, Curve(3000));
+        // GPU limits are written by switching the Acer mode; here the CPU limits fail after that switch.
+        vm.DriverTuningExecutor = request => { hardware.SetPowerMode(request.Mode); return new(false, "CPU limits failed"); };
+        try
+        {
+            Assert.IsFalse(await vm.ApplyTuningProfileAsync(5, 70, 110, 56, new(30, 15), persist: false));
+            Assert.AreEqual((byte)5, vm.ActivePowerMode);
+            Assert.AreEqual((byte)5, Get(vm, "_runningFanProfileMode"));
         }
         finally { Run(vm, "DisposeFanTelemetry"); TelemetryCoordinator.Reset(); }
     }

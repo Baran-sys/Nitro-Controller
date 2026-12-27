@@ -335,6 +335,7 @@ public partial class MainViewModel
             return false;
         }
         IsBusy = true;
+        byte modeBefore = ActivePowerMode;
         try
         {
             AppLogger.Log($"[Tuning] Apply mode=0x{mode:X2} CPU={(applyCpuLimits ? $"{pl1}/{pl2}/τ{tau}" : "off")} GPU={(applyGpuLimits ? $"Δ{offsets.DeltaWatts}/DB{offsets.DynamicBoostWatts}/CP{offsets.PlatformOffsetWatts}" : (applyGpuClockLock ? $"LockCeiling{gpuFrequencyCeilingMhz}MHz/{gpuClockLockWatts}W" : "off"))} Clocks={(applyGpuClocks ? $"{gpuCoreClock}/{gpuMemoryClock}" : "off")}");
@@ -375,6 +376,7 @@ public partial class MainViewModel
             ActivePowerMode = await Task.Run(() => _hw.CurrentPowerMode);
             UpdateModeName(ActivePowerMode);
             NotifyModeSelectionsChanged();
+            await RestoreFansAfterTuningAsync(applyGpuLimits, modeBefore);
             bool boostOk = await ApplyCpuBoostForModeAsync(mode);
             if (persist)
             {
@@ -422,9 +424,23 @@ public partial class MainViewModel
                 ? ex.Message
                 : $"Could not apply: {ex.Message}";
             AppLogger.Error($"[Tuning] {ex}");
-            try { ActivePowerMode = await Task.Run(() => _hw.CurrentPowerMode); UpdateModeName(ActivePowerMode); NotifyModeSelectionsChanged(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            try { ActivePowerMode = await Task.Run(() => _hw.CurrentPowerMode); UpdateModeName(ActivePowerMode); NotifyModeSelectionsChanged(); await RestoreFansAfterTuningAsync(applyGpuLimits, modeBefore); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             return false;
         }
         finally { IsBusy = false; ExitModeSwitchGate(); }
+    }
+
+    /// <summary>
+    /// GPU limits are written by switching the Acer mode, which hands the fans back to the EC. The mode event is
+    /// ignored while tuning is busy, so the fan curve of the resulting mode has to be loaded here.
+    /// </summary>
+    private async Task RestoreFansAfterTuningAsync(bool gpuLimitsWritten, byte modeBefore)
+    {
+        if (!gpuLimitsWritten && ActivePowerMode == modeBefore) return;
+        await Task.Run(() =>
+        {
+            ForgetFanStateAfterFirmwareReset();
+            RestoreFanMode();
+        });
     }
 }
