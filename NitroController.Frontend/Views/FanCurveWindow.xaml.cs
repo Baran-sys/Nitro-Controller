@@ -45,7 +45,8 @@ public partial class FanCurveWindow : Window
         IsVisibleChanged += (_, _) =>
         {
             _fanTelemetryRevision++;
-            ApplyFanReadings(TelemetrySnapshot.Empty);
+            // The shared snapshot is empty when it is too old, so this never shows stale values.
+            ApplyFanReadings(IsVisible ? TelemetryCoordinator.CurrentSnapshot : TelemetrySnapshot.Empty);
             _fanTelemetry.SetVisible(IsVisible);
         };
         RowDuty.IsValueEnabled = false;

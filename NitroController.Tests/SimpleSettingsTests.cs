@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using NitroController.Core.Services;
 using NitroController.Frontend.Controls;
 using NitroController.Frontend.Services;
 using NitroController.Frontend.Views;
@@ -108,6 +109,25 @@ public sealed class SimpleSettingsTests
             }
             finally { window.Close(); }
         });
+
+    [TestMethod]
+    public void FanWindow_ShowsTheLastReadingsAsSoonAsItOpens() => RunIsolated(nameof(FanWindow_ShowsTheLastReadingsAsSoonAsItOpens), () =>
+    {
+        TelemetryCoordinator.Reset();
+        long now = Stopwatch.Frequency;
+        TelemetryCoordinator.ConfigureMetricSampler((_, _) => TelemetrySnapshot.Empty with
+            { TimestampTicks = now, IsValid = true, CpuTemp = 65, GpuTemp = 50, CpuRpm = 3000, GpuRpm = 2100 }, () => now);
+        TelemetryCoordinator.SetDemand(TelemetryDemand.FanController, true);
+        TelemetryCoordinator.Poll();
+        var window = new FanCurveWindow { Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            Assert.AreEqual("65°C", ((TextBlock)window.FindName("CpuTemperatureReading")).Text);
+            Assert.AreEqual("2100 RPM", ((TextBlock)window.FindName("GpuFanReading")).Text);
+        }
+        finally { window.Close(); TelemetryCoordinator.Reset(); }
+    });
 
     private static ExpandoObject SupportedLaptop()
     {
