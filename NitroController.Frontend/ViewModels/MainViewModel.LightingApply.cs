@@ -98,12 +98,17 @@ public partial class MainViewModel
         byte brightness = (keyboard.IsOff || suppressed)
             ? (byte)0
             : (byte)Math.Clamp(keyboardMode ? sharedLighting.ModeBrightness : keyboard.Brightness, 0, 100);
+        // While the software idle timeout keeps the keyboard dark, the captured brightness is 0 for the
+        // synced accessories. The effect itself needs the user's value, or it stays dark after the next key.
+        byte effectBrightness = (keyboard.IsOff || suppressed) ? (byte)0
+            : (byte)Math.Clamp(request.SavedKeyboardBrightness ?? keyboard.Brightness, 0, 100);
         bool fullKeyboard = request.Work.HasFlag(LightingWork.Keyboard);
         if (fullKeyboard)
         {
             bool isMode = keyboard.EffectTag.Equals("MODE", StringComparison.OrdinalIgnoreCase)
                 || keyboard.EffectTag.Equals("HW:Mode", StringComparison.OrdinalIgnoreCase);
-            bool dynamic = !isMode && !suppressed && keyboard.EffectTag.StartsWith("DYN:", StringComparison.Ordinal);
+            // A dark keyboard needs no animation: write black once below and stop drawing frames.
+            bool dynamic = !isMode && effectBrightness > 0 && keyboard.EffectTag.StartsWith("DYN:", StringComparison.Ordinal);
             if (_hw is ProductionHardwareService prod)
             {
                 var engine = prod.LightingEngine;
@@ -114,13 +119,13 @@ public partial class MainViewModel
                     engine.ActiveBrushColor = color;
                     if (engine.IsRunning && engine.CurrentMode == effect)
                     {
-                        engine.SetBrightness(brightness);
+                        engine.SetBrightness(effectBrightness);
                         engine.SetSpeed((byte)Math.Clamp(keyboard.Speed, 0, 100));
                     }
                     else
                     {
                         engine.StopAndWait();
-                        engine.StartEffect(effect, brightness, keyboard.Speed);
+                        engine.StartEffect(effect, effectBrightness, keyboard.Speed);
                     }
                 }
             }
@@ -147,13 +152,24 @@ public partial class MainViewModel
                         scaledZones[2], scaledZones[3], brightness);
                 }
             }
-            _hw.SetKbdBacklightTimeoutSeconds(timeoutSeconds);
+            // Some firmware has no timeout setting. That must not cost the cover, the Mode Key and the save below.
+            try { _hw.SetKbdBacklightTimeoutSeconds(timeoutSeconds); }
+            catch (Exception ex) { AppLogger.Log($"Keyboard backlight timeout was not applied: {ex.Message}"); }
         }
         else if (request.Work.HasFlag(LightingWork.Brightness) && _hw is ProductionHardwareService prod)
         {
             // Fn brightness already changed firmware; only update the cached/software-effect state.
             prod.Wmi.NoteBrightness(brightness);
-            if (prod.LightingEngine.IsRunning) prod.LightingEngine.SetBrightness(brightness);
+            if (prod.LightingEngine.IsRunning)
+            {
+                if (effectBrightness > 0) prod.LightingEngine.SetBrightness(effectBrightness);
+                else
+                {
+                    // The next step up from 0 is a full keyboard apply, which starts the effect again.
+                    prod.LightingEngine.StopAndWait();
+                    _hw.SetRgbAllZones(color, color, color, color, 0);
+                }
+            }
         }
         bool dynFrame = request.Work.HasFlag(LightingWork.Frame)
             && keyboard.EffectTag.StartsWith("DYN:", StringComparison.Ordinal);
