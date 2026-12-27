@@ -10,8 +10,20 @@ namespace NitroController
     {
         public const long DefaultMaxFileSizeBytes = 5L * 1024L * 1024L;
 
-        public static readonly string LogPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
-        public static string PreviousLogPath { get; } = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.prev.log");
+        public static readonly string LogPath = Path.Combine(LogDirectory(AppDomain.CurrentDomain.BaseDirectory, Environment.ProcessPath), "debug.log");
+        public static string PreviousLogPath { get; } = Path.Combine(Path.GetDirectoryName(LogPath)!, "debug.prev.log");
+
+        /// <summary>
+        /// The released single file unpacks itself to %TEMP%\.net\name\hash and runs from there. A log in that folder
+        /// is hard to find, changes place with every version and disappears when Windows cleans up.
+        /// </summary>
+        internal static string LogDirectory(string baseDirectory, string? processPath)
+        {
+            bool unpacked = baseDirectory.Contains(@"\.net\", StringComparison.OrdinalIgnoreCase);
+            return unpacked && Path.GetDirectoryName(processPath) is { Length: > 0 } exeDirectory
+                ? exeDirectory
+                : baseDirectory;
+        }
 
         private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
         private static readonly object LockObj = new();
