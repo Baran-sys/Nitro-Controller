@@ -72,6 +72,14 @@ internal sealed class OsdCompositionBackdrop : IDisposable
         if (_disposed) return false;
         if (_initialized) return true;
 
+        // A failed step leaves a window and COM objects behind, and every later notification tries again.
+        bool ready = TryInitialize();
+        if (!ready) ReleaseResources();
+        return ready;
+    }
+
+    private bool TryInitialize()
+    {
         try
         {
             if (!EnsureWindowClass())
@@ -325,7 +333,11 @@ internal sealed class OsdCompositionBackdrop : IDisposable
         if (_disposed) return;
         _disposed = true;
         Hide();
+        ReleaseResources();
+    }
 
+    private void ReleaseResources()
+    {
         SafeRelease(ref _geometricClip);
         SafeRelease(ref _roundedGeometry);
         SafeRelease(ref _tintBrush);
