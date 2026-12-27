@@ -228,6 +228,29 @@ public class FanAuditRegressionTests
 
     // 1. Finding #1: Mode-switch deadlock
     [TestMethod]
+    public async Task FanSettings_ThatCannotBeWritten_AreNotReportedAsSaved()
+    {
+        var vm = CreateVm(new FakeBridgeHardware { CurrentPowerMode = 0x04 }, CreateAn51558Calibration(), () => 1000, () => DateTime.UtcNow);
+        byte mode = (byte)vm.ActivePowerMode;
+        var original = FanCurveStorage.Load(mode);
+        Assert.IsTrue(FanCurveStorage.Save(mode, original));
+        try
+        {
+            var changed = original.Copy();
+            changed.RampUpSeconds = original.RampUpSeconds == 7 ? 6 : 7;
+            using (new System.IO.FileStream(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath,
+                System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
+            {
+                vm.SaveFanProfile(mode, changed);
+                StringAssert.Contains(vm.DiagnosticMessage, "could not be saved");
+                Assert.IsFalse(await vm.ApplyQuickFanModeAsync(original.ControlMode == FanControlMode.Max ? "Auto" : "Max"));
+            }
+            Assert.AreEqual(original.RampUpSeconds, FanCurveStorage.Load(mode).RampUpSeconds);
+        }
+        finally { FanCurveStorage.Save(mode, original); }
+    }
+
+    [TestMethod]
     public void RestoreFanMode_MaxWithRampUp_AndCustomToAutoWithRampDown_KeepTelemetryActiveAndApplyMode()
     {
         var cal = CreateAn51558Calibration();

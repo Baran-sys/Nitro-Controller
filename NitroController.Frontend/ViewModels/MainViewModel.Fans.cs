@@ -380,7 +380,7 @@ public partial class MainViewModel
     public FanCurveProfile LoadFanProfile(byte mode) => FanCurveStorage.Load(mode);
     public void SaveFanProfile(byte mode, FanCurveProfile profile)
     {
-        FanCurveStorage.Save(mode, profile);
+        bool saved = FanCurveStorage.Save(mode, profile);
         lock (_fanControlGate)
         {
             if (_runningFanProfileMode == mode)
@@ -391,7 +391,9 @@ public partial class MainViewModel
             }
         }
         UpdateFanDemand();
-        DiagnosticMessage = $"{ProfileManager.ModeToProfileName(mode)} fan settings saved.";
+        DiagnosticMessage = saved
+            ? $"{ProfileManager.ModeToProfileName(mode)} fan settings saved."
+            : $"{ProfileManager.ModeToProfileName(mode)} fan settings could not be saved. The settings file cannot be written.";
     }
     private void ResetAutoAntiThrottleState()
     {

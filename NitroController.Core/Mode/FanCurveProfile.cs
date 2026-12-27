@@ -662,7 +662,8 @@ public static class FanCurveStorage
         return legacyMax ? FanControlMode.Max : FanControlMode.Custom;
     }
 
-    public static void Save(byte mode, FanCurveProfile profile)
+    /// <summary>Returns false when the settings file could not be written; the old settings stay in effect.</summary>
+    public static bool Save(byte mode, FanCurveProfile profile)
     {
         var saved = profile.Copy();
         saved.Normalize(mode);
@@ -687,7 +688,12 @@ public static class FanCurveStorage
                 fanMode.Gpu = saved.GpuPoints.Select(p => p.Copy()).ToList();
                 fanMode.Stages = null;
             });
+            return true;
         }
-        catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"Fan settings for mode 0x{mode:X2} could not be saved: {ex.Message}");
+            return false;
+        }
     }
 }

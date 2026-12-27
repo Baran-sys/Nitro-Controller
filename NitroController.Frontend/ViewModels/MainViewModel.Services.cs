@@ -435,7 +435,12 @@ namespace NitroController.Frontend.ViewModels
             byte active = (byte)ActivePowerMode;
             var profile = NitroController.Mode.FanCurveStorage.Load(active);
             profile.ControlMode = mode;
-            NitroController.Mode.FanCurveStorage.Save(active, profile);
+            // Applying would load the old mode again and look like success.
+            if (!NitroController.Mode.FanCurveStorage.Save(active, profile))
+            {
+                DiagnosticMessage = "Fan mode could not be changed. The settings file cannot be written.";
+                return false;
+            }
             try
             {
                 await ApplyFanProfileAsync();
