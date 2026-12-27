@@ -9,6 +9,7 @@ public sealed class AcerServiceDebloaterSafetyTests
     [DataRow(@"C:\Users\Acer\AppData\Local\Discord\app-1.0\Discord.exe", "Discord Inc.")]
     [DataRow(@"C:\Users\acer nitro\AppData\Local\Programs\Code\Code.exe", "Microsoft Corporation")]
     [DataRow(@"D:\SteamLibrary\steamapps\common\Predator Hunting Grounds\Game.exe", "IllFonic")]
+    [DataRow(@"D:\SteamLibrary\steamapps\common\Predator\Game.exe", "")]
     [DataRow(@"C:\Tools\ray.exe", "Tracer Software")]
     public void OtherVendorsPrograms_AreNotTreatedAsAcerSoftware(string path, string company) =>
         Assert.IsFalse(AcerServiceDebloater.IsAcerOwnedBinary(path, company));
@@ -23,14 +24,49 @@ public sealed class AcerServiceDebloaterSafetyTests
         Assert.IsTrue(AcerServiceDebloater.IsAcerOwnedBinary(path, company));
 
     [TestMethod]
-    public void ScheduledTasks_AreNotMatchedByTheWindowsAccountName()
+    [DataRow(@"C:\acer-nitro-power-limit-unlock\unlock.exe", "", null)]
+    [DataRow(@"C:\Program Files\acer-nitro-power-limit-unlock\unlock.exe", "", null)]
+    [DataRow(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", @"-File ""C:\Tools\Acer\unlock.ps1""", @"C:\Tools\Acer")]
+    [DataRow("python.exe", @"D:\Predator\QuickAccess.py", @"D:\Predator")]
+    [DataRow(@"C:\Users\Acer\AppData\Roaming\Zoom\Zoom.exe", @"--folder ""C:\Users\Acer""", @"C:\Users\Acer")]
+    [DataRow(@"D:\SteamLibrary\steamapps\common\Predator\Game.exe", "", null)]
+    public void TheUsersOwnTasks_AreNotTreatedAsAcerTasks(string program, string arguments, string? folder) =>
+        Assert.IsFalse(AcerServiceDebloater.IsAcerTask(@"\Acer Predator CareCenter QuickAccess", [new(program, arguments, folder)], _ => "Microsoft Corporation"));
+
+    [TestMethod]
+    [DataRow(@"""C:\Program Files\Acer\Care Center\LiveUpdate.exe""", "", null, null)]
+    [DataRow(@"%ProgramFiles%\Acer\agent.exe", "", null, null)]
+    [DataRow("agent.exe", "", @"C:\Program Files (x86)\Acer\", null)]
+    [DataRow(@"C:\Windows\System32\cmd.exe", @"/c start """" ""C:\Program Files\Acer\agent.exe""", null, "Microsoft Corporation")]
+    [DataRow(@"C:\OEM\Tools\update.exe", "", null, "Acer Incorporated")]
+    [DataRow(@"C:\Program Files\WindowsApps\AcerIncorporated.NitroSenseV31_1.0\NitroSense.exe", "", null, null)]
+    public void AcersOwnTasks_AreStillRecognized(string program, string arguments, string? folder, string? company) =>
+        Assert.IsTrue(AcerServiceDebloater.IsAcerTask(@"\Software Update", [new(program, arguments, folder)], _ => company));
+
+    [TestMethod]
+    public void TaskWithoutAProgram_GoesByItsName()
     {
-        Assert.IsFalse(AcerServiceDebloater.IsAcerTaskIdentity(
-            @"Zoom Update \Zoom Update C:\Users\Acer\AppData\Roaming\Zoom\Zoom.exe --folder ""C:\Users\Acer"" C:\Users\Acer"));
-        Assert.IsFalse(AcerServiceDebloater.IsAcerTaskIdentity(
-            @"Nitro-Controller \Nitro-Controller C:\Users\Acer\Desktop\NitroController.exe"));
-        Assert.IsTrue(AcerServiceDebloater.IsAcerTaskIdentity(@"ACCAgent \ACCAgent C:\Program Files\Acer\agent.exe"));
-        Assert.IsTrue(AcerServiceDebloater.IsAcerTaskIdentity(@"Software Update Application \AcerCMUpdateTask x.exe"));
+        Assert.IsTrue(AcerServiceDebloater.IsAcerTask(@"\Acer\Launch", [], _ => null));
+        Assert.IsFalse(AcerServiceDebloater.IsAcerTask(@"\Tracer\Launch", [], _ => null));
+    }
+
+    [TestMethod]
+    public void TasksOfOtherVendors_AreGivenBackOnce_AndStayRecordedWhenThatFails()
+    {
+        var recorded = new List<string> { @"\Acer\Update", @"\MyUnlock", @"\Locked" };
+        var givenBack = new List<string>();
+        Action? Find(string path) => path switch
+        {
+            @"\Acer\Update" => null,
+            @"\Locked" => () => throw new UnauthorizedAccessException(),
+            _ => () => givenBack.Add(path)
+        };
+
+        Assert.IsTrue(AcerServiceDebloater.TakeOutOtherVendorsTasks(recorded, Find));
+        Assert.IsFalse(AcerServiceDebloater.TakeOutOtherVendorsTasks(recorded, Find));
+
+        CollectionAssert.AreEqual(new[] { @"\MyUnlock" }, givenBack);
+        CollectionAssert.AreEqual(new[] { @"\Acer\Update", @"\Locked" }, recorded);
     }
 
     [TestMethod]
