@@ -42,6 +42,7 @@ namespace NitroController.Core.Services
         public const int MaxSafeGpuTempC = 80;
         /// <summary>CPU temperature reads in a row that may fail before the sweep stops, since the thermal limit is blind without them.</summary>
         public const int MaxMissedCpuTempReads = 8;
+        private const int SettleCheckMs = 1000;
         public const int MinSpinningRpmThreshold = 200;
         public const int MaxStableSpreadRpm = 100;
         public const int KickZoneDeltaRpmThreshold = 120;
@@ -409,8 +410,16 @@ namespace NitroController.Core.Services
             int settleDelayMs,
             CancellationToken cancellationToken)
         {
-            if (settleDelayMs > 0)
-                await _delayAsync(settleDelayMs, cancellationToken).ConfigureAwait(false);
+            // The fans can be stopped during this wait, so the temperature limit applies here too.
+            for (int left = settleDelayMs; left > 0;)
+            {
+                int wait = Math.Min(left, SettleCheckMs);
+                await _delayAsync(wait, cancellationToken).ConfigureAwait(false);
+                left -= wait;
+                var (cpuNow, gpuNow) = _readTemperatures();
+                if (cpuNow >= MaxSafeCpuTempC || gpuNow >= MaxSafeGpuTempC)
+                    return (ThermalAbortResult(cpuNow, gpuNow), -1, 0, -1, 0, cpuNow, gpuNow);
+            }
 
             var cpuSamples = new List<int>(_samplesPerStep);
             var gpuSamples = new List<int>(_samplesPerStep);

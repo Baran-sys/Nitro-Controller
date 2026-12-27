@@ -88,6 +88,25 @@ public class FanCoreRegressionTests
     }
 
     [TestMethod]
+    public async Task Calibration_WatchesTheTemperatureWhileTheFansSettle()
+    {
+        int waited = 0, restored = 0;
+        var service = new FanCalibrationService(
+            (_, _) => true,
+            () => (true, 0, 0),
+            () => (waited >= 2000 ? 90 : 60, 50),
+            () => restored++,
+            settleDelayMs: 6000,
+            delayAsync: (ms, _) => { waited += ms; return Task.CompletedTask; });
+
+        var result = await service.RunAsync();
+
+        Assert.AreEqual(FanCalibrationStatus.ThermalAbort, result.Status);
+        Assert.AreEqual(2000, waited, "It must stop during the wait, not after it.");
+        Assert.AreEqual(1, restored);
+    }
+
+    [TestMethod]
     public async Task Calibration_StopsWhenTheCpuTemperatureCannotBeRead()
     {
         var duties = new List<int>();
