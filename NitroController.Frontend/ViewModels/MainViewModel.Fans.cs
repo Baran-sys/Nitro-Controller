@@ -2277,12 +2277,21 @@ public partial class MainViewModel
 
     private void FanWriteFailed(DateTime nowUtc)
     {
-        _nextFanRetryUtc = nowUtc.AddSeconds(10);
+        // The EC refuses commands for a moment while it changes the power mode or serves another program. That clears
+        // on its own, so only a second failed round in a row, or a failure that leaves the CPU at risk, is reported.
+        bool report = _fanWriteInBackoff
+            || _fanFollower.EmergencyActive
+            || _consecutiveCpuTempMisses >= SensorLossFailsafeMisses;
+        int retrySeconds = report ? 10 : 2;
+        _nextFanRetryUtc = nowUtc.AddSeconds(retrySeconds);
         _fanWriteInBackoff = true;
         ForgetSentFanCommands();
         UpdateFanDemand();
+        AppLogger.Log($"[FanControl] Fan write failed after all retries; trying again in {retrySeconds}s.");
+        if (!report)
+            return;
+
         const string notice = "Fan control write failed. Retrying in 10s.";
-        AppLogger.Log("[FanControl] All 3 WMI retries failed; backing off 10s before automatic recovery.");
         RaiseFanNoticeDeferred(notice, showToast: true);
     }
 

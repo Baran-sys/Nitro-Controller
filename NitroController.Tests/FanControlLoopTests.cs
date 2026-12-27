@@ -113,6 +113,39 @@ public class FanControlLoopTests
         finally { Run(vm, "DisposeFanTelemetry"); TelemetryCoordinator.Reset(); }
     }
 
+    [TestMethod]
+    public void ShortWriteFailure_IsRetriedSoonWithoutANotice()
+    {
+        var now = new DateTime(2026, 11, 12, 12, 0, 0, DateTimeKind.Utc);
+        var hardware = new FakeFans { FailWrites = true };
+        var vm = Create(hardware);
+        vm.FanUtcNow = () => now;
+        var notices = new List<string>();
+        vm.FanNoticeRaised += (_, message) => notices.Add(message);
+        Load(vm, 1, Curve(3000));
+        Sample(vm, hardware.GetCurrentTelemetry());
+        Assert.IsNull(vm.AppliedCpuFanPercent);
+
+        hardware.FailWrites = false;
+        now = now.AddSeconds(3);
+        Sample(vm, hardware.GetCurrentTelemetry());
+
+        Assert.IsNotNull(vm.AppliedCpuFanPercent, "A short failure must not leave the fans unattended for 10 seconds.");
+        Assert.IsEmpty(notices);
+    }
+
+    [TestMethod]
+    public void WriteFailureDuringThermalEmergency_RaisesTheNoticeAtOnce()
+    {
+        var hardware = new FakeFans { FailWrites = true };
+        var vm = Create(hardware);
+        var notices = new List<string>();
+        vm.FanNoticeRaised += (_, message) => notices.Add(message);
+        Load(vm, 1, Curve(3000));
+        Sample(vm, hardware.GetCurrentTelemetry() with { CpuTemp = 105 });
+        Assert.HasCount(1, notices);
+    }
+
     private sealed class FakeFans : MockHardwareService, IHardwareService
     {
         public List<string> Calls { get; } = new();
