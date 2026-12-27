@@ -1,0 +1,215 @@
+using System.IO.Compression;
+using System.IO.Pipes;
+using System.Text.Json;
+using NitroController.Core.Configuration;
+using NitroController.Core.Diagnostics;
+using NitroController.Core.Games;
+using NitroController.Core.Services;
+using NitroController.Mode;
+
+namespace NitroController.Tests;
+
+[TestClass]
+public sealed class CoreServicesRegressionTests
+{
+    private string _dir = null!;
+
+    [TestInitialize]
+    public void Setup()
+    {
+        _dir = Path.Combine(Path.GetTempPath(), "NitroCore-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_dir);
+        TelemetryCoordinator.Reset();
+    }
+
+    [TestCleanup]
+    public void Cleanup()
+    {
+        TelemetryCoordinator.Reset();
+        Directory.Delete(_dir, recursive: true);
+    }
+
+    [TestMethod]
+    public void LinkedCpuGpuTemperature_SurvivesSaveAndLoad_AndIsOffInOlderFiles()
+    {
+        var original = FanCurveStorage.Load(4);
+        try
+        {
+            var profile = original.Copy();
+            profile.UseMaxCpuGpuSensor = true;
+            FanCurveStorage.Save(4, profile);
+            ConfigurationService.Instance.Reload();
+            Assert.IsTrue(FanCurveStorage.Load(4).UseMaxCpuGpuSensor);
+        }
+        finally { FanCurveStorage.Save(4, original); }
+
+        string path = Path.Combine(_dir, "old.json");
+        File.WriteAllText(path, "{\"SchemaVersion\":2,\"Fans\":{\"Turbo\":{\"ControlMode\":2}}}");
+        Assert.IsFalse(new ConfigurationService(path).GetCurrent().Fans.Turbo.UseMaxCpuGpuSensor);
+    }
+
+    [TestMethod]
+    public void HardwareReport_AsksNothingOfASleepingGpu()
+    {
+        var hw = new SleepingGpuHardware();
+        string report = HardwareDiagnosticsReportBuilder.BuildSanitizedReport(hw, TelemetrySnapshot.Empty);
+        Assert.AreEqual(0, hw.NvidiaQueries);
+        Assert.Contains("Not queried (dGPU asleep or off)", report);
+    }
+
+    private sealed class SleepingGpuHardware : MockHardwareService, IHardwareService
+    {
+        public int NvidiaQueries;
+        bool IHardwareService.IsNvidiaGpuAwake() => false;
+        bool IHardwareService.IsDdsAvailable { get { NvidiaQueries++; return true; } }
+        bool IHardwareService.IsDdsSupported() { NvidiaQueries++; return true; }
+        NitroController.Gpu.DdsStatus? IHardwareService.GetDdsStatus() { NvidiaQueries++; return null; }
+        bool IHardwareService.HasDdsBlockers() { NvidiaQueries++; return false; }
+    }
+
+    [TestMethod]
+    public void DiagnosticBundle_ContainsNoUserNames()
+    {
+        const string name = "Ayşe Yılmaz";
+        string profile = $@"C:\Users\{name}";
+        string config = Path.Combine(_dir, "config.json");
+        string log = Path.Combine(_dir, "debug.log");
+        File.WriteAllText(config, JsonSerializer.Serialize(new
+        {
+            SchemaVersion = 2,
+            General = new { ModeKeyProgramPath = profile + @"\Desktop\tool.exe" },
+            Games = new { Profiles = new[] { new { ExecutablePath = profile + @"\Games\play.exe" } } }
+        }));
+        File.WriteAllText(log, $"[Startup] failed to open {profile}\\AppData\\x.json\n[FanControl] kept");
+
+        var result = DiagnosticBundleBuilder.CreateBundle(Path.Combine(_dir, "b.zip"),
+            hardwareReport: $"Path {profile}\\a", fanLogPath: Path.Combine(_dir, "none.csv"),
+            debugLogPath: log, configPath: config, externalTools: []);
+
+        using var zip = ZipFile.OpenRead(result.ZipPath);
+        foreach (var entry in zip.Entries)
+        {
+            using var reader = new StreamReader(entry.Open());
+            string text = reader.ReadToEnd();
+            Assert.DoesNotContain("Yılmaz", text, entry.FullName);
+            Assert.DoesNotContain("lmaz", text, entry.FullName);
+            if (entry.FullName == "debug.log") Assert.Contains("[FanControl] kept", text);
+            if (entry.FullName == "nitro-controller.json")
+            {
+                using var json = JsonDocument.Parse(text);
+                Assert.AreEqual(2, json.RootElement.GetProperty("SchemaVersion").GetInt32());
+                Assert.EndsWith(@"\Games\play.exe", json.RootElement.GetProperty("Games").GetProperty("Profiles")[0].GetProperty("ExecutablePath").GetString()!);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Import_OfAnUnrelatedJsonFile_KeepsTheCurrentSettings()
+    {
+        var service = new ConfigurationService(Path.Combine(_dir, "nitro-controller.json"));
+        service.Update(c => c.General.Language = "fr-FR");
+        string other = Path.Combine(_dir, "package.json");
+        File.WriteAllText(other, "{\"name\":\"something-else\"}");
+
+        Assert.Throws<InvalidDataException>(() => service.ImportFromFile(other));
+        Assert.AreEqual("fr-FR", service.GetCurrent().General.Language);
+
+        File.WriteAllText(other, "{\"SchemaVersion\":2,\"Tuning\":null,\"General\":{\"Language\":\"es-ES\"}}");
+        Assert.AreEqual("es-ES", service.ImportFromFile(other).General.Language);
+    }
+
+    [TestMethod]
+    public async Task Save_WaitsForAnotherProgramToReleaseTheFile()
+    {
+        string path = Path.Combine(_dir, "nitro-controller.json");
+        var service = new ConfigurationService(path);
+        service.Update(c => c.General.Language = "fr-FR");
+
+        var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var release = Task.Run(async () => { await Task.Delay(60); reader.Dispose(); });
+        service.Update(c => c.General.Language = "es-ES");
+        await release;
+        Assert.AreEqual("es-ES", new ConfigurationService(path).GetCurrent().General.Language);
+    }
+
+    [TestMethod]
+    public async Task CliServer_ServesTheNextClient_WhenOneConnectsAndStalls()
+    {
+        string pipe = "NitroTest-" + Guid.NewGuid().ToString("N");
+        using var service = new CliIpcService(pipe, TimeSpan.FromMilliseconds(200));
+        service.StartServer(_ => Task.FromResult("OK"));
+        using var stalled = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        await stalled.ConnectAsync(3000);
+
+        var (connected, response) = await CliIpcService.SendCommandAsync(new CliCommand(CliCommandKind.Status), pipe, 5000);
+        Assert.IsTrue(connected);
+        Assert.AreEqual("OK", response);
+    }
+
+    [TestMethod]
+    public void OverlayHeartbeatFault_DoesNotStopSensorReadings()
+    {
+        int reads = 0;
+        TelemetryCoordinator.ConfigureSampler(() =>
+        {
+            Interlocked.Increment(ref reads);
+            return TelemetrySnapshot.Empty with { IsValid = true, TimestampTicks = 1 };
+        });
+        TelemetryCoordinator.Heartbeat += () => throw new InvalidOperationException("overlay");
+        TelemetryCoordinator.SetDemand(TelemetryDemand.FanController, true);
+        TelemetryCoordinator.RunMasterCycle();
+        Assert.AreEqual(1, reads);
+    }
+
+    [TestMethod]
+    public void Logs_KeepRecording_WhileThePreviousFileIsOpenElsewhere()
+    {
+        string log = Path.Combine(_dir, "debug.log"), previous = Path.Combine(_dir, "debug.prev.log");
+        string csv = Path.Combine(_dir, "fan.csv"), previousCsv = Path.Combine(_dir, "fan.prev.csv");
+        File.WriteAllText(log, new string('x', 300));
+        File.WriteAllText(csv, new string('x', 300));
+        File.WriteAllText(previous, "old");
+        File.WriteAllText(previousCsv, "old");
+        using (new FileStream(previous, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (new FileStream(previousCsv, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            AppLogger.LogToPath(log, previous, "[FanControl] still here", maxFileSizeBytes: 200);
+            new FanDiagnosticLogger(csv, maxFileSizeBytes: 200, enabled: true)
+                .Log("Turbo", "Custom", 60, 50, 0, 0, 0, 0, 0, 0, "ok", false);
+        }
+        Assert.Contains("still here", File.ReadAllText(log));
+        Assert.Contains("Turbo", File.ReadAllText(csv));
+    }
+
+    [TestMethod]
+    public void DebugLog_KeepsLinesWrittenByAHelperProcess()
+    {
+        string id = Guid.NewGuid().ToString("N");
+        AppLogger.Error("before " + id);
+        using (var other = new FileStream(AppLogger.LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+        using (var writer = new StreamWriter(other))
+            writer.WriteLine("helper " + id);
+        AppLogger.Error("after " + id);
+
+        using var stream = new FileStream(AppLogger.LogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        string text = reader.ReadToEnd();
+        Assert.Contains("helper " + id, text);
+        Assert.Contains("after " + id, text);
+    }
+
+    [TestMethod]
+    public void SteamScan_SkipsOnlyTheManifestSteamIsWriting()
+    {
+        string apps = Path.Combine(_dir, "steamapps");
+        foreach (string game in new[] { "Alpha", "Beta" })
+        {
+            Directory.CreateDirectory(Path.Combine(apps, "common", game));
+            File.WriteAllText(Path.Combine(apps, "common", game, game + ".exe"), "x");
+            File.WriteAllText(Path.Combine(apps, $"appmanifest_{game}.acf"),
+                $"\"appid\" \"1\" \"name\" \"{game}\" \"installdir\" \"{game}\"");
+        }
+        using var busy = new FileStream(Path.Combine(apps, "appmanifest_Alpha.acf"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.AreEqual("Beta", AutoGameScanner.ScanSteam(_dir).Single().DisplayName);
+    }
+}
