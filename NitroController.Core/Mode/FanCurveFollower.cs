@@ -943,19 +943,7 @@ public sealed class FanCurveFollower
 
     private static double EvaluateCurveRpm(double temp, IReadOnlyList<FanCurvePoint> points)
     {
-        if (points == null || points.Count == 0)
-            return 0.0;
-        if (points.Count == 1)
-            return Math.Max(0.0, points[0].Rpm);
-
-        var xs = new double[points.Count];
-        var ys = new double[points.Count];
-        for (int i = 0; i < points.Count; i++)
-        {
-            xs[i] = points[i].TempC;
-            ys[i] = points[i].Rpm;
-        }
-        return Math.Max(0.0, MonotoneCubicInterpolator.Evaluate(temp, xs, ys));
+        return Math.Max(0.0, MonotoneCubicInterpolator.Evaluate(temp, points));
     }
 
     public static double StepTransitionRpm(
