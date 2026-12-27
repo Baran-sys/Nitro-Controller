@@ -58,11 +58,10 @@ namespace NitroController.Frontend
                     }
                     else
                     {
-                        if (host.IsRunning)
-                        {
-                            host.Stop();
+                        bool wasRunning = host.IsRunning;
+                        host.Stop(); // Also cancels a scheduled respawn.
+                        if (wasRunning)
                             AppLogger.Log("[FanGuard] Stopped watchdog child (fans returned to Auto).");
-                        }
                     }
                 }
             });
