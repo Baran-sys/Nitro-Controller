@@ -167,4 +167,19 @@ public class FanGuardWatchdogTests
         monitor.ReportPass();
         Assert.IsTrue(Advance(1), "loop runs again");
     }
+
+    [TestMethod]
+    public async Task Host_AbandonLetsTheChildRecover()
+    {
+        var children = new List<FakeChild>();
+        using var host = CreateHost(children, connectTimeoutMs: 30_000);
+        Assert.IsTrue(Start(host));
+        bool restored = false;
+        var client = Task.Run(() => FanGuardClient.Run(0, host.PipeName, () => restored = true, 4000));
+        await Task.Delay(1000);
+        host.Abandon();
+        Assert.IsTrue(await client);
+        Assert.IsTrue(restored);
+        Assert.IsFalse(children[0].Killed);
+    }
 }

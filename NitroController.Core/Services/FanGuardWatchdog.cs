@@ -394,7 +394,13 @@ public sealed class FanGuardHost : IDisposable
         StopChildCore(disposing: false);
     }
 
-    private void StopChildCore(bool disposing)
+    /// <summary>
+    /// Ends the host without BYE, so the child returns the fans to Auto. For an exit whose own fan release failed;
+    /// call it after this process has closed its driver.
+    /// </summary>
+    public void Abandon() => StopChildCore(disposing: true, dismiss: false);
+
+    private void StopChildCore(bool disposing, bool dismiss = true)
     {
         Task? loop;
         NamedPipeServerStream? server;
@@ -418,7 +424,7 @@ public sealed class FanGuardHost : IDisposable
         try { loop?.Wait(TimeSpan.FromMilliseconds(500)); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
 
         // Now send BYE exclusively under _writeLock while pipe is still open.
-        if (server is not null)
+        if (server is not null && dismiss)
         {
             bool locked = false;
             try
@@ -442,7 +448,7 @@ public sealed class FanGuardHost : IDisposable
         lock (_lifecycleLock)
         {
             // A child still on its way to the pipe cannot hear BYE and would reset the fans later.
-            if (server is { IsConnected: false })
+            if (dismiss && server is { IsConnected: false })
                 KillChildLocked();
             CleanupChildLocked();
         }
@@ -458,6 +464,7 @@ public sealed class FanGuardHost : IDisposable
 
     public void Dispose()
     {
+        // Harmless after Abandon: the core does nothing once disposed.
         NitroController.Core.Hardware.HardwareSecurityPolicy.AntiCheatSafeModeChanged -= OnSafeModeChanged;
         StopChildCore(disposing: true);
         try { _writeLock.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }

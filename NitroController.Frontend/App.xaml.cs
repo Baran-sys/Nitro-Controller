@@ -109,6 +109,7 @@ namespace NitroController.Frontend
                 return;
 
             var vm = _mainViewModel;
+            bool fansReleased = true;
             if (vm is not null)
             {
                 if (persistSession)
@@ -116,7 +117,9 @@ namespace NitroController.Frontend
                     try { vm.PersistSessionSettings(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 }
                 // Release custom fans FIRST while CpuDriverRuntime / Direct-EC MMIO & WMI are still alive.
-                try { vm.ReleaseCustomFans(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                // This also ends fan control for good, so no later tick can take the fans back.
+                try { fansReleased = vm.ReleaseFansForExit(); }
+                catch (Exception ex) { fansReleased = false; AppLogger.Error($"Fan release at exit failed: {ex.Message}"); }
                 try { vm.SmartBoost?.Reset(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             }
 
@@ -133,13 +136,22 @@ namespace NitroController.Frontend
             _cliIpcServer = null;
 
             try { NitroController.Battery.KeepAwakeController.ReleaseAll(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-            try { _fanGuardHost?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            // FanGuard is only dismissed when the fans are verified back in Auto.
+            var fanGuard = _fanGuardHost;
             _fanGuardHost = null;
+            if (fansReleased)
+            {
+                try { fanGuard?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            }
             try { NitroController.Gpu.NvidiaGpuControl.Shared.ResetClocks(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             try { NitroController.Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             try { NitroController.Gpu.NvmlHelper.Shutdown(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             // Dispose CpuDriverRuntime LAST so Direct-EC restoration above never loses MMIO access.
             try { NitroController.Core.Hardware.CpuDriverRuntime.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            if (!fansReleased)
+            {
+                try { fanGuard?.Abandon(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            }
         }
 
         private static void OnAnyWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)

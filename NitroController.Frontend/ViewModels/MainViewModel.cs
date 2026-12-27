@@ -648,7 +648,7 @@ namespace NitroController.Frontend.ViewModels
             TelemetryCoordinator.SetDemand(TelemetryDemand.SmartBoost, false);
             SmartBoost.Reset();
             DisposeFanTelemetry();
-            ReleaseCustomFans();
+            ReleaseFansForExit();
             NitroController.Core.Hardware.CpuDriverRuntime.Dispose();
             DetachSessionLifecycleHooks();
             _hw.PowerModeChanged -= OnPowerModeChanged;

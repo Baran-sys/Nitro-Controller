@@ -127,11 +127,69 @@ public class FanSuspendTests
         Assert.AreEqual("curve:50/50", hardware.Calls[^1]);
     }
 
+    [TestMethod]
+    public void ReleaseForExit_EndsFanControlForGood()
+    {
+        var hardware = new RecordingFans();
+        var vm = Create(hardware);
+        Tick(vm, hardware);
+
+        Assert.IsTrue(vm.ReleaseFansForExit());
+        Assert.AreEqual("mode:0", hardware.Calls[^1]);
+        int written = hardware.Calls.Count;
+        Tick(vm, hardware);
+        Run(vm, "RestoreFanMode");
+        vm.AllowFansAfterResume();
+        Tick(vm, hardware);
+        Assert.HasCount(written, hardware.Calls);
+    }
+
+    [TestMethod]
+    public void ReleaseForExit_ReportsAFailedReleaseAndKeepsTheGuard()
+    {
+        var hardware = new RecordingFans();
+        var vm = Create(hardware);
+        vm.FanRetryWait = _ => { };
+        bool? guard = null;
+        vm.FanGuardDemandHandler = needed => guard = needed;
+        Tick(vm, hardware);
+        Run(vm, "UpdateFanDemand");
+        Assert.IsTrue(guard);
+
+        hardware.FailAuto = true;
+        Set(vm, "_disposed", true);
+        Run(vm, "DisposeFanTelemetry");
+        Assert.IsFalse(vm.ReleaseFansForExit());
+        Assert.IsTrue(guard, "The guard was dismissed although the fans are still held.");
+
+        // Once the driver is closed a second try could only look successful.
+        hardware.FailAuto = false;
+        Assert.IsFalse(vm.ReleaseFansForExit());
+    }
+
+    [TestMethod]
+    public void ReleaseForExit_DismissesTheGuardAfterAVerifiedRelease()
+    {
+        var hardware = new RecordingFans();
+        var vm = Create(hardware);
+        bool? guard = null;
+        vm.FanGuardDemandHandler = needed => guard = needed;
+        Tick(vm, hardware);
+        Run(vm, "UpdateFanDemand");
+
+        Set(vm, "_disposed", true);
+        Run(vm, "DisposeFanTelemetry");
+        Assert.IsTrue(guard);
+        Assert.IsTrue(vm.ReleaseFansForExit());
+        Assert.IsFalse(guard);
+    }
+
     private sealed class RecordingFans : MockHardwareService, IHardwareService
     {
         public List<string> Calls { get; } = new();
+        public bool FailAuto { get; set; }
         public bool TryGetPowerMode(out byte mode) { mode = 1; return true; }
-        public new bool SetFanMode(byte cpuMode, byte gpuMode) { Calls.Add($"mode:{cpuMode}"); return base.SetFanMode(cpuMode, gpuMode); }
+        public new bool SetFanMode(byte cpuMode, byte gpuMode) { Calls.Add($"mode:{cpuMode}"); return !FailAuto && base.SetFanMode(cpuMode, gpuMode); }
         public new bool SetFanSpeeds(byte cpuPercentage, byte gpuPercentage) { Calls.Add($"curve:{cpuPercentage}/{gpuPercentage}"); return base.SetFanSpeeds(cpuPercentage, gpuPercentage); }
     }
 }
