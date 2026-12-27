@@ -478,6 +478,9 @@ namespace NitroController.Gpu
         public const int MinMemoryOffset = -500;
         public const int MaxMemoryOffset = 1000;
 
+        // Held while a request is read and written to the driver. Otherwise the telemetry thread could pick up
+        // an older queued value, be overtaken by a new one, and then write the older value on top of it.
+        private readonly object _tuningWriteGate = new();
         private readonly object _pendingTuningGate = new();
         private (int Core, int Memory)? _pendingClockOffsets;
         private int? _pendingClockCeilingMhz; // > 0 = lock to MHz, 0 = reset lock, null = none pending
@@ -575,15 +578,18 @@ namespace NitroController.Gpu
             if (target == TuningApplyTarget.Unavailable)
                 return -1;
 
-            lock (_pendingTuningGate)
+            lock (_tuningWriteGate)
             {
-                _pendingClockOffsets = (core, memory);
+                lock (_pendingTuningGate)
+                {
+                    _pendingClockOffsets = (core, memory);
+                }
+
+                if (target == TuningApplyTarget.QueuePending)
+                    return 1;
+
+                return ApplyClocksImmediate(core, memory);
             }
-
-            if (target == TuningApplyTarget.QueuePending)
-                return 1;
-
-            return ApplyClocksImmediate(core, memory);
         }
 
         private int ApplyClocksImmediate(int core, int memory)
@@ -641,15 +647,18 @@ namespace NitroController.Gpu
             if (target == TuningApplyTarget.Unavailable)
                 return false;
 
-            lock (_pendingTuningGate)
+            lock (_tuningWriteGate)
             {
-                _pendingClockCeilingMhz = ceilingMhz;
+                lock (_pendingTuningGate)
+                {
+                    _pendingClockCeilingMhz = ceilingMhz;
+                }
+
+                if (target == TuningApplyTarget.QueuePending)
+                    return true;
+
+                return ApplyClockCeilingImmediate(ceilingMhz);
             }
-
-            if (target == TuningApplyTarget.QueuePending)
-                return true;
-
-            return ApplyClockCeilingImmediate(ceilingMhz);
         }
 
         private bool ApplyClockCeilingImmediate(int ceilingMhz)
@@ -667,18 +676,21 @@ namespace NitroController.Gpu
 
         private void FlushPendingTuningIfAwake()
         {
-            (int Core, int Memory)? clocks;
-            int? ceiling;
-            lock (_pendingTuningGate)
+            lock (_tuningWriteGate)
             {
-                clocks = _pendingClockOffsets;
-                ceiling = _pendingClockCeilingMhz;
-            }
+                (int Core, int Memory)? clocks;
+                int? ceiling;
+                lock (_pendingTuningGate)
+                {
+                    clocks = _pendingClockOffsets;
+                    ceiling = _pendingClockCeilingMhz;
+                }
 
-            if (clocks.HasValue)
-                ApplyClocksImmediate(clocks.Value.Core, clocks.Value.Memory);
-            if (ceiling.HasValue)
-                ApplyClockCeilingImmediate(ceiling.Value);
+                if (clocks.HasValue)
+                    ApplyClocksImmediate(clocks.Value.Core, clocks.Value.Memory);
+                if (ceiling.HasValue)
+                    ApplyClockCeilingImmediate(ceiling.Value);
+            }
         }
 
         public System.Collections.Generic.List<GpuProcessInfo> GetGpuProcesses()
