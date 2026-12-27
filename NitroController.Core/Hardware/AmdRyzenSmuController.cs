@@ -47,16 +47,17 @@ public static class AmdRyzenSmuController
             if (module is null)
                 return (false, $"AMD SMU unavailable (PawnIO required): {err}");
 
-            bool stapmOk = SendSmuMessageLocked(module, MsgSetStapmLimit, WattsToMilliwatts(clampedSlow));
-            bool slowOk = SendSmuMessageLocked(module, MsgSetSlowLimit, WattsToMilliwatts(clampedSlow));
-            bool fastOk = SendSmuMessageLocked(module, MsgSetFastLimit, WattsToMilliwatts(clampedFast));
-            bool tempOk = !tctlCelsius.HasValue
-                || SendSmuMessageLocked(module, MsgSetTctlTemp, (uint)Math.Clamp(tctlCelsius.Value, MinTctlCelsius, MaxTctlCelsius));
+            // Stop at the first refused message: the bundled AMDFamily17 module exports ioctl_read_smn but no
+            // ioctl_write_smn, so each further attempt would only wait for a mailbox that cannot be written.
+            bool applied = SendSmuMessageLocked(module, MsgSetStapmLimit, WattsToMilliwatts(clampedSlow))
+                && SendSmuMessageLocked(module, MsgSetSlowLimit, WattsToMilliwatts(clampedSlow))
+                && SendSmuMessageLocked(module, MsgSetFastLimit, WattsToMilliwatts(clampedFast))
+                && (!tctlCelsius.HasValue
+                    || SendSmuMessageLocked(module, MsgSetTctlTemp, (uint)Math.Clamp(tctlCelsius.Value, MinTctlCelsius, MaxTctlCelsius)));
 
-            if (stapmOk && slowOk && fastOk && tempOk)
-                return (true, $"AMD SMU limits applied (STAPM/Slow={clampedSlow}W, Fast={clampedFast}W).");
-
-            return (false, "AMD SMU mailbox did not accept power limit writes on this Ryzen platform (managed via Windows Boost & Smart Boost).");
+            return applied
+                ? (true, $"AMD SMU limits applied (STAPM/Slow={clampedSlow}W, Fast={clampedFast}W).")
+                : (false, "CPU power limits are not available on AMD processors with the bundled PawnIO module.");
         }
     }
 
