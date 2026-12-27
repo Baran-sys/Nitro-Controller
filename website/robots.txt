@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://baran-sys.github.io/Nitro-Controller/sitemap.xml
