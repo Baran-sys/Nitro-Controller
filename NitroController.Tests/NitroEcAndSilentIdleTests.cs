@@ -724,6 +724,28 @@ public class NitroEcAndSilentIdleTests
     }
 
     [TestMethod]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public async Task DirectEc_Verification_ReportsZeroRpmOnlyWhenBothFansStop(bool gpuKeepsTurning, bool expected)
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        using var fake = new ReadWriteFakeMemory(0xFE0B0800UL, mem);
+        using var ctrl = CreateAn51558Controller(fake);
+
+        var result = await ctrl.RunQualificationAsync(delayAsync: (_, _) =>
+        {
+            if (mem[0x125] == 0 && mem[0x14C] == 0 && (mem[0xAB] & 0x08) == 0)
+            {
+                mem[0x13] = mem[0x14] = 0;
+                if (!gpuKeepsTurning) mem[0x15] = mem[0x16] = 0;
+            }
+            return Task.CompletedTask;
+        });
+        Assert.IsTrue(result.Passed, result.DetailedReport);
+        Assert.AreEqual(expected, result.ZeroRpmVerified, result.DetailedReport);
+    }
+
+    [TestMethod]
     public void ExternalEcProfile_WithTheSameRegisterTwice_IsRejected()
     {
         var dto = new CompalEcProfileRegistry.JsonProfileDto

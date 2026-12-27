@@ -1439,7 +1439,7 @@ public sealed class CompalDirectEcFanController : IDisposable
                         {
                             AppendSnap(sb, $"After 0/{maxLevel}", snap0, zCpuF, zCpuL, zGpuF, zGpuL, maxLevel);
                             bool zeroHeld = !snap0.AutoThermalControlEnabled && zCpuL == 0 && zGpuL == 0;
-                            zeroRpmVerified = zeroHeld && (snap0.CpuFanRpm <= 300 || snap0.GpuFanRpm <= 300 || snap0.CpuFanRpm < baseline.CpuFanRpm);
+                            zeroRpmVerified = zeroHeld && snap0.CpuFanRpm < MinSpinningRpm && snap0.GpuFanRpm < MinSpinningRpm;
                         }
                     }
                     else

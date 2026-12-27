@@ -486,6 +486,112 @@ public class FanAuditRegressionTests
         CollectionAssert.Contains(hw.Calls, "mode:0");
     }
 
+    [TestMethod]
+    public void AutoAntiThrottle_WithDirectEc_KeepsControlBetweenSamples_AndReleasesOnce()
+    {
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04, Limits = new ThermalLimits(92, 87), DirectEcSupported = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => tickMs, () => utc);
+        SetField(vm, "_smartBoost", new SmartBoostController(_ => { }, () => tickMs) { IsEnabled = true });
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Auto,
+            UseDirectEcFanControl = true,
+            RampUpSeconds = 2,
+            RampDownSeconds = 2,
+            CooldownDwellSeconds = 2
+        });
+        void Pass(int cpuTemp, int gpuTemp)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(cpuTemp, gpuTemp, 4500, 4945));
+        }
+
+        for (int i = 0; i < 10; i++) Pass(84, 55);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto", string.Join(", ", hw.Calls));
+        Assert.IsFalse(hw.Calls.Exists(c => c.StartsWith("directEc:") && (c.EndsWith("/0") || c.Contains(":0/"))),
+            "Level 0 stops a fan; it is not Auto: " + string.Join(", ", hw.Calls));
+
+        // The EC refuses the level because it is too hot: the fans must not stay at the old level.
+        hw.DirectEcThermalGuardRejected = true;
+        hw.FailDirectEcWriteCount = 1;
+        SetField(vm, "_sentDirectEcCpuLevel", (byte?)1);
+        Pass(84, 55);
+        Assert.IsFalse(GetField<bool>(vm, "_directEcOverrideActive"));
+        hw.DirectEcThermalGuardRejected = false;
+        Pass(84, 55);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+
+        // An emergency goes through WMI, which only works once Direct-EC is released.
+        hw.Calls.Clear();
+        Pass(100, 55);
+        int released = hw.Calls.IndexOf("directEc:auto");
+        Assert.IsGreaterThanOrEqualTo(0, released);
+        Assert.IsGreaterThan(released, hw.Calls.IndexOf("speed:100/100"));
+
+        for (int i = 0; i < 4; i++) Pass(84, 55);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+        hw.Calls.Clear();
+        for (int i = 0; i < 25; i++) Pass(60, 45);
+        Assert.IsFalse(GetField<bool>(vm, "_directEcOverrideActive"));
+        Assert.HasCount(1, hw.Calls.FindAll(c => c == "directEc:auto"));
+        Assert.IsTrue(GetField<bool>(vm, "_autoFanModeApplied"));
+    }
+
+    [TestMethod]
+    public void HotStalledFan_InMaxMode_GetsMaxAgain()
+    {
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04 };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile { ControlMode = FanControlMode.Max, RampUpSeconds = 0 });
+        void Pass(int cpuRpm)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(75, 55, cpuRpm, 7000));
+        }
+
+        Pass(7000);
+        CollectionAssert.Contains(hw.Calls, "mode:1");
+        hw.Calls.Clear();
+        for (int i = 0; i < 5; i++) Pass(0);
+        CollectionAssert.Contains(hw.Calls, "mode:0");
+        Assert.IsGreaterThan(hw.Calls.IndexOf("mode:0"), hw.Calls.LastIndexOf("mode:1"), string.Join(", ", hw.Calls));
+    }
+
+    [TestMethod]
+    public void HotStalledFan_InAutoMode_KeepsTheKickForAFewSeconds()
+    {
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04 };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile { ControlMode = FanControlMode.Auto, RampDownSeconds = 0 });
+        void Pass(int cpuRpm)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(86, 55, cpuRpm, 3000));
+        }
+
+        Pass(3000);
+        for (int i = 0; i < 3; i++) Pass(0);
+        Assert.AreEqual("speed:90/90", hw.Calls[^1], string.Join(", ", hw.Calls));
+        Assert.IsTrue(GetRequiresFanTemperatures(vm), "The kick has to be taken back later.");
+        for (int i = 0; i < 6; i++) Pass(6000);
+        Assert.AreEqual("mode:0", hw.Calls[^1]);
+        Assert.IsTrue(GetField<bool>(vm, "_autoFanModeApplied"));
+        Assert.IsFalse(GetField<bool>(vm, "_fanOverrideActive"));
+    }
+
     // 6. Finding #7: Sleeping dGPU (gpuTemp <= 0) at 84C CPU
     [TestMethod]
     public void SleepingDgpu_At84CCpu_DoesNotTripGpuHardOverrideOrJumpTo6200Rpm()

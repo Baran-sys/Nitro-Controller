@@ -91,6 +91,8 @@ public partial class MainViewModel
     private DateTime? _directEcZeroGpuLatchStartUtc;
     private DateTime? _hotZeroRpmLockStartUtc;
     private DateTime? _lastHotZeroRpmRecoveryUtc;
+    private const double HotZeroRpmKickSeconds = 5.0;
+    private DateTime? _hotZeroRpmKickUntilUtc;
     private DateTime? _highTempZeroRpmStallStartUtc;
     private DateTime? _lastHighTempZeroRpmStallUtc;
     private int _directEcConsecutiveWatchdogHits;
@@ -763,6 +765,7 @@ public partial class MainViewModel
                         _sentCpuManualZero = false;
                         _sentGpuManualZero = false;
                         _autoFanModeApplied = false;
+                        _sentMaxFanMode = false; // Max is given up below, so it has to be sent again.
                         _nextFanRetryUtc = null;
 
                         if (urgent)
@@ -773,6 +776,9 @@ public partial class MainViewModel
                             _sentCpuFan = 90;
                             _sentGpuFan = 90;
                             _wmiFanOverrideLatched = true;
+                            _fanOverrideActive = true;
+                            _hotZeroRpmKickUntilUtc = nowUtc.AddSeconds(HotZeroRpmKickSeconds);
+                            UpdateFanDemand();
                         }
                         else
                         {
@@ -793,10 +799,6 @@ public partial class MainViewModel
                 _highTempZeroRpmStallStartUtc = null;
                 DisengageQuietIdleBaseIfEngaged(mode);
                 ResetMaxSoftRampState();
-                if (_directEcOverrideActive)
-                {
-                    RestoreDirectEcToAutoLocked();
-                }
 
                 if (hasValidTemp)
                 {
@@ -805,6 +807,14 @@ public partial class MainViewModel
                     if (wasEmergency != _fanFollower.EmergencyActive)
                         UpdateFanDemand();
                 }
+
+                // Smart Boost holds Direct-EC levels over many samples; anything else here needs EC Auto.
+                bool smartBoostHoldsDirectEc = hasValidTemp
+                    && _autoAntiThrottleActive
+                    && !_fanFollower.EmergencyActive
+                    && _smartBoost is { IsEnabled: true };
+                if (_directEcOverrideActive && !smartBoostHoldsDirectEc)
+                    RestoreDirectEcToAutoLocked();
 
                 if (_fanFollower.EmergencyActive)
                 {
@@ -847,10 +857,23 @@ public partial class MainViewModel
                         LogDiagnosticSample(mode, _runningFanProfile.ControlMode, telemetry, cal);
                         return;
                     }
+                    if (_directEcOverrideActive)
+                        RestoreDirectEcToAutoLocked();
                 }
                 else
                 {
                     ResetAutoAntiThrottleState();
+                }
+
+                // Auto would take back the speed that gets a stalled fan turning again.
+                if (_hotZeroRpmKickUntilUtc is DateTime kickUntil)
+                {
+                    if (nowUtc < kickUntil)
+                    {
+                        LogDiagnosticSample(mode, _runningFanProfile.ControlMode, telemetry, cal);
+                        return;
+                    }
+                    _hotZeroRpmKickUntilUtc = null;
                 }
 
                 if (!_autoFanModeApplied)
@@ -1578,12 +1601,14 @@ public partial class MainViewModel
         {
             byte maxDirectLevel = _hw.ActiveDirectEcProfile?.MaxDirectLevel
                 ?? NitroController.Core.Hardware.CompalDirectEcFanController.MaxDirectLevel;
+            // Level 0 stops a fan here, unlike duty 0 through WMI, which leaves it in Auto.
+            byte gentleLevel = _hw.ActiveDirectEcProfile?.GentleTestLevel ?? 15;
             byte cpuLevel = cpuDuty > 0
                 ? NitroController.Core.Hardware.CompalDirectEcFanController.DutyPercentToLevel(cpuDuty, maxDirectLevel)
-                : (byte)0;
+                : gentleLevel;
             byte gpuLevel = gpuDuty > 0
                 ? NitroController.Core.Hardware.CompalDirectEcFanController.DutyPercentToLevel(gpuDuty, maxDirectLevel)
-                : (byte)0;
+                : gentleLevel;
 
             if (!_directEcOverrideActive || _sentDirectEcCpuLevel != cpuLevel || _sentDirectEcGpuLevel != gpuLevel)
             {
@@ -1614,9 +1639,12 @@ public partial class MainViewModel
                     _sentMaxFanMode = false;
                     UpdateFanDemand();
                 }
-                else if (!_hw.LastDirectEcRejectedByThermalGuard)
+                else
                 {
-                    FanWriteFailed(nowUtc);
+                    // The fans must not stay at the old level.
+                    RestoreDirectEcToAutoLocked();
+                    if (!_hw.LastDirectEcRejectedByThermalGuard)
+                        FanWriteFailed(nowUtc);
                 }
             }
             return true;
