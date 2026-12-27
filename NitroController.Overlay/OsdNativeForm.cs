@@ -60,29 +60,37 @@ namespace NitroController.Overlay
                     PerformPaint(new PaintEventArgs(graphics2, new Rectangle(0, 0, paintSize.Width, paintSize.Height)));
                 }
 
-                IntPtr ptr1 = NativeMethods.GetDC(IntPtr.Zero);
-                IntPtr ptr2 = NativeMethods.CreateCompatibleDC(ptr1);
-                IntPtr ptr3 = bitmap1.GetHbitmap(Color.FromArgb(0));
-                IntPtr ptr4 = NativeMethods.SelectObject(ptr2, ptr3);
-
-                var size1 = new NativeMethods.SIZE { cx = paintSize.Width, cy = paintSize.Height };
-                var point1 = new NativeMethods.POINT { x = Location.X, y = Location.Y };
-                var point2 = new NativeMethods.POINT { x = 0, y = 0 };
-
-                var blendfunction1 = new NativeMethods.BLENDFUNCTION
+                IntPtr screenDc = NativeMethods.GetDC(IntPtr.Zero);
+                IntPtr memoryDc = NativeMethods.CreateCompatibleDC(screenDc);
+                IntPtr bitmapHandle = IntPtr.Zero;
+                IntPtr previousBitmap = IntPtr.Zero;
+                try
                 {
-                    BlendOp = 0,
-                    BlendFlags = 0,
-                    SourceConstantAlpha = _alpha,
-                    AlphaFormat = 1
-                };
+                    // Throws when the process runs out of GDI handles.
+                    bitmapHandle = bitmap1.GetHbitmap(Color.FromArgb(0));
+                    previousBitmap = NativeMethods.SelectObject(memoryDc, bitmapHandle);
 
-                NativeMethods.UpdateLayeredWindow(Handle, ptr1, ref point1, ref size1, ptr2, ref point2, 0, ref blendfunction1, 2); // 2 = ULW_ALPHA
+                    var size1 = new NativeMethods.SIZE { cx = paintSize.Width, cy = paintSize.Height };
+                    var point1 = new NativeMethods.POINT { x = Location.X, y = Location.Y };
+                    var point2 = new NativeMethods.POINT { x = 0, y = 0 };
 
-                NativeMethods.SelectObject(ptr2, ptr4);
-                NativeMethods.ReleaseDC(IntPtr.Zero, ptr1);
-                NativeMethods.DeleteObject(ptr3);
-                NativeMethods.DeleteDC(ptr2);
+                    var blendfunction1 = new NativeMethods.BLENDFUNCTION
+                    {
+                        BlendOp = 0,
+                        BlendFlags = 0,
+                        SourceConstantAlpha = _alpha,
+                        AlphaFormat = 1
+                    };
+
+                    NativeMethods.UpdateLayeredWindow(Handle, screenDc, ref point1, ref size1, memoryDc, ref point2, 0, ref blendfunction1, 2); // 2 = ULW_ALPHA
+                }
+                finally
+                {
+                    if (previousBitmap != IntPtr.Zero) NativeMethods.SelectObject(memoryDc, previousBitmap);
+                    if (bitmapHandle != IntPtr.Zero) NativeMethods.DeleteObject(bitmapHandle);
+                    if (memoryDc != IntPtr.Zero) NativeMethods.DeleteDC(memoryDc);
+                    if (screenDc != IntPtr.Zero) _ = NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
+                }
             }
         }
 

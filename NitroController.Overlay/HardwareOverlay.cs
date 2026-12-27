@@ -90,6 +90,8 @@ namespace NitroController.Overlay
         private readonly float[] _vramSpeedHistory = new float[HistoryLength];
         private readonly float[] _gpuHotspotHistory = new float[HistoryLength];
         private readonly float[] _gpuMemoryTempHistory = new float[HistoryLength];
+        private readonly float[] _gpuPowerLimitHistory = new float[HistoryLength];
+        private readonly float[] _cpuPowerLimitHistory = new float[HistoryLength];
         private static readonly float[] EmptyHistory = new float[HistoryLength];
 
         // Preset names of the current position; both are empty after the overlay was dragged.
@@ -523,7 +525,7 @@ namespace NitroController.Overlay
                 {
                     int graphGap = S(sc, 6);
                     int graphW = S(sc, 72);
-                    OverlayChartRenderer.DrawHistoryChart(g, colCursor + graphGap, topY + 1, graphW, graphH, HistoryFor(cpuMetric, false), HistoryFor(gpuMetric, true), _historyHead, HistoryLength, _basePts, _gpuPts, _cpuPts, _graphGpuBrush, _graphGpuPen, _graphCpuBrush, _graphCpuPen, drawCpu: cpuMetric != "None", drawGpu: gpuMetric != "None");
+                    OverlayChartRenderer.DrawHistoryChart(g, colCursor + graphGap, topY + 1, graphW, graphH, HistoryFor(cpuMetric, false), HistoryFor(gpuMetric, true), _historyHead, HistoryLength, _basePts, _gpuPts, _cpuPts, _graphGpuBrush, _graphGpuPen, _graphCpuBrush, _graphCpuPen, minimumPeak: cpuMetric == "Voltage" || gpuMetric == "Voltage" ? 1.5f : 10f, drawCpu: cpuMetric != "None", drawGpu: gpuMetric != "None");
                     colCursor += graphGap + graphW + colGap;
                 }
             }
@@ -634,7 +636,7 @@ namespace NitroController.Overlay
                     DrawTextWithUnit(g, font, unitFont, TelemetryText.Format(gpu ? null : HardwareControl.cpuEffectiveMhz, "MHz"), brush, new PointF(colX + colW, y), alignRight: true);
                     break;
                 case "Power Limit":
-                    DrawTextWithUnit(g, font, unitFont, FmtPow(HardwareControl.gpuPowerLimit), brush, new PointF(colX + colW, y), alignRight: true);
+                    DrawTextWithUnit(g, font, unitFont, FmtPow(gpu ? HardwareControl.gpuPowerLimit : HardwareControl.cpuPl1Watts), brush, new PointF(colX + colW, y), alignRight: true);
                     break;
                 case "PerfCap Reason":
                     DrawTextWithUnit(g, font, unitFont, GpuThrottleReasonText.Format(HardwareControl.gpuThrottleReasons), brush, new PointF(colX + colW, y), alignRight: true);
@@ -706,6 +708,7 @@ namespace NitroController.Overlay
             "Effective Clock" => gpu ? EmptyHistory : _cpuEffectiveClockHistory,
             "Voltage" => gpu ? _gpuVoltageHistory : _cpuVoltageHistory,
             "Power" => gpu ? _gpuPowerHistory : _cpuPowerHistory,
+            "Power Limit" => gpu ? _gpuPowerLimitHistory : _cpuPowerLimitHistory,
             "Memory" => gpu ? _vramHistory : _ramHistory,
             "Memory Speed" => gpu ? _vramSpeedHistory : _ramSpeedHistory,
             "Fan Speed" => gpu ? _gpuFanHistory : _cpuFanHistory,
@@ -722,7 +725,8 @@ namespace NitroController.Overlay
                 _gpuActiveClockHistory, _cpuActiveClockHistory, _cpuEffectiveClockHistory,
                 _cpuPowerHistory, _gpuPowerHistory, _ramHistory, _vramHistory,
                 _cpuFanHistory, _gpuFanHistory, _gpuVoltageHistory, _cpuVoltageHistory,
-                _ramSpeedHistory, _vramSpeedHistory, _gpuHotspotHistory, _gpuMemoryTempHistory
+                _ramSpeedHistory, _vramSpeedHistory, _gpuHotspotHistory, _gpuMemoryTempHistory,
+                _gpuPowerLimitHistory, _cpuPowerLimitHistory
             })
                 Array.Fill(history, float.NaN);
         }
