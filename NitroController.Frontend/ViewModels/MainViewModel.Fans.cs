@@ -39,6 +39,8 @@ public partial class MainViewModel
     private int? _sentCpuFan, _sentGpuFan;
     private bool _sentMaxFanMode, _fanOverrideActive, _autoFanModeApplied, _fanWriteInBackoff, _calibratingFans;
     private bool _fanSnapshotsSubscribed;
+    private const int PowerModeReadMissesBeforeRelease = 3;
+    private int _powerModeReadMisses;
     // Set from suspend until resume: the firmware owns the fans and nothing here may write them.
     private bool _fansSuspended;
     // Set once at exit and never cleared.
@@ -577,7 +579,18 @@ public partial class MainViewModel
             // Mode changes already invalidate this profile through the mode event/apply paths.
             // Avoid another ACPI query on every telemetry sample.
             byte mode = _runningFanProfileMode;
-            if (_runningFanProfile == null && !_hw.TryGetPowerMode(out mode)) return;
+            if (_runningFanProfile == null && !_hw.TryGetPowerMode(out mode))
+            {
+                // Without the mode there is no curve, and none of the guards below run for the level still in effect.
+                if (++_powerModeReadMisses >= PowerModeReadMissesBeforeRelease && FansHeldLocked())
+                {
+                    if (_powerModeReadMisses == PowerModeReadMissesBeforeRelease)
+                        AppLogger.Log("[FanControl] The power mode cannot be read; returning the fans to Auto until it can.");
+                    ReleaseCustomFans();
+                }
+                return;
+            }
+            _powerModeReadMisses = 0;
             if (_runningFanProfileMode != mode || _runningFanProfile == null)
             {
                 byte prevMode = _runningFanProfileMode;

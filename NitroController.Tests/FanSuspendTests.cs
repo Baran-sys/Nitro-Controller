@@ -184,11 +184,34 @@ public class FanSuspendTests
         Assert.IsFalse(guard);
     }
 
+    [TestMethod]
+    public void UnreadablePowerMode_ReturnsTheFansToAutoAfterThreeTicks()
+    {
+        var hardware = new RecordingFans();
+        var vm = Create(hardware);
+        Tick(vm, hardware);
+        hardware.ModeUnreadable = true;
+        Run(vm, "RestoreFanMode");
+
+        Tick(vm, hardware);
+        Tick(vm, hardware);
+        Assert.AreEqual("curve:50/50", hardware.Calls[^1]);
+        Tick(vm, hardware);
+        Assert.AreEqual("mode:0", hardware.Calls[^1]);
+        Assert.IsNull(vm.AppliedCpuFanPercent);
+        int written = hardware.Calls.Count;
+        Tick(vm, hardware);
+        Assert.HasCount(written, hardware.Calls);
+        Assert.IsTrue((bool)typeof(MainViewModel).GetProperty("RequiresFanTemperatures", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(vm)!,
+            "The loop must keep running so that it notices when the mode can be read again.");
+    }
+
     private sealed class RecordingFans : MockHardwareService, IHardwareService
     {
         public List<string> Calls { get; } = new();
+        public bool ModeUnreadable { get; set; }
         public bool FailAuto { get; set; }
-        public bool TryGetPowerMode(out byte mode) { mode = 1; return true; }
+        public bool TryGetPowerMode(out byte mode) { mode = 1; return !ModeUnreadable; }
         public new bool SetFanMode(byte cpuMode, byte gpuMode) { Calls.Add($"mode:{cpuMode}"); return !FailAuto && base.SetFanMode(cpuMode, gpuMode); }
         public new bool SetFanSpeeds(byte cpuPercentage, byte gpuPercentage) { Calls.Add($"curve:{cpuPercentage}/{gpuPercentage}"); return base.SetFanSpeeds(cpuPercentage, gpuPercentage); }
     }
