@@ -128,26 +128,18 @@ public partial class MainViewModel
     private int _recentSafePeakGpuTemp;
     private DateTime _recentSafePeakUtc;
     private DateTime _lastEcContentionNoticeUtc;
-    private FanOverrideReason _activeFanOverrideReason = FanOverrideReason.Curve;
-    private bool _isEcContentionWarningVisible;
-    private string _ecContentionWarningText = string.Empty;
+    // Bound to the fan window. Volatile, because taking the gate would freeze the window while a fan write is retried.
+    private volatile FanOverrideReason _activeFanOverrideReason = FanOverrideReason.Curve;
+    private volatile bool _isEcContentionWarningVisible;
+    private volatile string _ecContentionWarningText = string.Empty;
 
-    public FanOverrideReason ActiveFanOverrideReason
-    {
-        get { lock (_fanControlGate) return _activeFanOverrideReason; }
-    }
+    public FanOverrideReason ActiveFanOverrideReason => _activeFanOverrideReason;
 
     public string ActiveFanOverrideReasonText => FormatOverrideReason(ActiveFanOverrideReason);
 
-    public bool IsEcContentionWarningVisible
-    {
-        get { lock (_fanControlGate) return _isEcContentionWarningVisible; }
-    }
+    public bool IsEcContentionWarningVisible => _isEcContentionWarningVisible;
 
-    public string EcContentionWarningText
-    {
-        get { lock (_fanControlGate) return _ecContentionWarningText; }
-    }
+    public string EcContentionWarningText => _ecContentionWarningText;
 
     private void SetActiveFanOverrideReasonLocked(FanOverrideReason reason)
     {

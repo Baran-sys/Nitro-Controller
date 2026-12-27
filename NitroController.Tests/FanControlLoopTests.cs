@@ -146,6 +146,23 @@ public class FanControlLoopTests
         Assert.HasCount(1, notices);
     }
 
+    [TestMethod]
+    public async Task FanStatusShownInTheWindow_DoesNotWaitForARunningFanWrite()
+    {
+        var vm = Create(new FakeFans());
+        object gate = Get(vm, "_fanControlGate")!;
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var writer = Task.Run(() => { lock (gate) { held.Set(); release.Wait(TimeSpan.FromSeconds(30)); } });
+        try
+        {
+            Assert.IsTrue(held.Wait(TimeSpan.FromSeconds(30)));
+            var read = Task.Run(() => (vm.ActiveFanOverrideReasonText, vm.IsEcContentionWarningVisible, vm.EcContentionWarningText));
+            Assert.AreSame(read, await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(5))));
+        }
+        finally { release.Set(); await writer; }
+    }
+
     private sealed class FakeFans : MockHardwareService, IHardwareService
     {
         public List<string> Calls { get; } = new();

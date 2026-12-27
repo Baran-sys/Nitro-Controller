@@ -437,10 +437,6 @@ public partial class MainViewModel
     private async Task RestoreFansAfterTuningAsync(bool gpuLimitsWritten, byte modeBefore)
     {
         if (!gpuLimitsWritten && ActivePowerMode == modeBefore) return;
-        await Task.Run(() =>
-        {
-            ForgetFanStateAfterFirmwareReset();
-            RestoreFanMode();
-        });
+        await Task.Run(ReloadFansAfterModeSwitch);
     }
 }
