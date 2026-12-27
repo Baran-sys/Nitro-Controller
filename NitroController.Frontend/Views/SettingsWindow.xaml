@@ -160,7 +160,7 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0" Text="{Binding BatteryHealthSummary}"
+                                <TextBlock Grid.Column="0" Text="{Binding BatteryHealthSummary, Converter={StaticResource TranslateConverter}}"
                                            VerticalAlignment="Center" FontSize="11.5"
                                            Foreground="{DynamicResource TextSecondaryBrush}"
                                            TextWrapping="Wrap"/>
@@ -186,7 +186,7 @@
                                 </controls:SettingActionRow.Style>
                             </controls:SettingActionRow>
 
-                            <TextBlock Text="{Binding BatteryCalibrationStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
+                            <TextBlock Text="{Binding BatteryCalibrationStatusText, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="12,0,12,6"
                                        FontSize="11.5" Foreground="{DynamicResource AccentBrush}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
@@ -328,7 +328,7 @@
                                 </controls:SettingActionRow.Style>
                             </controls:SettingActionRow>
 
-                            <TextBlock Text="{Binding DtsStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
+                            <TextBlock Text="{Binding DtsStatusText, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="12,0,12,6"
                                        FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
@@ -576,7 +576,7 @@
                                                       OnText="Enabled"
                                                       OffText="Disabled"
                                                       SwitchWidth="120"/>
-                            <TextBlock Text="{Binding DebloaterStatusText}" TextWrapping="Wrap" Margin="12,0,12,6"
+                            <TextBlock Text="{Binding DebloaterStatusText, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="12,0,12,6"
                                        FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
 
                             <controls:SettingSwitchRow Title="Adaptive Idle Polling" services:SettingsFilter.IsAdvanced="True"

@@ -69,9 +69,9 @@ internal static partial class UiText
             Turkish,
             linkTempTitle: "CPU ve GPU Sıcaklığını Bağla (Maks. Sensör)",
             linkTempTip: "Herhangi bir yonga ısındığında ortak ısı borularının birlikte soğutulması için hem CPU hem GPU fan eğrileri Max(CPU, GPU) sıcaklığını takip eder.",
-            testCurveBtn: "Eğriyi Test Et (10s)",
+            testCurveBtn: "Eğriyi Test Et (10 sn)",
             testCurveTip: "Ses ve soğutmayı test etmek için düzenlenen fan eğrisini 10 saniyeliğine geçici olarak uygular, ardından önceki fan ayarlarınıza otomatik olarak geri döner.",
-            stopTestFmt: "Testi Durdur ({0}s)",
+            stopTestFmt: "Testi Durdur ({0} sn)",
             copyGithubBtn: "GitHub Sorun Raporunu Kopyala",
             copyGithubTip: "GitHub sorun bildirimi için sistem bilgileri, başlangıç doğrulama kontrolleri ve son AutoAdapt günlüklerini içeren anonimleştirilmiş Markdown tanılama raporu oluşturur.",
             copiedBtn: "Kopyalandı!",
@@ -80,7 +80,7 @@ internal static partial class UiText
     }
 
     private static void AddFanDiagCompetitiveEntries(
-        Dictionary<string, string> table,
+        UiTextTable table,
         string linkTempTitle,
         string linkTempTip,
         string testCurveBtn,

@@ -5,7 +5,7 @@ using NitroController.Frontend.ViewModels;
 
 namespace NitroController.Frontend.Views;
 
-public partial class GamesWindow : Window
+public partial class GamesWindow : Window, Services.ILocalizedLabels
 {
     private bool _updatingEditor;
     private MainViewModel? _viewModel;
@@ -72,6 +72,8 @@ public partial class GamesWindow : Window
         }
         finally { _updatingEditor = false; }
     }
+
+    void Services.ILocalizedLabels.UpdateLabels() => UpdateLabels();
 
     private void UpdateLabels()
     {

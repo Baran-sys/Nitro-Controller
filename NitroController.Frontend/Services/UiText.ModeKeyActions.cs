@@ -9,7 +9,7 @@ internal static partial class UiText
     {
         AddAll("Toggle Max Fans", tr: "Fan Maksimum Aç / Kapat", zh: "开关风扇全速", hi: "अधिकतम फ़ैन चालू / बंद", es: "Ventiladores al máximo sí/no", fr: "Basculer ventilateurs max");
         AddAll("Mute Microphone", tr: "Mikrofonu Sustur", zh: "麦克风静音", hi: "माइक्रोफ़ोन म्यूट करें", es: "Silenciar micrófono", fr: "Couper le micro");
-        AddAll("Toggle Overlay", tr: "Overlay Aç / Kapat", zh: "开关悬浮监控", hi: "ओवरले चालू / बंद", es: "Mostrar/ocultar overlay", fr: "Basculer l’overlay");
+        AddAll("Toggle Overlay", tr: "Göstergeyi Aç / Kapat", zh: "开关悬浮监控", hi: "ओवरले चालू / बंद", es: "Mostrar/ocultar overlay", fr: "Basculer l’overlay");
         AddAll("Keyboard Light", tr: "Klavye Işığı", zh: "键盘背光", hi: "कीबोर्ड लाइट", es: "Luz del teclado", fr: "Éclairage du clavier");
         AddAll("Show / Hide App", tr: "Uygulamayı Göster / Gizle", zh: "显示 / 隐藏应用", hi: "ऐप दिखाएँ / छिपाएँ", es: "Mostrar/ocultar app", fr: "Afficher / masquer l’app");
         AddAll("Open Program", tr: "Program Aç", zh: "打开程序", hi: "प्रोग्राम खोलें", es: "Abrir programa", fr: "Ouvrir un programme");

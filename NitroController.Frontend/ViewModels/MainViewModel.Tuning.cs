@@ -110,6 +110,10 @@ namespace NitroController.Frontend.ViewModels
             OnPropertyChanged(nameof(BatteryCalibrationActionText));
             OnPropertyChanged(nameof(DebloaterStatusText));
             OnPropertyChanged(nameof(DtsStatusText));
+            OnPropertyChanged(nameof(BatteryHealthSummary));
+            OnPropertyChanged(nameof(GameModeStatus));
+            OnPropertyChanged(nameof(HybridDrainWarningText));
+            OnPropertyChanged(nameof(StartupWarningBannerText));
             UpdateModeName(ActivePowerMode);
         }
 

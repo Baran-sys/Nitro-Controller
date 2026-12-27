@@ -8,18 +8,12 @@ internal static partial class UiText
     {
         AddNitroFanEntries(
             Chinese,
-            idleStopHyst: "待机停转滞后",
-            idleStopHystTip: "低于首个生效曲线点时，回到静音待机或 0 RPM 所需的独立降温幅度（°C；0 = 继承温度滞后）。",
-            allowZeroRpm: "允许 0 RPM 静音待机",
-            allowZeroRpmTip: "当校准确认手动 0% 可停转风扇时，在低温待机（CPU < 55°C，GPU < 48°C）启用真正的 0 RPM 停转。",
             curveTip: "实线 = 自定义曲线；虚线 = 原厂 EC 参考曲线。拖动节点调整；双击添加，右键删除。",
             zeroFanStop: "0 RPM -> 停转 (0 RPM)",
             zeroCapable: "支持 0 RPM",
-            directEcTitle: "直连 EC 80 级风扇控制",
             directEcSmoothTitle: "直连 EC 平滑风扇控制",
             directEcStepsTitle: "直连 EC {0} 级风扇控制",
             directEcTip: "在已验证的 Compal EC 笔记本上绕过 WMI 10% 粗档与 3000 RPM 跳变区，使用平滑多级 PWM 控制并带自动高温/退出安全恢复。",
-            directEcZeroStop: "0 RPM -> 直连 EC 停转 (0/79)",
             directEcZeroStopFmt: "0 RPM -> 直连 EC 停转 (0/{0})",
             directEcActiveFmt: "直连 EC {0} 级已启用",
             calibrateAutoTip: "自动验证本机最佳风扇控制方案（Compal 直连 EC PWM 或 WMI）并校准真实转速响应，无需额外操作。",
@@ -36,18 +30,12 @@ internal static partial class UiText
 
         AddNitroFanEntries(
             Hindi,
-            idleStopHyst: "आइडल स्टॉप हिस्टैरिसिस",
-            idleStopHystTip: "साइलेंट आइडल या 0 RPM पर लौटने से पहले पहले सक्रिय कर्व बिंदु से नीचे अलग तापमान गिरावट (°C; 0 = हिस्टैरिसिस उपयोग करें)।",
-            allowZeroRpm: "0 RPM साइलेंट आइडल अनुमति दें",
-            allowZeroRpmTip: "जब कैलिब्रेशन पुष्टि करे कि मैनुअल 0% पंखे रोकता है, तो ठंडे आइडल (CPU < 55°C, GPU < 48°C) में वास्तविक 0 RPM सक्षम करें।",
             curveTip: "ठोस रेखा = आपका कस्टम कर्व; डैश रेखा = फ़ैक्टरी EC संदर्भ। बिंदु खींचें; जोड़ने के लिए डबल-क्लिक, हटाने के लिए राइट-क्लिक करें।",
             zeroFanStop: "0 RPM -> पंखा बंद (0 RPM)",
             zeroCapable: "0 RPM समर्थित",
-            directEcTitle: "डायरेक्ट EC 80-स्टेप फैन नियंत्रण",
             directEcSmoothTitle: "डायरेक्ट EC स्मूथ फैन नियंत्रण",
             directEcStepsTitle: "डायरेक्ट EC {0}-स्टेप फैन नियंत्रण",
             directEcTip: "सत्यापित Compal EC लैपटॉप पर मोटे WMI 10% गियर और 3000 RPM किक-ज़ोन को बायपास कर सुगम PWM नियंत्रण व स्वचालित थर्मल/एग्ज़िट सुरक्षा बहाली।",
-            directEcZeroStop: "0 RPM -> डायरेक्ट-EC पंखा बंद (0/79)",
             directEcZeroStopFmt: "0 RPM -> डायरेक्ट-EC पंखा बंद (0/{0})",
             directEcActiveFmt: "डायरेक्ट-EC {0}-स्टेप सक्रिय",
             calibrateAutoTip: "अपने लैपटॉप का सर्वोत्तम समर्थित फैन नियंत्रण (Compal Direct-EC PWM या WMI) स्वतः सत्यापित व कैलिब्रेट करें — किसी अतिरिक्त चरण की आवश्यकता नहीं।",
@@ -64,18 +52,12 @@ internal static partial class UiText
 
         AddNitroFanEntries(
             Spanish,
-            idleStopHyst: "Histéresis de parada en reposo",
-            idleStopHystTip: "Descenso de temperatura independiente (°C) por debajo del primer punto activo antes de volver al reposo silencioso o 0 RPM (0 = usar Histéresis).",
-            allowZeroRpm: "Permitir reposo silencioso a 0 RPM",
-            allowZeroRpmTip: "Activa parada real a 0 RPM en reposo frío (CPU < 55°C, GPU < 48°C) si la calibración confirmó que Manual 0% detiene los ventiladores.",
             curveTip: "Línea sólida = tu curva personalizada; línea discontinua = referencia EC de fábrica. Arrastra puntos; doble clic añade, clic derecho elimina.",
             zeroFanStop: "0 RPM -> Parada de ventilador (0 RPM)",
             zeroCapable: "Compatible con 0 RPM",
-            directEcTitle: "Control directo EC de 80 pasos",
             directEcSmoothTitle: "Control directo EC fluido",
             directEcStepsTitle: "Control directo EC de {0} pasos",
             directEcTip: "Evita los saltos WMI del 10% y la zona de 3000 RPM en portátiles Compal EC verificados con PWM fluido y restauración automática por temperatura/salida.",
-            directEcZeroStop: "0 RPM -> Parada Direct-EC (0/79)",
             directEcZeroStopFmt: "0 RPM -> Parada Direct-EC (0/{0})",
             directEcActiveFmt: "Direct-EC {0} pasos activo",
             calibrateAutoTip: "Verifica y calibra automáticamente el mejor control de ventiladores compatible (Compal Direct-EC PWM o WMI) sin pasos adicionales.",
@@ -92,18 +74,12 @@ internal static partial class UiText
 
         AddNitroFanEntries(
             French,
-            idleStopHyst: "Hystérésis d'arrêt au repos",
-            idleStopHystTip: "Baisse de température dédiée (°C) sous le premier point actif avant de revenir au repos silencieux ou 0 tr/min (0 = hériter de l'hystérésis).",
-            allowZeroRpm: "Autoriser le repos silencieux à 0 tr/min",
-            allowZeroRpmTip: "Active l'arrêt réel à 0 tr/min au repos frais (CPU < 55°C, GPU < 48°C) si la calibration a confirmé que Manuel 0% arrête les ventilateurs.",
             curveTip: "Ligne pleine = votre courbe personnalisée ; pointillés = référence EC d'usine. Glissez les points ; double-clic pour ajouter, clic droit pour supprimer.",
             zeroFanStop: "0 tr/min -> Arrêt ventilateur (0 tr/min)",
             zeroCapable: "Compatible 0 tr/min",
-            directEcTitle: "Contrôle Direct EC 80 paliers",
             directEcSmoothTitle: "Contrôle Direct EC fluide",
             directEcStepsTitle: "Contrôle Direct EC {0} paliers",
             directEcTip: "Contourne les paliers WMI 10% et le saut à 3000 tr/min sur les PC Compal EC vérifiés avec PWM fluide et restauration auto thermique/fermeture.",
-            directEcZeroStop: "0 tr/min -> Arrêt Direct-EC (0/79)",
             directEcZeroStopFmt: "0 tr/min -> Arrêt Direct-EC (0/{0})",
             directEcActiveFmt: "Direct-EC {0} paliers actif",
             calibrateAutoTip: "Vérifie et calibre automatiquement le meilleur contrôle de ventilateur pris en charge (Compal Direct-EC PWM ou WMI) sans étape supplémentaire.",
@@ -120,25 +96,19 @@ internal static partial class UiText
 
         AddNitroFanEntries(
             Turkish,
-            idleStopHyst: "Boşta Durma Histerezisi",
-            idleStopHystTip: "Sessiz boşta veya 0 RPM'e dönmeden önce ilk aktif eğri noktasının altına inilmesi gereken ayrı sıcaklık farkı (°C; 0 = Histerezisi kullan).",
-            allowZeroRpm: "0 RPM Sessiz Boşta İzni",
-            allowZeroRpmTip: "Kalibrasyon Manuel %0'ın fanları durdurduğunu doğruladıysa serin boşta (CPU < 55°C, GPU < 48°C) gerçek 0 RPM duruşunu etkinleştirir.",
             curveTip: "Düz çizgi = özel eğriniz; kesikli çizgi = fabrika EC referansı. Noktaları sürükleyin; çift tıkla ekleyin, sağ tıkla silin.",
             zeroFanStop: "0 RPM -> Fan Durdurma (0 RPM)",
             zeroCapable: "0 RPM Destekli",
-            directEcTitle: "Direct EC 80 Kademeli Fan Kontrolü",
             directEcSmoothTitle: "Direct EC Pürüzsüz Fan Kontrolü",
             directEcStepsTitle: "Direct EC {0} Kademeli Fan Kontrolü",
-            directEcTip: "Doğrulanmış Compal EC cihazlarda kaba WMI %10 viteslerini ve 3000 RPM sıçramasını atlayıp pürüzsüz çok kademeli PWM ve otomatik ısı/çıkış koruması sağlar.",
-            directEcZeroStop: "0 RPM -> Direct-EC Fan Durdurma (0/79)",
+            directEcTip: "Doğrulanmış Compal EC cihazlarda kaba WMI %10 kademelerini ve 3000 RPM sıçramasını atlayıp pürüzsüz çok kademeli PWM ve otomatik ısı/çıkış koruması sağlar.",
             directEcZeroStopFmt: "0 RPM -> Direct-EC Fan Durdurma (0/{0})",
             directEcActiveFmt: "Direct-EC {0} Kademe Aktif",
-            calibrateAutoTip: "Cihazınızın desteklediği en iyi fan kontrolünü (Compal Direct-EC PWM veya WMI) tek tıkla güvenli şekilde doğrular, kalibre eder ve otomatik etkinleştirir.",
+            calibrateAutoTip: "Cihazınızın desteklediği en iyi fan kontrolünü (Compal Direct-EC PWM veya WMI) ek kurulum gerektirmeden doğrular ve gerçek RPM - fan gücü tepkisini kalibre eder.",
             directEcTestBtn: "Direct-EC Test",
-            directEcTestTip: "Nazik 11 saniyelik Direct-EC doğrulaması çalıştırır (düşük hız -> 0 RPM -> Auto dönüş; asla Max basmaz).",
+            directEcTestTip: "11 saniyelik hafif bir Direct-EC doğrulaması çalıştırır (düşük hız -> 0 RPM -> Auto dönüş; asla maksimum hıza çıkmaz).",
             acousticBalanceTitle: "Akustik Fan Dengeleme (Çapraz Soğutma)",
-            acousticBalanceTip: "Ortak ısı borularında soğutmaya destek için yavaş fanı asimetrik olarak yükseltir ve daha sessiz çalışma için tepe devri hafifçe kırpar; 200 RPM vuruş önleme farkı ve yüksek ısı kilidi (CPU ≥ 88°C / GPU ≥ 82°C) korur.",
+            acousticBalanceTip: "Ortak ısı borularında soğutmaya destek olmak için yavaş fanı hızlandırır ve daha sessiz çalışma için tepe devrini hafifçe düşürür. Uğultuyu önlemek için fanlar arasında 200 RPM fark bırakır; yüksek sıcaklıkta (CPU ≥ 88°C / GPU ≥ 82°C) devir düşürmeyi bırakır.",
             idleBehaviorTitle: "Boşta Fan Davranışı",
             idleBehaviorTip: "Eğri 0 RPM hedeflediğinde fanların ne yapacağını seçin: gerçek 0 RPM durdurma (destekleniyorsa), sessiz EC Auto veya minimum manuel devir.",
             idleOptZero: "0 RPM (Fan Durdur)",
@@ -154,43 +124,37 @@ internal static partial class UiText
 
         Chinese["Mode Button Action"] = "模式键操作";
         Chinese["Cycle Modes"] = "循环切换模式";
-        Chinese["Toggle Turbo"] = "开关 Turbo";
+        Chinese["Toggle Turbo"] = "开关极速模式";
         Chinese["Step Down EC Mode at Idle"] = "待机时降低 EC 模式";
-        Chinese["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "在性能或 Turbo 模式下，待机时临时将 EC 降至静音/平衡以保持风扇安静（机身模式灯颜色可能变化），负载时自动恢复。关闭以保持原生 EC 模式与指示灯不变。";
+        Chinese["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "在性能或极速模式下，待机时临时将 EC 降至安静/均衡以保持风扇安静（机身模式灯颜色可能变化），负载时自动恢复极速/性能模式。关闭以保持原生 EC 模式与指示灯不变。";
 
         Hindi["Mode Button Action"] = "मोड बटन क्रिया";
         Hindi["Cycle Modes"] = "मोड क्रम से बदलें";
         Hindi["Toggle Turbo"] = "टर्बो चालू / बंद";
         Hindi["Step Down EC Mode at Idle"] = "आइडल में EC मोड कम करें";
-        Hindi["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "परफॉर्मेंस या टर्बो मोड में आइडल के दौरान पंखे शांत रखने के लिए EC को अस्थायी रूप से Quiet/Balanced पर लाता है (मोड LED का रंग बदल सकता है) और लोड पर अपने आप वापस आ जाता है।";
+        Hindi["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "परफॉर्मेंस या टर्बो मोड में आइडल के दौरान पंखे शांत रखने के लिए EC को अस्थायी रूप से Quiet/Balanced पर लाता है (मोड LED का रंग बदल सकता है) और लोड पर अपने आप Turbo/Performance पर वापस आ जाता है। मूल EC मोड और LED को अपरिवर्तित रखने के लिए इसे बंद करें।";
 
         Spanish["Mode Button Action"] = "Acción del botón de modo";
         Spanish["Cycle Modes"] = "Alternar modos";
         Spanish["Toggle Turbo"] = "Activar/desactivar Turbo";
         Spanish["Step Down EC Mode at Idle"] = "Reducir modo EC en reposo";
-        Spanish["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "En modo Rendimiento o Turbo, reduce temporalmente el EC a Silencioso/Equilibrado en reposo para mantener los ventiladores silenciosos (el LED de modo puede cambiar de color) y restaura Turbo automáticamente bajo carga.";
+        Spanish["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "En modo Rendimiento o Turbo, reduce temporalmente el EC a Silencioso/Equilibrado en reposo para mantener los ventiladores silenciosos (el LED de modo puede cambiar de color) y restaura Turbo/Rendimiento automáticamente bajo carga. Desactívalo para mantener sin cambios el modo EC nativo y el LED.";
 
         French["Mode Button Action"] = "Action du bouton Mode";
         French["Cycle Modes"] = "Parcourir les modes";
         French["Toggle Turbo"] = "Basculer Turbo";
         French["Step Down EC Mode at Idle"] = "Abaisser le mode EC au repos";
-        French["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "En mode Performance ou Turbo, abaisse temporairement l'EC en Silencieux/Équilibré au repos pour garder les ventilateurs silencieux (la LED Mode peut changer de couleur) et restaure automatiquement Turbo en charge.";
+        French["In Performance or Turbo mode, temporarily steps the EC down to Quiet/Balanced while idle so fans stay quiet (the chassis Mode LED may change color) and automatically restores Turbo/Performance under load. Turn off to keep the native EC mode and LED unchanged."] = "En mode Performance ou Turbo, abaisse temporairement l'EC en Silencieux/Équilibré au repos pour garder les ventilateurs silencieux (la LED Mode peut changer de couleur) et restaure automatiquement Turbo/Performance en charge. Désactivez cette option pour conserver le mode EC natif et la LED inchangés.";
     }
 
     private static void AddNitroFanEntries(
-        Dictionary<string, string> table,
-        string idleStopHyst,
-        string idleStopHystTip,
-        string allowZeroRpm,
-        string allowZeroRpmTip,
+        UiTextTable table,
         string curveTip,
         string zeroFanStop,
         string zeroCapable,
-        string directEcTitle,
         string directEcSmoothTitle,
         string directEcStepsTitle,
         string directEcTip,
-        string directEcZeroStop,
         string directEcZeroStopFmt,
         string directEcActiveFmt,
         string calibrateAutoTip,
@@ -205,19 +169,12 @@ internal static partial class UiText
         string idleOptMinManual,
         string advDiagHeader)
     {
-        table["Idle Stop Hysteresis"] = idleStopHyst;
-        table["Separate temperature drop (°C) below the first active curve point before returning to silent idle or 0 RPM (0 = inherit Hysteresis)."] = idleStopHystTip;
-        table["Allow 0 RPM Silent Idle"] = allowZeroRpm;
-        table["Opt-in true 0 RPM fan stop during cool idle (CPU < 55°C, GPU < 48°C) when calibration confirmed Manual 0% stops fans."] = allowZeroRpmTip;
         table["Solid line = your custom curve; dashed line = factory EC reference. Drag points to adjust; double-click to add, right-click to remove."] = curveTip;
         table["0 RPM -> Fan Stop (0 RPM)"] = zeroFanStop;
         table["0 RPM Capable"] = zeroCapable;
-        table["Direct EC 80-Step Fan Control"] = directEcTitle;
         table["Direct EC Smooth Fan Control"] = directEcSmoothTitle;
         table["Direct EC {0}-Step Fan Control"] = directEcStepsTitle;
-        table["Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified AN515-58 EC 2.12 with smooth 0..79 PWM control and automatic thermal/exit safety restore."] = directEcTip;
         table["Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified Compal EC laptops with smooth N-step PWM control and automatic thermal/exit safety restore."] = directEcTip;
-        table["0 RPM -> Direct-EC Fan Stop (0/79)"] = directEcZeroStop;
         table["0 RPM -> Direct-EC Fan Stop (0/{0})"] = directEcZeroStopFmt;
         table["Direct-EC {0}-Step Active"] = directEcActiveFmt;
         table["Automatically verify your laptop's best supported fan control (Compal Direct-EC PWM or WMI) and calibrate real RPM-to-duty response with zero extra setup."] = calibrateAutoTip;
