@@ -1,12 +1,22 @@
 # Keyboard and cover lighting
 
-Both surfaces use the **ENEK5130** HID controller. ACPI-WMI has no verified RGB contract on this hardware. OpenRGB and Acer Lighting TCP are not used.
+Nitro-Controller looks for lighting devices once at startup and lists the ones it finds. OpenRGB and Acer Lighting TCP are not used.
+
+| Path | Code | Used for |
+| :--- | :--- | :--- |
+| ENEK5130 HID | `EnekRgbClient` | 4-zone keyboard and cover logo, described below |
+| Acer HID (KYD) | `AcerHidLightingDevice` | Other targets the same kind of controller reports, such as the Mode key or light bars, and keyboards |
+| OEM USB keyboard | `OemUsbLightingDevice` | Keyboards with individually addressable keys |
+| Acer EC through WMI | `AcerEcLightingDevice` | EC-driven lights, only if the firmware confirms them |
+| Acer lighting service | `AcerLightingPipeClient` | Devices offered by `AcerLightingService` over a named pipe, only if that service is already running. Nitro-Controller never starts it. |
+
+The rest of this page describes the ENEK5130 path.
 
 ---
 
 ## Applying changes
 
-The editor captures lighting values on the UI dispatcher. HID writes, effect transitions and JSON saves run on one background worker. Rapid edits replace the pending snapshot while preserving whether keyboard or cover changes still need applying; they do not queue a long series of obsolete writes. Software-effect cover frames use the same worker and do not save the JSON on every frame. Hardware errors go to `debug.log`.
+The editor captures lighting values on the UI dispatcher. HID writes, effect transitions and JSON saves run on one background worker. Rapid edits replace the pending snapshot while preserving whether keyboard or cover changes still need applying; they do not queue a long series of obsolete writes. Cover updates for software effects use the same worker and do not save the JSON. Hardware errors go to `debug.log`.
 
 Static colors and their final brightness are applied together. Equal RGB values in all four zones use one all-zones HID report; mixed colors retain individual zone reports. A software animation stops after an unexpected frame error rather than retrying it every 100 ms.
 
@@ -56,9 +66,9 @@ Run on the controller. Nitro-Controller sends one report and stops.
 | :---: | :--- | :---: |
 | 0 | Static (4-zone) | `0x02` |
 | 1 | Breathing | `0x04` |
-| 2 | Neon | `0x05` |
-| 3 | Wave | `0x07` |
-| 4 | Ripple | `0x07` + direction |
+| 2 | Neon Wave | `0x05` |
+| 3 | Color Wave | `0x07` |
+| 4 | Ripple (Shifting) | `0x08` |
 | 5 | Zoom | `0x09` |
 | 6 | Snake / Meteor | `0x0A` |
 | 7 | Disco / Twinkling | `0x0B` |
@@ -69,7 +79,7 @@ The EC does not expose live per-zone color while Wave, Ripple, Zoom, Snake, or D
 
 ## Software animations
 
-`CustomLightingEffectsEngine` (~35 fps) paints four `Color`s and calls `SetZoneColors`. Live effects: Rainbow Cycle, Police Strobe, Fire Ember, Matrix Cascade, Cylon Scanner, Aurora Drift, Heartbeat, Lightning Storm, Starlight, Neon Pulse, Plasma Orb, Glitch Storm, Bio Hazard, Solar Flare. Retired enum slots (CPU Heatmap, Battery Fuel Gauge, Ocean Tide, Ice Crystal) remain for stable indexes but are not offered in the UI.
+`CustomLightingEffectsEngine` (~35 fps) paints four `Color`s and calls `SetZoneColors`. Live effects: Rainbow Cycle, Police Strobe, Fire Ember, Matrix Cascade, Cylon Scanner, Aurora Drift, Heartbeat, Lightning Storm, Starlight, Neon Pulse, Plasma Orb, Glitch Storm, Bio Hazard, Solar Flare, Screen Ambient, Ambient + Beat, Reactive Typing. Retired enum slots (CPU Heatmap, Battery Fuel Gauge, Ocean Tide, Ice Crystal) remain for stable indexes but are not offered in the UI.
 
 Idle timeout: if keyboard backlight timeout is > 0, the engine stops HID writes after that many seconds without input so the EC idle timer can actually expire (continuous HID frames would keep the backlight awake).
 
@@ -79,6 +89,8 @@ Idle timeout: if keyboard backlight timeout is > 0, the engine stops HID writes 
 
 The lid LED only implements Off, Static, Breathing, Neon. It cannot play Wave or the software animations.
 
+**Mode** is a fifth choice, for the logo and the keyboard: a static color that follows the performance mode. Defaults are Eco `#10FF10`, Quiet `#A0FF90`, Balanced `#00AEC7`, Performance `#2E09D0`, Turbo `#C700FF`. Each color can be changed.
+
 ---
 
 ## Sync With Keyboard
@@ -87,17 +99,17 @@ The lid LED only implements Off, Static, Breathing, Neon. It cannot play Wave or
 
 | Keyboard effect | Logo |
 | :--- | :--- |
-| Static | Same color, logo static |
-| Breathing | Same color, logo breathing |
-| Neon | Same color, logo neon |
-| Other hardware + all software | Average of the four zone RGB, logo **static** |
+| Static | Average of the four zone colors, logo static |
+| Breathing | Selected keyboard color, logo breathing |
+| Neon and other hardware effects | Logo neon |
+| All software effects | Logo neon |
 
 Average source:
 
 - Software engine running → last 4-zone frame
 - Otherwise pending zone preset or stored zone hex colors
 
-Logo HID is throttled to 250 ms during software animations.
+During software animations the logo runs its own neon effect. It is updated only when the animation starts and when the keyboard goes idle or wakes up, not on every frame.
 
 Brightness and speed follow the keyboard sliders while sync is on.
 
@@ -105,6 +117,8 @@ Brightness and speed follow the keyboard sliders while sync is on.
 
 ## Timeout and power
 
-Keyboard backlight timeout is written through the same lighting stack (`SetKbdBacklightTimeoutSeconds`). Cover power is logo mode 0.
+Keyboard backlight timeout is written through Acer APGe WMI (`SetLedTimeoutSeconds`). A separate, shorter or longer timeout can be used on battery. Cover power is logo mode 0.
 
-If `EnekRgbClient.IsAvailable` is false, lighting calls are no-ops.
+**Turn Off With Display** switches the keyboard light off when Windows turns the display off and restores it afterwards. The light can also be kept off on battery; pressing the brightness-up key turns it back on until the next power change.
+
+If `EnekRgbClient.IsAvailable` is false, calls on this path do nothing.
