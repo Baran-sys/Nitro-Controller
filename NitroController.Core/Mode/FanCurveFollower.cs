@@ -1539,10 +1539,13 @@ public sealed class FanCurveFollower
         // During active ramps or EC Auto -> Manual handoff, seed reference duty from physical RPM and
         // cap single-write duty jumps so uncalibrated EC gears never slam 0% -> 80% in one tick.
         bool steadyStatePiTrim = !targetRamping && (nowMs - state.LastTargetChangeMs) >= 2000L;
-        if (steadyStatePiTrim && !wasEcAuto && state.PrevManualDuty > 0 && dtSec > 0.0)
+        int maxTrimStep = Math.Max(2, (int)Math.Round(3.0 * Math.Clamp(dtSec, 0.25, 2.5), MidpointRounding.AwayFromZero));
+        // The target RPM can settle long before the rate-limited duty reaches it. Until the duty has caught up
+        // with the feedforward this is still a ramp, not PI polish, so it keeps the faster ramp limit.
+        bool dutyStillRampingUp = state.PrevManualDuty > 0
+            && Math.Min(finalDuty, feedforwardDuty) > state.PrevManualDuty + maxTrimStep;
+        if (steadyStatePiTrim && !dutyStillRampingUp && !wasEcAuto && state.PrevManualDuty > 0 && dtSec > 0.0)
         {
-            double clampedDt = Math.Clamp(dtSec, 0.25, 2.5);
-            int maxTrimStep = Math.Max(2, (int)Math.Round(3.0 * clampedDt, MidpointRounding.AwayFromZero));
             finalDuty = Math.Clamp(
                 finalDuty,
                 Math.Max(minManualDuty, state.PrevManualDuty - maxTrimStep),
