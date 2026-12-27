@@ -22,6 +22,22 @@ public class FanCoreRegressionTests
     };
 
     [TestMethod]
+    public void MinRpmFloorAboveTheMeasuredTopSpeed_RunsTheFanFlatOutInsteadOfThrowing()
+    {
+        static SingleFanCalibration SlowFan() => new() { Points = [new(0, 0), new(10, 1200), new(100, 3500)] };
+        var calibration = new FanCalibrationData { Cpu = SlowFan(), Gpu = SlowFan() };
+        calibration.Normalize();
+        var profile = Curve(2000, 80, 3500);
+        profile.MinRpmFloor = 4000;
+
+        var (cpu, gpu, _) = new FanCurveFollower().EvaluateClosedLoop(80, 80, 3000, 3000, profile, calibration, nowMs: 1000);
+
+        Assert.AreEqual(3500, FanCurveFollower.ResolveEffectiveMinRpm(4000, calibration.Cpu));
+        Assert.AreEqual(100, cpu);
+        Assert.AreEqual(100, gpu);
+    }
+
+    [TestMethod]
     public void InstantRampUp_KeepsTheRampLimitUntilTheDutyReachesTheTarget()
     {
         var profile = Curve(2000, 80, 6400);

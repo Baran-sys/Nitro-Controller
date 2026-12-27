@@ -401,15 +401,23 @@ public sealed class FanCurveFollower
     public static int ResolveEffectiveMinRpm(int profileMinRpmFloor, SingleFanCalibration? fanCal, bool useDirectEc = false)
     {
         int safetyFloor = useDirectEc ? DirectEcSafetyMinRpmFloor : SafetyMinRpmFloor;
+        int floor;
         if (fanCal is { IsCalibrated: true, MinStableRpm: > 0 })
         {
             int minRpm = Math.Max(fanCal.MinStableRpm, safetyFloor);
-            int upper = Math.Max(minRpm, 4000);
-            return Math.Clamp(profileMinRpmFloor, minRpm, upper);
+            floor = Math.Clamp(profileMinRpmFloor, minRpm, Math.Max(minRpm, 4000));
         }
-        if (useDirectEc)
-            return Math.Clamp(profileMinRpmFloor, safetyFloor, 4000);
-        return Math.Max(Math.Max(profileMinRpmFloor, FanStage.MinManualRpmFloor), safetyFloor);
+        else if (useDirectEc)
+        {
+            floor = Math.Clamp(profileMinRpmFloor, safetyFloor, 4000);
+        }
+        else
+        {
+            floor = Math.Max(Math.Max(profileMinRpmFloor, FanStage.MinManualRpmFloor), safetyFloor);
+        }
+
+        // A floor above the measured top speed would make every later Math.Clamp(rpm, floor, max) throw.
+        return fanCal is { IsCalibrated: true } ? Math.Min(floor, fanCal.MaxRpm) : floor;
     }
 
     /// <summary>
