@@ -1,5 +1,7 @@
 namespace NitroController.Frontend.Services;
 
+internal enum AutoHideAction { None, Hide, SendBehind }
+
 /// <summary>Tracks one hide/restore cycle; UI-thread-owned, without native window calls.</summary>
 internal sealed class WindowVisibilitySession<TWindow> where TWindow : class
 {
@@ -55,6 +57,12 @@ internal sealed class WindowVisibilitySession<TWindow> where TWindow : class
         RecordForeground(applicationForeground);
         return CanAutoHide(revision) && _hasHadForeground && applicationForeground == false;
     }
+
+    /// <summary>What a click outside the app does. Hiding a dialog would end it as if it had been cancelled.</summary>
+    public AutoHideAction OnForegroundChanged(long revision, bool? applicationForeground, bool dialogOpen) =>
+        !ShouldAutoHide(revision, applicationForeground) ? AutoHideAction.None
+            : dialogOpen ? AutoHideAction.SendBehind
+            : AutoHideAction.Hide;
 
     public bool CanAutoHide(long revision) =>
         revision == Revision && !IsHidden && !IsRestoring;

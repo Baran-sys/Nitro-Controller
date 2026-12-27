@@ -158,10 +158,23 @@ public partial class MainWindow
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (_isExplicitExit || !IsVisible || !_visibilitySession.CanAutoHide(revision)) return;
-            if (_visibilitySession.ShouldAutoHide(revision, IsApplicationForeground(GetForegroundWindow())))
-                HideApplicationWindowsForAutoHide();
+            switch (_visibilitySession.OnForegroundChanged(revision, IsApplicationForeground(GetForegroundWindow()), IsDialogOpen))
+            {
+                case Services.AutoHideAction.Hide:
+                    HideApplicationWindowsForAutoHide();
+                    break;
+                case Services.AutoHideAction.SendBehind:
+                    SetApplicationTopmost(false);
+                    break;
+            }
         });
     }
+
+    /// <summary>
+    /// True while a modal window or a file picker is open. WPF ends ShowDialog when its window is hidden, so
+    /// the dialog would count as cancelled and come back later with buttons that do nothing.
+    /// </summary>
+    private static bool IsDialogOpen => App.SuppressAutoHide || ComponentDispatcher.IsThreadModal;
 
     private static void SetApplicationTopmost(bool topmost)
     {
@@ -174,6 +187,7 @@ public partial class MainWindow
     {
         RunOnUi(() =>
         {
+            if (IsDialogOpen) return;
             var visibleWindows = Application.Current.Windows.Cast<Window>()
                 .Where(window => window is not Views.ModeToastWindow and not Views.MediaFlyoutWindow && window.IsVisible).ToArray();
             Window? activeWindow = visibleWindows.LastOrDefault(window => window.IsActive)
@@ -223,7 +237,7 @@ public partial class MainWindow
         RunOnUi(() =>
         {
             if (_isExplicitExit) return;
-            if (IsVisible && !App.SuppressAutoHide && IsApplicationForeground(GetForegroundWindow()) == true)
+            if (IsVisible && !IsDialogOpen && IsApplicationForeground(GetForegroundWindow()) == true)
                 HideApplicationWindowsForAutoHide();
             else ShowAndRestore();
         });
