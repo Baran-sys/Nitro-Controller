@@ -625,6 +625,7 @@ public static class FanCurveStorage
             profile.AllowZeroRpmSilentIdle = fanMode.AllowZeroRpmSilentIdle;
             profile.UseDirectEcFanControl = fanMode.UseDirectEcFanControl;
             profile.AcousticFanBalancing = fanMode.AcousticFanBalancing;
+            profile.UseMaxCpuGpuSensor = fanMode.UseMaxCpuGpuSensor;
 
             bool hasRpmPoints = (fanMode.Cpu is { Count: > 0 }) || (fanMode.Gpu is { Count: > 0 });
             if (hasRpmPoints)
@@ -687,6 +688,7 @@ public static class FanCurveStorage
                 fanMode.AllowZeroRpmSilentIdle = saved.AllowZeroRpmSilentIdle;
                 fanMode.UseDirectEcFanControl = saved.UseDirectEcFanControl;
                 fanMode.AcousticFanBalancing = saved.AcousticFanBalancing;
+                fanMode.UseMaxCpuGpuSensor = saved.UseMaxCpuGpuSensor;
                 fanMode.Cpu = saved.CpuPoints.Select(p => p.Copy()).ToList();
                 fanMode.Gpu = saved.GpuPoints.Select(p => p.Copy()).ToList();
                 fanMode.Stages = null;

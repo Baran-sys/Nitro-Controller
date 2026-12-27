@@ -6,6 +6,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.ServiceProcess;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using NitroController.Helpers;
 
@@ -35,7 +36,7 @@ namespace NitroController.Core.Services
         public ServiceStartMode StartType { get; set; } = ServiceStartMode.Manual;
     }
 
-    public static class AcerServiceDebloater
+    public static partial class AcerServiceDebloater
     {
         /// <summary>
         /// Explicit allowlist of known Acer/Predator/Nitro bloatware and OEM Sense services.
@@ -152,20 +153,43 @@ namespace NitroController.Core.Services
             }
         }
 
-        public static void SaveBackupSnapshot(AcerServicesBackupSnapshot snapshot, string? backupPath = null)
+        public static bool SaveBackupSnapshot(AcerServicesBackupSnapshot snapshot, string? backupPath = null)
         {
             string path = backupPath ?? DefaultBackupPath;
             try
             {
-                string? dir = Path.GetDirectoryName(path);
-                if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
                 string json = JsonSerializer.Serialize(snapshot, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(path, json);
+                NitroController.Core.Configuration.AtomicJsonDocumentStore.WriteAtomic(path, json, Path.GetFileName(path));
+                return true;
             }
             catch (Exception ex)
             {
                 AppLogger.Log($"AcerServiceDebloater: Failed to save backup snapshot: {ex.Message}");
+                return false;
             }
+        }
+
+        /// <summary>
+        /// Records the original state of services not yet in <paramref name="backup"/> and writes it to disk.
+        /// Must succeed before anything is disabled: afterwards the original start type can no longer be read,
+        /// so an interrupted run would leave the services disabled with nothing to restore them from.
+        /// </summary>
+        internal static bool TryBackUpServices(
+            AcerServicesBackupSnapshot backup,
+            IEnumerable<string> serviceNames,
+            Func<string, ServiceBackupEntry?> capture,
+            string? backupPath = null)
+        {
+            var backedUpNames = new HashSet<string>(backup.Services.Select(s => s.ServiceName), StringComparer.OrdinalIgnoreCase);
+            bool changed = false;
+            foreach (string name in serviceNames)
+            {
+                if (backedUpNames.Contains(name) || capture(name) is not { } entry) continue;
+                backup.Services.Add(entry);
+                backedUpNames.Add(name);
+                changed = true;
+            }
+            return !changed || SaveBackupSnapshot(backup, backupPath);
         }
 
         private static ServiceBackupEntry? CaptureServiceBackup(string serviceName)
@@ -231,23 +255,19 @@ namespace NitroController.Core.Services
         public static bool StopAndDisableAll()
         {
             bool allSucceeded = true;
-            var services = GetAllAcerServiceNames();
+            // Not present — silent on disable; nothing to stop.
+            var services = GetAllAcerServiceNames().Where(IsServiceInstalled).ToList();
             var backup = LoadBackupSnapshot() ?? new AcerServicesBackupSnapshot();
-            var backedUpNames = new HashSet<string>(backup.Services.Select(s => s.ServiceName), StringComparer.OrdinalIgnoreCase);
+            if (!TryBackUpServices(backup, services, CaptureServiceBackup))
+            {
+                AppLogger.Log("AcerServiceDebloater: Failed to back up the service settings; nothing was disabled.");
+                return false;
+            }
 
             foreach (var name in services)
             {
-                if (!IsServiceInstalled(name))
-                    continue; // Not present — silent on disable; nothing to stop.
-
                 try
                 {
-                    if (!backedUpNames.Contains(name) && CaptureServiceBackup(name) is { } entry)
-                    {
-                        backup.Services.Add(entry);
-                        backedUpNames.Add(name);
-                    }
-
                     SetServiceStartMode(name, "disabled");
                     using var sc = new ServiceController(name);
                     if (sc.Status == ServiceControllerStatus.Running || sc.Status == ServiceControllerStatus.StartPending)
@@ -271,11 +291,8 @@ namespace NitroController.Core.Services
             }
 
             KillRunningAcerProcesses();
-            if (!RemoveAcerScheduledTasks(backup.DisabledTaskPaths))
+            if (!DisableAcerScheduledTasks(backup))
                 allSucceeded = false;
-
-            if (backup.Services.Count > 0 || backup.DisabledTaskPaths.Count > 0)
-                SaveBackupSnapshot(backup);
 
             SaveState(isDebloated: true);
             return allSucceeded;
@@ -311,8 +328,9 @@ namespace NitroController.Core.Services
                     bool isAcerProcess = name.StartsWith("Acer", StringComparison.OrdinalIgnoreCase);
                     bool isExtra = ExtraProcessNames.Any(extra =>
                         extra.Equals(name, StringComparison.OrdinalIgnoreCase));
-                    bool isAcerOwnedBinary = IsAcerOwnedBinary(process);
-                    if (!isManagedService && !isAcerProcess && !isExtra && !isAcerOwnedBinary)
+                    // "Acer" at the start of a name alone is no proof: community tools are named after the laptop too.
+                    bool? isAcerOwnedBinary = IsAcerOwnedBinary(process);
+                    if (!isManagedService && !isExtra && !(isAcerOwnedBinary ?? isAcerProcess))
                         continue;
 
                     try
@@ -328,36 +346,98 @@ namespace NitroController.Core.Services
             }
         }
 
-        private static bool IsAcerOwnedBinary(Process process)
+        /// <summary>Null when Windows does not let us read which program the process runs.</summary>
+        private static bool? IsAcerOwnedBinary(Process process)
         {
             try
             {
-                string path = process.MainModule?.FileName ?? "";
-                if (path.Contains(@"\Acer\", StringComparison.OrdinalIgnoreCase)
-                    || path.Contains(@"\Predator", StringComparison.OrdinalIgnoreCase)
-                    || path.Contains("predatorservice.inf_", StringComparison.OrdinalIgnoreCase))
-                    return true;
-
-                string company = process.MainModule?.FileVersionInfo.CompanyName ?? "";
-                return company.Contains("Acer", StringComparison.OrdinalIgnoreCase);
+                return process.MainModule is { FileName: { Length: > 0 } path } module
+                    ? IsAcerOwnedBinary(path, module.FileVersionInfo.CompanyName)
+                    : null;
             }
             catch
             {
-                return false;
+                return null;
             }
         }
 
-        private static bool RemoveAcerScheduledTasks(List<string>? recordedDisabledPaths = null)
+        /// <summary>
+        /// The Windows account on an Acer laptop is often called "Acer" too, so the profile folder name says
+        /// nothing about who made a program, and "Acer" or "Predator" elsewhere also matches games and community tools.
+        /// Only the folders Acer installs into and the company in the file count.
+        /// </summary>
+        internal static bool IsAcerOwnedBinary(string path, string? company) =>
+            MentionsAcerInstallFolder(path) || AcerNameRegex().IsMatch(company ?? "");
+
+        private static bool MentionsAcerInstallFolder(string text) =>
+            AcerInstallFolderRegex().IsMatch(UserProfileFolderRegex().Replace(text, ""));
+
+        [GeneratedRegex(
+            @"\\(?:(?:Program Files(?: \(x86\))?|ProgramData|OEM|AppData\\(?:Local|Roaming|LocalLow))\\(?:WindowsApps\\|Programs\\|Packages\\)?(?:Acer(?:\\|Incorporated\.)|Predator(?:\\|Sense|Service)|NitroSense)|Windows\\[^""]*\\(?:Acer\\|PredatorS))",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        private static partial Regex AcerInstallFolderRegex();
+
+        [GeneratedRegex(@"(?:[A-Za-z]:)?\\Users\\[^\\""]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        private static partial Regex UserProfileFolderRegex();
+
+        // Not inside another word, such as "Tracer".
+        [GeneratedRegex(@"(?<![A-Za-z])Acer", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+        private static partial Regex AcerNameRegex();
+
+        private static dynamic? ConnectToTaskScheduler()
+        {
+            Type? schedulerType = Type.GetTypeFromProgID("Schedule.Service");
+            if (schedulerType == null || Activator.CreateInstance(schedulerType) is not { } instance)
+                return null;
+            dynamic scheduler = instance;
+            scheduler.Connect();
+            return scheduler;
+        }
+
+        private static bool DisableAcerScheduledTasks(AcerServicesBackupSnapshot backup)
         {
             try
             {
-                Type? schedulerType = Type.GetTypeFromProgID("Schedule.Service");
-                if (schedulerType == null)
+                dynamic? scheduler = ConnectToTaskScheduler();
+                if (scheduler == null)
                     return false;
 
-                dynamic scheduler = Activator.CreateInstance(schedulerType)!;
-                scheduler.Connect();
-                return RemoveAcerScheduledTasksFromFolder(scheduler.GetFolder(@"\"), recordedDisabledPaths);
+                dynamic root = scheduler.GetFolder(@"\");
+                bool changed = GiveBackOtherVendorsTasks(root, backup.DisabledTaskPaths);
+
+                var tasks = new List<dynamic>();
+                CollectEnabledAcerTasks(root, tasks);
+                foreach (dynamic task in tasks)
+                {
+                    string path = (string)task.Path;
+                    if (backup.DisabledTaskPaths.Contains(path, StringComparer.OrdinalIgnoreCase)) continue;
+                    backup.DisabledTaskPaths.Add(path);
+                    changed = true;
+                }
+
+                // Same order as the services: on disk first, so an interrupted run can still be undone.
+                if (changed && !SaveBackupSnapshot(backup))
+                {
+                    AppLogger.Log("AcerServiceDebloater: Failed to back up the scheduled tasks; none were disabled.");
+                    return false;
+                }
+
+                bool allSucceeded = true;
+                foreach (dynamic task in tasks)
+                {
+                    string name = (string)task.Name;
+                    try
+                    {
+                        task.Enabled = false;
+                        AppLogger.Log($"AcerServiceDebloater: Disabled scheduled task {name}");
+                    }
+                    catch (Exception ex)
+                    {
+                        allSucceeded = false;
+                        AppLogger.Log($"AcerServiceDebloater: Failed to disable scheduled task {name}: {ex.Message}");
+                    }
+                }
+                return allSucceeded;
             }
             catch (Exception ex)
             {
@@ -366,52 +446,65 @@ namespace NitroController.Core.Services
             }
         }
 
-        private static bool RemoveAcerScheduledTasksFromFolder(dynamic folder, List<string>? recordedDisabledPaths)
+        private static void CollectEnabledAcerTasks(dynamic folder, List<dynamic> found)
         {
-            bool allSucceeded = true;
-
             foreach (dynamic subFolder in folder.GetFolders(0))
-            {
-                if (!RemoveAcerScheduledTasksFromFolder(subFolder, recordedDisabledPaths))
-                    allSucceeded = false;
-            }
+                CollectEnabledAcerTasks(subFolder, found);
 
             foreach (dynamic task in folder.GetTasks(1))
             {
-                if (!IsAcerScheduledTask(task))
-                    continue;
-                string taskName = (string)task.Name;
-                string taskPath = (string)task.Path;
+                if (IsAcerScheduledTask(task) == true && (bool)task.Enabled)
+                    found.Add(task);
+            }
+        }
+
+        /// <summary>
+        /// Versions up to 3.7.1 disabled every task with "Acer" or "Predator" anywhere in its command, including
+        /// the user's own. Those are turned on again once and forgotten.
+        /// </summary>
+        private static bool GiveBackOtherVendorsTasks(dynamic root, List<string> recordedPaths)
+        {
+            return TakeOutOtherVendorsTasks(recordedPaths, path =>
+            {
+                dynamic task;
+                try { task = root.GetTask(path); }
+                catch { return null; }
+                if (IsAcerScheduledTask(task) != false) return null;
+                return () =>
+                {
+                    if ((bool)task.Enabled) return;
+                    task.Enabled = true;
+                    AppLogger.Log($"AcerServiceDebloater: Turned on {path} again; it is not an Acer task");
+                };
+            });
+        }
+
+        /// <param name="recordedPaths">Paths whose task was given back are removed.</param>
+        /// <param name="findGiveBack">Returns how to turn a task on again, or null when it must stay as it is.</param>
+        internal static bool TakeOutOtherVendorsTasks(List<string> recordedPaths, Func<string, Action?> findGiveBack)
+        {
+            return recordedPaths.RemoveAll(path =>
+            {
                 try
                 {
-                    if ((bool)task.Enabled)
-                    {
-                        task.Enabled = false;
-                        if (recordedDisabledPaths is not null
-                            && !recordedDisabledPaths.Contains(taskPath, StringComparer.OrdinalIgnoreCase))
-                            recordedDisabledPaths.Add(taskPath);
-                        AppLogger.Log($"AcerServiceDebloater: Disabled scheduled task {taskName}");
-                    }
+                    if (findGiveBack(path) is not { } giveBack) return false;
+                    giveBack();
+                    return true;
                 }
                 catch (Exception ex)
                 {
-                    allSucceeded = false;
-                    AppLogger.Log($"AcerServiceDebloater: Failed to disable scheduled task {taskName}: {ex.Message}");
+                    AppLogger.Log($"AcerServiceDebloater: Failed to turn on {path} again: {ex.Message}");
+                    return false; // Stays recorded, so the next start and a restore try again.
                 }
-            }
-
-            return allSucceeded;
+            }) > 0;
         }
 
         private static void EnableAcerScheduledTasks()
         {
             try
             {
-                Type? schedulerType = Type.GetTypeFromProgID("Schedule.Service");
-                if (schedulerType == null) return;
-                dynamic? scheduler = Activator.CreateInstance(schedulerType);
+                dynamic? scheduler = ConnectToTaskScheduler();
                 if (scheduler == null) return;
-                scheduler.Connect();
                 EnableAcerScheduledTasksInFolder(scheduler.GetFolder("\\"));
             }
             catch (Exception ex)
@@ -427,7 +520,7 @@ namespace NitroController.Core.Services
 
             foreach (dynamic task in folder.GetTasks(1))
             {
-                if (!IsAcerScheduledTask(task))
+                if (IsAcerScheduledTask(task) != true)
                     continue;
                 try
                 {
@@ -441,30 +534,65 @@ namespace NitroController.Core.Services
             }
         }
 
-        private static bool IsAcerScheduledTask(dynamic task)
+        /// <summary>Null when the task's definition cannot be read.</summary>
+        private static bool? IsAcerScheduledTask(dynamic task)
         {
-            string identity = $"{task.Name} {task.Path}";
             try
             {
+                const int execAction = 0; // TASK_ACTION_EXEC; the other kinds have no Path.
+                var commands = new List<TaskCommand>();
                 foreach (dynamic action in task.Definition.Actions)
-                    identity += $" {action.Path} {action.Arguments} {action.WorkingDirectory}";
+                {
+                    if ((int)action.Type == execAction)
+                        commands.Add(new((string?)action.Path, (string?)action.Arguments, (string?)action.WorkingDirectory));
+                }
+                return IsAcerTask((string)task.Path, commands, ReadCompanyName);
             }
-            catch
+            catch (Exception ignored)
             {
-                // Some non-executable action types do not expose executable properties.
+                AppLogger.Ignored(ignored);
+                return null;
             }
-
-            return identity.Contains("Acer", StringComparison.OrdinalIgnoreCase)
-                || identity.Contains("Predator", StringComparison.OrdinalIgnoreCase)
-                || identity.Contains("CareCenter", StringComparison.OrdinalIgnoreCase)
-                || identity.Contains("QuickAccess", StringComparison.OrdinalIgnoreCase);
         }
+
+        private static string? ReadCompanyName(string path) =>
+            File.Exists(path) ? FileVersionInfo.GetVersionInfo(path).CompanyName : null;
+
+        internal readonly record struct TaskCommand(string? Path, string? Arguments = null, string? WorkingDirectory = null);
+
+        /// <summary>
+        /// Goes by the program a task starts. Its name and arguments are free text: a user's own task that
+        /// unlocks something on an Acer laptop also mentions Acer.
+        /// </summary>
+        internal static bool IsAcerTask(string taskPath, IReadOnlyList<TaskCommand> commands, Func<string, string?> readCompany)
+        {
+            if (commands.Count == 0)
+                return AcerNameRegex().IsMatch(taskPath); // Starts a COM object; the name is all there is.
+
+            foreach (var command in commands)
+            {
+                string program = Clean(command.Path);
+                string folder = Clean(command.WorkingDirectory);
+                if (folder.Length > 0 && !Path.IsPathRooted(program)) program = Path.Combine(folder, program);
+                if (IsAcerOwnedBinary(program, readCompany(program))) return true;
+                if (ScriptHosts.Contains(Path.GetFileNameWithoutExtension(program))
+                    && MentionsAcerInstallFolder(Clean(command.Arguments))) return true;
+            }
+            return false;
+
+            static string Clean(string? text) => Environment.ExpandEnvironmentVariables(text ?? "").Trim().Trim('"');
+        }
+
+        private static readonly HashSet<string> ScriptHosts = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "cmd", "powershell", "pwsh", "wscript", "cscript", "rundll32", "conhost"
+        };
 
         public static bool EnableAndStartAll()
         {
             bool allSucceeded = true;
             var backup = LoadBackupSnapshot();
-            if (backup is { Services.Count: > 0 })
+            if (backup is not null && (backup.Services.Count > 0 || backup.DisabledTaskPaths.Count > 0))
             {
                 foreach (var entry in backup.Services)
                 {
@@ -513,11 +641,7 @@ namespace NitroController.Core.Services
             foreach (var name in services)
             {
                 if (!IsServiceInstalled(name))
-                {
-                    allSucceeded = false;
-                    AppLogger.Log($"AcerServiceDebloater: Service not found while enabling: {name}");
-                    continue;
-                }
+                    continue; // No laptop has all of them.
 
                 try
                 {
@@ -546,11 +670,8 @@ namespace NitroController.Core.Services
         {
             try
             {
-                Type? schedulerType = Type.GetTypeFromProgID("Schedule.Service");
-                if (schedulerType == null) return;
-                dynamic? scheduler = Activator.CreateInstance(schedulerType);
+                dynamic? scheduler = ConnectToTaskScheduler();
                 if (scheduler == null) return;
-                scheduler.Connect();
                 dynamic root = scheduler.GetFolder("\\");
                 foreach (string path in taskPaths)
                 {

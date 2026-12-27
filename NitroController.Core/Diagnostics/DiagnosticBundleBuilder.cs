@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using NitroController.Core.Configuration;
 using NitroController.Core.Services;
 
@@ -15,6 +18,7 @@ public sealed record DiagnosticBundleResult(
 /// <summary>
 /// Packages fan telemetry CSV logs, debug.log, hardware diagnostics report, active configuration,
 /// and detected external monitoring tools into a single shareable ZIP bundle.
+/// Users attach it to public issues, so every text except the numeric fan CSV is sanitized.
 /// </summary>
 public static class DiagnosticBundleBuilder
 {
@@ -72,13 +76,13 @@ public static class DiagnosticBundleBuilder
                     summary.AppendLine($"Device Verify:     {deviceVerification.SummaryLine}");
                     summary.AppendLine($"Hardware ID:       {deviceVerification.HardwareFingerprint}");
                 }
-                AddTextEntry(zip, "summary.txt", summary.ToString());
+                AddTextEntry(zip, "summary.txt", DiagnosticReportSanitizer.Sanitize(summary.ToString()));
                 included.Add("summary.txt");
 
                 // 2. Hardware / Model Report
                 if (!string.IsNullOrWhiteSpace(hardwareReport))
                 {
-                    AddTextEntry(zip, "hardware-report.txt", hardwareReport);
+                    AddTextEntry(zip, "hardware-report.txt", DiagnosticReportSanitizer.Sanitize(hardwareReport));
                     included.Add("hardware-report.txt");
                 }
 
@@ -96,13 +100,13 @@ public static class DiagnosticBundleBuilder
                     included.Add("fanlog.prev.csv");
 
                 // 4. Active & rotated debug.log
-                if (TryAddFileShared(zip, resolvedDebugLog, "debug.log"))
+                if (TryAddSanitizedLog(zip, resolvedDebugLog, "debug.log"))
                     included.Add("debug.log");
-                if (TryAddFileShared(zip, resolvedPrevDebugLog, "debug.prev.log"))
+                if (TryAddSanitizedLog(zip, resolvedPrevDebugLog, "debug.prev.log"))
                     included.Add("debug.prev.log");
 
                 // 5. nitro-controller.json
-                if (TryAddFileShared(zip, resolvedConfigPath, "nitro-controller.json"))
+                if (TryAddSanitizedConfig(zip, resolvedConfigPath, "nitro-controller.json"))
                     included.Add("nitro-controller.json");
             }
 
@@ -156,6 +160,86 @@ public static class DiagnosticBundleBuilder
         using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         writer.Write(content);
     }
+
+    private static bool TryAddSanitizedLog(ZipArchive zip, string sourcePath, string entryName)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+            return false;
+
+        try
+        {
+            using var reader = OpenSharedText(sourcePath);
+            var entry = zip.CreateEntry(entryName, CompressionLevel.Optimal);
+            using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            while (reader.ReadLine() is { } line)
+                writer.WriteLine(DiagnosticReportSanitizer.Sanitize(line));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TryAddSanitizedConfig(ZipArchive zip, string sourcePath, string entryName)
+    {
+        if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
+            return false;
+
+        try
+        {
+            string json;
+            using (var reader = OpenSharedText(sourcePath))
+                json = reader.ReadToEnd();
+            AddTextEntry(zip, entryName, SanitizeJson(json));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Works on the decoded values: in the file, backslashes are doubled and non-ASCII letters of a user
+    /// name are \u escapes, so matching the raw text would miss them.
+    /// </summary>
+    private static string SanitizeJson(string json)
+    {
+        try
+        {
+            var root = JsonNode.Parse(json);
+            SanitizeValues(root);
+            return root?.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) ?? "null";
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
+        {
+            return DiagnosticReportSanitizer.Sanitize(json); // A damaged file is still useful in a report.
+        }
+    }
+
+    private static void SanitizeValues(JsonNode? node)
+    {
+        if (node is JsonObject obj)
+        {
+            foreach (var (name, value) in obj.ToArray())
+            {
+                if (value is JsonValue leaf && leaf.TryGetValue(out string? text)) obj[name] = DiagnosticReportSanitizer.Sanitize(text);
+                else SanitizeValues(value);
+            }
+        }
+        else if (node is JsonArray array)
+        {
+            for (int i = 0; i < array.Count; i++)
+            {
+                if (array[i] is JsonValue leaf && leaf.TryGetValue(out string? text)) array[i] = DiagnosticReportSanitizer.Sanitize(text);
+                else SanitizeValues(array[i]);
+            }
+        }
+    }
+
+    private static StreamReader OpenSharedText(string path) =>
+        new(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete), Encoding.UTF8);
 
     private static bool TryAddFileShared(ZipArchive zip, string sourcePath, string entryName)
     {

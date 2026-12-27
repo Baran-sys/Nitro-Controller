@@ -383,7 +383,9 @@ public static class TelemetryCoordinator
         if (Interlocked.Exchange(ref _cycleInProgress, 1) != 0) return;
         try
         {
-            Heartbeat?.Invoke();
+            // An overlay fault must not stop the sensor readings that fan control depends on.
+            try { Heartbeat?.Invoke(); }
+            catch (Exception ex) { AppLogger.Error($"[TelemetryCoordinator] Heartbeat failed: {ex.Message}"); }
             Poll();
         }
         catch (Exception ex) { AppLogger.Log($"Telemetry cycle failed: {ex.Message}"); }

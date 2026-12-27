@@ -121,6 +121,8 @@ namespace NitroController
                     {
                         AutoFlush = true
                     };
+                    // The DTS helper and CLI runs append to the same file; without this their lines get overwritten.
+                    _writer.BaseStream.Seek(0, SeekOrigin.End);
                     _writer.WriteLine(logLine);
                     System.Diagnostics.Debug.Write(logLine);
                 }
@@ -208,7 +210,11 @@ namespace NitroController
             if (!string.IsNullOrEmpty(prevDir) && !Directory.Exists(prevDir))
                 Directory.CreateDirectory(prevDir);
 
-            File.Move(logPath, previousLogPath, overwrite: true);
+            try { File.Move(logPath, previousLogPath, overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The previous log is open elsewhere. Keep appending; the next write tries again.
+            }
         }
 
         public static void Clear()
