@@ -352,6 +352,7 @@ namespace NitroController.Frontend
             if (e.Args.Any(a => string.Equals(a, "--apply-lighting", StringComparison.OrdinalIgnoreCase)))
             {
                 ApplyBootLightingHeadless();
+                Services.BootRuntimeCache.RemoveOlderVersions(Environment.ProcessPath, AppContext.BaseDirectory);
                 Shutdown(0);
                 return;
             }
