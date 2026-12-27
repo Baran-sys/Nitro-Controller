@@ -105,7 +105,7 @@ public static class DtsHelperProcess
                 process.BeginOutputReadLine();
 
                 bool inTime = finished.Wait(timeout) && process.WaitForExit(2000);
-                if (!inTime) process.Kill(entireProcessTree: true);
+                if (!inTime) StopQuietly(process);
                 if (reply is null)
                     AppLogger.Error($"[DTS] Helper {(inTime ? $"ended with 0x{process.ExitCode:X8}" : "timed out")} and gave no answer.");
                 return reply;
@@ -116,6 +116,13 @@ public static class DtsHelperProcess
                 return null;
             }
         }
+    }
+
+    /// <summary>A helper that ends by itself at this moment must not cost the answer it already gave.</summary>
+    private static void StopQuietly(Process process)
+    {
+        try { process.Kill(entireProcessTree: true); }
+        catch (Exception ignored) { AppLogger.Ignored(ignored); }
     }
 
     private static void SetQuietly(ManualResetEventSlim signal)

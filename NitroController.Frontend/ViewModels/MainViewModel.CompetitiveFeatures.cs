@@ -371,10 +371,11 @@ namespace NitroController.Frontend.ViewModels
             {
                 _modeKeyLearnCts?.Cancel();
                 _modeKeyLearnCts?.Dispose();
-                cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                cts = new CancellationTokenSource();
                 _modeKeyLearnCts = cts;
             }
 
+            CancellationToken stopped = cts.Token;
             int captured = 0;
             IsLearningModeKey = true;
 
@@ -439,7 +440,7 @@ namespace NitroController.Frontend.ViewModels
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(10), cts.Token).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromSeconds(10), stopped).ConfigureAwait(false);
                     if (Interlocked.Exchange(ref captured, 1) == 0)
                     {
                         CancelModeKeyLearnListenersOnly();
