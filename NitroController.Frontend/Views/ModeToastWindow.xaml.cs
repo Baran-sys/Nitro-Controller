@@ -19,14 +19,7 @@ namespace NitroController.Frontend.Views
         private const uint SwpNoActivate = 0x0010;
         private const uint SwpShowWindow = 0x0040;
         private static readonly IntPtr HwndTopmost = new(-1);
-        private const uint MonitorDefaultToNearest = 2;
         private const double PillCornerRadiusDips = 16.0;
-        private const double NativeOsdBottomInsetDips = 72.0;
-        private const double TaskbarTopGapDips = 8.0;
-        private const double WorkAreaBottomGapDips = 16.0;
-        private const double HiddenTaskbarBottomGapDips = 20.0;
-        private const double TaskbarVisibleMinHeightDips = 20.0;
-        private const double EdgeOffsetPhysicalPixels = 14;
         private const double AccentTrackReferenceWidth = 110.0;
 
         private const string InfoIconPath =
@@ -124,19 +117,17 @@ namespace NitroController.Frontend.Views
                 return;
 
             var handle = new WindowInteropHelper(this).Handle;
-            if (handle == IntPtr.Zero)
+            if (handle == IntPtr.Zero || !Services.WindowPlacement.TryGetBounds(handle, out var bounds))
                 return;
 
             uint dpi = GetDpiForWindow(handle);
             double scale = dpi > 0 ? dpi / 96.0 : 1.0;
-            int physX = (int)Math.Round(Left * scale);
-            int physY = (int)Math.Round(Top * scale);
             int physW = Math.Max(1, (int)Math.Round(ActualWidth * scale));
             int physH = Math.Max(1, (int)Math.Round(ActualHeight * scale));
             float radiusPx = (float)(PillCornerRadiusDips * scale);
 
             _compositionBackdrop.ShowAt(
-                physX, physY, physW, physH,
+                bounds.Left, bounds.Top, physW, physH,
                 radiusPx,
                 Services.ThemeManager.IsLightTheme,
                 overlayHwnd: handle);
@@ -581,80 +572,14 @@ namespace NitroController.Frontend.Views
                                 mainWindow.WindowState != WindowState.Minimized
                 ? new WindowInteropHelper(mainWindow).Handle
                 : nint.Zero;
-            if (targetHandle == nint.Zero)
-                targetHandle = new WindowInteropHelper(this).Handle;
 
-            nint monitor = MonitorFromWindow(targetHandle, MonitorDefaultToNearest);
-            var monitorInfo = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-            if (monitor == nint.Zero || !GetMonitorInfo(monitor, ref monitorInfo))
-                return;
-
-            uint dpi = GetDpiForWindow(targetHandle);
-            double scale = dpi > 0 ? dpi / 96.0 : 1.0;
-            double monitorLeft = monitorInfo.Monitor.Left / scale;
-            double monitorTop = monitorInfo.Monitor.Top / scale;
-            double monitorRight = monitorInfo.Monitor.Right / scale;
-            double monitorBottom = monitorInfo.Monitor.Bottom / scale;
-            double workLeft = monitorInfo.WorkArea.Left / scale;
-            double workTop = monitorInfo.WorkArea.Top / scale;
-            double workRight = monitorInfo.WorkArea.Right / scale;
-            double workBottom = monitorInfo.WorkArea.Bottom / scale;
-            double workWidth = workRight - workLeft;
-            double edgeMargin = EdgeOffsetPhysicalPixels / scale;
-
-            // Dynamically match Windows 11 native OSD vertical position:
-            // - Taskbar visible/open -> sit above the taskbar (standard or Windhawk floating).
-            // - Taskbar auto-hidden/closed -> drop cleanly near the bottom edge (~20 DIPs).
-            bool taskbarVisibleAtBottom = false;
-            double trayTop = monitorBottom;
+            Services.PixelRect? taskbar = null;
             nint trayHwnd = FindWindow("Shell_TrayWnd", null);
-            if (trayHwnd != nint.Zero && IsWindowVisible(trayHwnd) && GetWindowRect(trayHwnd, out NativeRect trayRect))
-            {
-                double rectLeft = trayRect.Left / scale;
-                double rectRight = trayRect.Right / scale;
-                double rectTop = trayRect.Top / scale;
-                double visibleTaskbarHeight = monitorBottom - rectTop;
-                if (rectRight > monitorLeft && rectLeft < monitorRight &&
-                    rectTop > monitorTop + 100 && visibleTaskbarHeight >= TaskbarVisibleMinHeightDips)
-                {
-                    taskbarVisibleAtBottom = true;
-                    trayTop = rectTop;
-                }
-            }
+            if (trayHwnd != nint.Zero && IsWindowVisible(trayHwnd) && Services.WindowPlacement.TryGetBounds(trayHwnd, out var trayBounds))
+                taskbar = trayBounds;
 
-            bool workAreaReservedAtBottom = (monitorBottom - workBottom) >= TaskbarVisibleMinHeightDips;
-            double targetPillBottom;
-            if (taskbarVisibleAtBottom || workAreaReservedAtBottom)
-            {
-                targetPillBottom = Math.Min(workBottom - WorkAreaBottomGapDips, monitorBottom - NativeOsdBottomInsetDips);
-                if (taskbarVisibleAtBottom)
-                    targetPillBottom = Math.Min(targetPillBottom, trayTop - TaskbarTopGapDips);
-            }
-            else
-            {
-                targetPillBottom = monitorBottom - HiddenTaskbarBottomGapDips;
-            }
-            double visibleBottomOffset = ToastBorder.Margin.Bottom;
-
-            switch (NormalizePosition(position))
-            {
-                case "TopCenter":
-                    Left = workLeft + ((workWidth - ActualWidth) / 2.0);
-                    Top = workTop + edgeMargin;
-                    break;
-                case "TopRight":
-                    Left = workRight - ActualWidth - edgeMargin;
-                    Top = workTop + edgeMargin;
-                    break;
-                case "BottomRight":
-                    Left = workRight - ActualWidth - edgeMargin;
-                    Top = targetPillBottom - (ActualHeight - visibleBottomOffset);
-                    break;
-                default: // BottomCenter
-                    Left = workLeft + ((workWidth - ActualWidth) / 2.0);
-                    Top = targetPillBottom - (ActualHeight - visibleBottomOffset);
-                    break;
-            }
+            string place = NormalizePosition(position);
+            Services.WindowPlacement.PlaceOverlay(this, targetHandle, area => Services.WindowPlacementMath.ModePill(place, area, taskbar));
         }
 
         private static (string Label, string Icon, double ProgressRatio) GetModeAppearance(byte mode, string fallbackName) => mode switch
@@ -666,24 +591,6 @@ namespace NitroController.Frontend.Views
             0x05 => ("Turbo", ModeIconData.Turbo, 1.00),
             _ => (fallbackName, ModeIconData.Balanced, 0.58)
         };
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct NativeRect
-        {
-            public int Left;
-            public int Top;
-            public int Right;
-            public int Bottom;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MonitorInfo
-        {
-            public int Size;
-            public NativeRect Monitor;
-            public NativeRect WorkArea;
-            public uint Flags;
-        }
 
         [DllImport("user32.dll")]
         private static extern int GetWindowLong(nint windowHandle, int index);
@@ -697,17 +604,6 @@ namespace NitroController.Frontend.Views
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool IsWindowVisible(nint hWnd);
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetWindowRect(nint hWnd, out NativeRect lpRect);
-
-        [DllImport("user32.dll")]
-        private static extern nint MonitorFromWindow(nint windowHandle, uint flags);
-
-        [DllImport("user32.dll", CharSet = CharSet.Auto)]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo monitorInfo);
 
         [DllImport("user32.dll")]
         private static extern uint GetDpiForWindow(nint windowHandle);

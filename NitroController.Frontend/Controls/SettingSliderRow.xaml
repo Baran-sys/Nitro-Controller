@@ -30,6 +30,7 @@
             </TextBlock>
         </Grid>
         <Slider x:Name="InnerSlider"
+                AutomationProperties.Name="{Binding Title, ElementName=RootSliderRow}"
                 Minimum="{Binding Minimum, ElementName=RootSliderRow}"
                 Maximum="{Binding Maximum, ElementName=RootSliderRow}"
                 Value="{Binding Value, ElementName=RootSliderRow, Mode=TwoWay}"

@@ -19,6 +19,7 @@
                 Command="{Binding SecondaryCommand, ElementName=RootActionRow}"
                 Visibility="{Binding SecondaryActionVisibility, ElementName=RootActionRow}"/>
         <Button x:Name="InnerButton" VerticalAlignment="Center"
+                AutomationProperties.HelpText="{Binding Title, ElementName=RootActionRow}"
                 Style="{DynamicResource OriginalRButtonActionStyle}"
                 Height="28" Padding="12,0"
                 Content="{Binding ActionText, ElementName=RootActionRow}"

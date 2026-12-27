@@ -49,7 +49,7 @@
                                Foreground="{DynamicResource TextSecondaryBrush}"/>
 
                     <!-- Group 1: General & Appearance (Expanded by default) -->
-                    <Expander Style="{StaticResource SettingsGroupExpanderStyle}"
+                    <Expander AutomationProperties.Name="General &amp; Appearance" Style="{StaticResource SettingsGroupExpanderStyle}"
                               IsExpanded="True"
                               Tag="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z">
                         <Expander.Header>
@@ -121,7 +121,7 @@
                     </Expander>
 
                     <!-- Group 2: Battery & Power -->
-                    <Expander Style="{StaticResource SettingsGroupExpanderStyle}"
+                    <Expander AutomationProperties.Name="Battery &amp; Power" Style="{StaticResource SettingsGroupExpanderStyle}"
                               IsExpanded="False"
                               Tag="M16,20H8V6H16M16.67,4H15V2H9V4H7.33A1.33,1.33 0 0,0 6,5.33V20.67C6,21.4 6.6,22 7.33,22H16.67A1.33,1.33 0 0,0 18,20.67V5.33C18,4.6 17.4,4 16.67,4M15,16H9V19H15V16M15,12H9V15H15V12M15,8H9V11H15V8Z">
                         <Expander.Header>
@@ -270,7 +270,7 @@
                     </Expander>
 
                     <!-- Group 3: Hardware & Audio -->
-                    <Expander Style="{StaticResource SettingsGroupExpanderStyle}"
+                    <Expander AutomationProperties.Name="Hardware &amp; Audio" Style="{StaticResource SettingsGroupExpanderStyle}"
                               IsExpanded="False"
                               Tag="M6,4H18V5H21V7H18V9H21V11H18V13H21V15H18V17H21V19H18V20H6V19H3V17H6V15H3V13H6V11H3V9H6V7H3V5H6V4M8,6V18H16V6H8M10,8H14V16H10V8Z">
                         <Expander.Header>
@@ -410,7 +410,7 @@
                     </Expander>
 
                     <!-- Group 4: Controls & Notifications -->
-                    <Expander Style="{StaticResource SettingsGroupExpanderStyle}"
+                    <Expander AutomationProperties.Name="Controls &amp; Notifications" Style="{StaticResource SettingsGroupExpanderStyle}"
                               IsExpanded="False"
                               Tag="M21,19V20H3V19L5,17V11C5,7.9 7.03,5.17 10,4.29C10,4.19 10,4.1 10,4A2,2 0 0,1 12,2A2,2 0 0,1 14,4C14,4.1 14,4.19 14,4.29C16.97,5.17 19,7.9 19,11V17L21,19M14,21A2,2 0 0,1 12,23A2,2 0 0,1 10,21">
                         <Expander.Header>
@@ -547,6 +547,7 @@
                                                     <TextBlock Grid.Column="0" Text="{Binding ProcessName}" VerticalAlignment="Center" FontSize="11"
                                                                Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
                                                     <Button Grid.Column="1" Content="✕"
+                                                            AutomationProperties.Name="Close Process" ToolTip="Close Process"
                                                             Command="{Binding DataContext.KillGpuProcessCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                             CommandParameter="{Binding ProcessId}"
                                                             Style="{StaticResource WindowFooterButtonStyle}"

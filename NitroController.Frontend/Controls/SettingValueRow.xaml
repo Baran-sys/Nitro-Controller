@@ -19,6 +19,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBox x:Name="InnerValueBox"
+                     AutomationProperties.Name="{Binding Title, ElementName=RootValueRow}"
                      IsEnabled="{Binding IsValueEnabled, ElementName=RootValueRow}"
                      Style="{DynamicResource CompactValueTextBoxStyle}"
                      AutomationProperties.AutomationId="{Binding ValueAutomationId, ElementName=RootValueRow}" />

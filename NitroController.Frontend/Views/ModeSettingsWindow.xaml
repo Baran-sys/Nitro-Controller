@@ -98,7 +98,7 @@
                             <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
                                 <TextBlock Text="Performance Mode" Style="{StaticResource SettingLabelStyle}"/>
                             </StackPanel>
-                            <ComboBox Grid.Column="1" x:Name="ComboModeSelect" Height="28" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeControl}" SelectionChanged="ComboModeSelect_SelectionChanged">
+                            <ComboBox Grid.Column="1" x:Name="ComboModeSelect" AutomationProperties.Name="Performance Mode" Height="28" VerticalAlignment="Center" FontSize="{DynamicResource FontSizeControl}" SelectionChanged="ComboModeSelect_SelectionChanged">
                                 <ComboBoxItem Content="Eco"/>
                                 <ComboBoxItem Content="Quiet"/>
                                 <ComboBoxItem Content="Balanced"/>
@@ -178,7 +178,7 @@
                                                     <TextBlock Text="Turbo Time Limit [Tau]" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold"/>
                                                     <TextBlock x:Name="LabelTau" Text="" HorizontalAlignment="Right" FontSize="{DynamicResource FontSizeBody}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
                                                 </Grid>
-                                                <Slider x:Name="SliderTau" Minimum="0" Maximum="11" SmallChange="1" LargeChange="1" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,4,0,0" ValueChanged="SliderTau_ValueChanged"/>
+                                                <Slider x:Name="SliderTau" AutomationProperties.Name="Turbo Time Limit [Tau]" Minimum="0" Maximum="11" SmallChange="1" LargeChange="1" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,4,0,0" ValueChanged="SliderTau_ValueChanged"/>
                                             </StackPanel>
                                         </Grid>
                                     </StackPanel>
