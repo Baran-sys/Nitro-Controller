@@ -325,12 +325,11 @@ namespace NitroController.Core.Services
 
                     bool isManagedService = managedServices.Any(service =>
                         service.Equals(name, StringComparison.OrdinalIgnoreCase));
-                    bool isAcerProcess = name.StartsWith("Acer", StringComparison.OrdinalIgnoreCase);
                     bool isExtra = ExtraProcessNames.Any(extra =>
                         extra.Equals(name, StringComparison.OrdinalIgnoreCase));
-                    // "Acer" at the start of a name alone is no proof: community tools are named after the laptop too.
-                    bool? isAcerOwnedBinary = IsAcerOwnedBinary(process);
-                    if (!isManagedService && !isExtra && !(isAcerOwnedBinary ?? isAcerProcess))
+                    // "Acer" at the start of a name is no proof: community tools are named after the laptop too.
+                    // A program that cannot be read is left alone.
+                    if (!isManagedService && !isExtra && IsAcerOwnedBinary(process) != true)
                         continue;
 
                     try
@@ -567,7 +566,7 @@ namespace NitroController.Core.Services
         internal static bool IsAcerTask(string taskPath, IReadOnlyList<TaskCommand> commands, Func<string, string?> readCompany)
         {
             if (commands.Count == 0)
-                return AcerNameRegex().IsMatch(taskPath); // Starts a COM object; the name is all there is.
+                return taskPath.StartsWith(@"\Acer\", StringComparison.OrdinalIgnoreCase); // Starts a COM object; only Acer's own folder counts.
 
             foreach (var command in commands)
             {

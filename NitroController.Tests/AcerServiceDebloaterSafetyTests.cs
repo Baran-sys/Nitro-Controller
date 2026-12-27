@@ -44,10 +44,30 @@ public sealed class AcerServiceDebloaterSafetyTests
         Assert.IsTrue(AcerServiceDebloater.IsAcerTask(@"\Software Update", [new(program, arguments, folder)], _ => company));
 
     [TestMethod]
-    public void TaskWithoutAProgram_GoesByItsName()
+    public void PowerLimitUnlockTasks_AreLeftAlone()
+    {
+        // As the acer-nitro-power-limit-unlock scripts register them; 3.7.1 turned the first one off at every start.
+        const string powerShell = @"%WINDIR%\System32\WindowsPowerShell\v1.0\powershell.exe";
+        foreach (var (task, folder, script) in new[]
+        {
+            (@"\AcerNitro_ACTP_180W_Fix", "actpfix", "actpfix_pawnio.ps1"),
+            (@"\ACTPFix (PawnIO)", "actpfix", "actpfix_pawnio.ps1"),
+            (@"\ProjectHookFix (PawnIO)", "projecthookfix", "projecthookfix_pawnio.ps1"),
+            (@"\SmbusIinFix_Watchdog", "SmbusIinFix", "smbus_iin_daemon.ps1")
+        })
+        {
+            string dir = @"C:\ProgramData\" + folder;
+            string arguments = $@"-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{dir}\{script}"" -DelaySeconds 15";
+            Assert.IsFalse(AcerServiceDebloater.IsAcerTask(task, [new(powerShell, arguments, dir)], _ => "Microsoft Corporation"), task);
+        }
+    }
+
+    [TestMethod]
+    public void TaskWithoutAProgram_IsAcersOnlyInAcersFolder()
     {
         Assert.IsTrue(AcerServiceDebloater.IsAcerTask(@"\Acer\Launch", [], _ => null));
         Assert.IsFalse(AcerServiceDebloater.IsAcerTask(@"\Tracer\Launch", [], _ => null));
+        Assert.IsFalse(AcerServiceDebloater.IsAcerTask(@"\Acer 180w fix", [], _ => null));
     }
 
     [TestMethod]
