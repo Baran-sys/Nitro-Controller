@@ -311,6 +311,11 @@ namespace NitroController.Frontend
             RunOnUi(async () =>
             {
                 if (_isExplicitExit) return;
+                if (_toolWindows.Values.OfType<Views.GamesWindow>().FirstOrDefault() is { } games && !games.ConfirmUnsavedEdits())
+                {
+                    ShowAndRestore();
+                    return;
+                }
                 _isExplicitExit = true;
                 try
                 {
