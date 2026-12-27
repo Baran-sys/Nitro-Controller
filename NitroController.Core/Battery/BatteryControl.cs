@@ -84,7 +84,9 @@ namespace NitroController.Battery
                 // Accept either exact readback match, or write-success when firmware does not support readback (-1).
                 if (readback == normalizedMode || (wrote && readback < 0))
                 {
-                    AppLogger.Log($"BatteryControl: verified battery charge limit mode {normalizedMode} ({GetLimitLabel(normalizedMode)}) on attempt {attempt}/{attempts} (readback={readback}).");
+                    AppLogger.Log(readback < 0
+                        ? $"BatteryControl: firmware accepted battery charge limit mode {normalizedMode} ({GetLimitLabel(normalizedMode)}) on attempt {attempt}/{attempts}, but it could not be read back."
+                        : $"BatteryControl: verified battery charge limit mode {normalizedMode} ({GetLimitLabel(normalizedMode)}) on attempt {attempt}/{attempts} (readback={readback}).");
                     return true;
                 }
 
@@ -103,6 +105,13 @@ namespace NitroController.Battery
             SaveBatteryLimit(normalizedMode);
             return ApplyBatteryLimitWithVerification(wmi, normalizedMode);
         }
+
+        /// <summary>
+        /// Changes the limit on the hardware only. For a full charge or a calibration, which must not turn off
+        /// the saved 80% preference: the app may close or the laptop may restart before the cycle ends.
+        /// </summary>
+        public static bool SetTemporaryBatteryLimit(WmiController wmi, int mode) =>
+            ApplyBatteryLimitWithVerification(wmi, NormalizeMode(mode));
 
         private static int NormalizeMode(int mode) => mode == BatteryLimitEnabled ? BatteryLimitEnabled : BatteryLimitDisabled;
 
