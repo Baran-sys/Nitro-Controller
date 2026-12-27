@@ -6,6 +6,7 @@ namespace NitroController.Overlay
     {
         private static HardwareOverlay? _overlay;
         private static readonly object _lock = new();
+        private static bool _orphanedSessionChecked;
 
         public static bool IsActive => _overlay?.IsActive ?? false;
         public static bool IsShowing => _overlay?.IsShowing ?? false;
@@ -40,6 +41,12 @@ namespace NitroController.Overlay
 
         public static void SyncRunningState()
         {
+            if (!_orphanedSessionChecked)
+            {
+                _orphanedSessionChecked = true;
+                EtwFpsMonitor.StopOrphanedSession();
+            }
+
             if (AppConfig.IsOverlay())
             {
                 var overlay = GetOverlay();

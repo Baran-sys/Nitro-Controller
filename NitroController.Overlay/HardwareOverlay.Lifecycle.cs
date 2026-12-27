@@ -19,9 +19,7 @@ public partial class HardwareOverlay
         var thread = new System.Threading.Thread(() =>
         {
             if (!_active || !ReferenceEquals(_fps, fps)) return;
-            fps.Start();
-            if (!_active || !ReferenceEquals(_fps, fps)) { fps.Dispose(); return; }
-            _foregroundEvents?.Refresh(); // Start resets TargetPid; reapply the current target once ready.
+            fps.Start(); // Returns when the monitor is disposed. The target may already be set.
         })
         {
             IsBackground = true,

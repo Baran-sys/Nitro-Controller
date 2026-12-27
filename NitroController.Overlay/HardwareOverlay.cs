@@ -92,15 +92,11 @@ namespace NitroController.Overlay
         private readonly float[] _gpuMemoryTempHistory = new float[HistoryLength];
         private static readonly float[] EmptyHistory = new float[HistoryLength];
 
-        private const int FpsShowDelayMs = 3000;
-        private const int FpsPositiveShowDelayMs = 3000;
         private int _tickRunning;
         private EtwFpsMonitor? _fps;
         private volatile int _currentFps = -1;
         private volatile int _currentOnePercentLowFps = -1;
-        private long _fpsZeroSinceTick;
-        private long _fpsPositiveSinceTick;
-        private bool _fpsWasVisible;
+        private readonly FpsReadout _fpsReadout = new();
         private int _lastFgPid;
         private volatile bool _active;
         public bool IsActive => _active;
@@ -303,14 +299,14 @@ namespace NitroController.Overlay
             lock (_foregroundGate)
             {
                 if (!IsShowing || !_showFps || _fps is not { } fps) return default;
-                if (_ownForeground || (_keepOverlayAfterUiHide && _desktopForeground))
+                // Keep the last value while the settings window is in front, so the column can be adjusted.
+                if (_ownForeground)
                     return new(_currentFps >= 0 ? _currentFps : null,
                         _currentFps > 0 ? 1000d / _currentFps : null, _shownPid > 0 ? _shownPid : null);
                 fps.FlushPendingFrames();
                 var stats = fps.SampleFrameStats();
                 _currentOnePercentLowFps = double.IsFinite(stats.OnePercentLowFps) && stats.OnePercentLowFps > 0 ? (int)Math.Round(stats.OnePercentLowFps) : -1;
-                double sample = double.IsFinite(stats.Fps) ? stats.Fps : fps.SampleFps();
-                double? value = double.IsFinite(sample) && sample >= 0 ? sample : null;
+                double? value = double.IsFinite(stats.Fps) ? stats.Fps : null;
                 return new(value, value > 0 ? 1000d / value : null, fps.TargetPid > 0 ? fps.TargetPid : null);
             }
         }
@@ -549,48 +545,16 @@ namespace NitroController.Overlay
         {
             int fps = double.IsFinite(sample) && sample >= 0 ? (int)Math.Round(sample) : -1;
             _currentFps = fps;
-
-            if (fps > 0)
-            {
-                _fpsZeroSinceTick = 0;
-                if (_fpsPositiveSinceTick == 0)
-                    _fpsPositiveSinceTick = Environment.TickCount64;
-                if (Environment.TickCount64 - _fpsPositiveSinceTick >= FpsPositiveShowDelayMs)
-                    _fpsWasVisible = true;
-            }
-            else
-            {
-                _fpsPositiveSinceTick = 0;
-                if (_fpsZeroSinceTick == 0)
-                    _fpsZeroSinceTick = Environment.TickCount64;
-            }
+            _fpsReadout.Update(fps, Environment.TickCount64);
         }
 
-        private bool ShouldShowFps()
-        {
-            if (!_showFps) return false;
-            if (_currentFps > 0)
-            {
-                long positiveSince = _fpsPositiveSinceTick;
-                return positiveSince != 0 && Environment.TickCount64 - positiveSince >= FpsPositiveShowDelayMs;
-            }
-            if (_currentFps < 0) return false;
-            long zeroSince = _fpsZeroSinceTick;
-            bool linger = zeroSince != 0 &&
-                          Environment.TickCount64 - zeroSince < FpsShowDelayMs &&
-                          _fpsWasVisible;
-            if (!linger)
-                _fpsWasVisible = false;
-            return linger;
-        }
+        private bool ShouldShowFps() => _showFps && _fpsReadout.IsVisible(Environment.TickCount64);
 
         private void ResetFpsDisplayState()
         {
             _currentFps = -1;
             _currentOnePercentLowFps = -1;
-            _fpsZeroSinceTick = 0;
-            _fpsPositiveSinceTick = 0;
-            _fpsWasVisible = false;
+            _fpsReadout.Reset();
         }
 
         private static void DrawMemGb(Graphics g, Font font, Font unitFont, int x, int colW, int y, int? usedMb, SolidBrush brush)
