@@ -34,6 +34,8 @@ public partial class MainViewModel
     private EcAutoBridgePlanner? _ecAutoBridge = new();
     private FanCurveProfile? _runningFanProfile;
     private byte _runningFanProfileMode = 0xFF;
+    // A saved curve is picked up on the next sample, so sampling must go on although no curve is loaded.
+    private bool _fanProfileReloadPending;
     private int? _sentCpuFan, _sentGpuFan;
     private bool _sentMaxFanMode, _fanOverrideActive, _autoFanModeApplied, _fanWriteInBackoff, _calibratingFans;
     private bool _fanSnapshotsSubscribed;
@@ -245,7 +247,8 @@ public partial class MainViewModel
             lock (_fanControlGate)
             {
                 return !_calibratingFans &&
-                    (_runningFanProfile?.ControlMode == FanControlMode.Custom
+                    (_fanProfileReloadPending
+                     || _runningFanProfile?.ControlMode == FanControlMode.Custom
                      || _autoSoftReleaseActive
                      || _maxSoftRampActive
                      || (_runningFanProfile?.ControlMode == FanControlMode.Auto
@@ -358,6 +361,7 @@ public partial class MainViewModel
             {
                 DisengageQuietIdleBaseIfEngaged(mode);
                 ResetFanFollower();
+                _fanProfileReloadPending = true;
             }
         }
         UpdateFanDemand();
@@ -400,6 +404,7 @@ public partial class MainViewModel
         _fanFollower.Reset();
         _runningFanProfile = null;
         _runningFanProfileMode = 0xFF;
+        _fanProfileReloadPending = false;
         _sentCpuFan = _sentGpuFan = null;
         _sentManualZero = false;
         _sentCpuManualZero = false;
@@ -2325,6 +2330,7 @@ public partial class MainViewModel
             {
                 DisengageQuietIdleBaseIfEngaged(prevMode);
                 _fanWriteInBackoff = true;
+                UpdateFanDemand();
                 return;
             }
             if (_quietIdleBaseEngaged)
