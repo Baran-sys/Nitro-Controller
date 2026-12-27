@@ -37,6 +37,18 @@ namespace NitroController.Rgb
         ReactiveTyping = 28
     }
 
+    /// <summary>What the effects engine needs from the hardware layer.</summary>
+    internal interface ILightingFrameSink
+    {
+        Color[] ZoneColors { get; }
+        bool IsEnekRgbAvailable { get; }
+        /// <param name="animationFrame">
+        /// True for ordinary animation frames, which may skip firmware state that has not changed.
+        /// </param>
+        void SetZoneColors(Color[] colors, byte brightness, bool animationFrame);
+        void SetLedTimeoutSeconds(int seconds);
+    }
+
     /// <summary>
     /// Real-time custom software lighting and interactive effects engine.
     /// Drives dynamic, reactive 4-zone lighting across the physical ENEK5130 keyboard
@@ -45,7 +57,8 @@ namespace NitroController.Rgb
     [SupportedOSPlatform("windows")]
     public sealed class CustomLightingEffectsEngine : IDisposable
     {
-        private readonly WmiController _wmi;
+        private readonly ILightingFrameSink _wmi;
+        private readonly Func<IAmbientZoneSource> _createAmbientSource;
         private CancellationTokenSource? _cts;
         private Task? _animationTask;
         private CustomEffectMode _currentMode = CustomEffectMode.None;
@@ -55,6 +68,11 @@ namespace NitroController.Rgb
         private readonly Color[] _zoneColors = new Color[4];
         private readonly Random _rng = new();
         private readonly object _lock = new();
+        // Serializes start and stop, so two callers cannot leave two animation loops running.
+        // The animation loop itself must never take this lock.
+        private readonly object _lifecycle = new();
+        // Unchanged frames are repeated only this often, in case the firmware overwrote the zones.
+        internal const double UnchangedFrameRefreshMs = 1000;
         private volatile bool _isDisposed;
         private int _lightingGeneration;
         private int _idleTimeoutSeconds;
@@ -64,8 +82,6 @@ namespace NitroController.Rgb
         private bool _forceHwDispatch;
         private bool _hasLastFrame;
         private readonly Color[] _lastFrame = new Color[4];
-        private ScreenAmbientSampler? _ambientSampler;
-        private NitroController.Audio.SystemAudioPeakMeter? _audioPeakMeter;
         private double _beatEnvelope;
         private long _lastBeatTicks;
         private readonly double[] _typingEnergy = new double[4];
@@ -133,8 +149,12 @@ namespace NitroController.Rgb
         }
 
         public CustomLightingEffectsEngine(WmiController wmi)
+            : this(wmi, () => new ScreenAmbientSampler()) { }
+
+        internal CustomLightingEffectsEngine(ILightingFrameSink sink, Func<IAmbientZoneSource> createAmbientSource)
         {
-            _wmi = wmi;
+            _wmi = sink;
+            _createAmbientSource = createAmbientSource;
             for (int i = 0; i < 4; i++)
             {
                 _zoneColors[i] = _wmi.ZoneColors[i];
@@ -175,8 +195,16 @@ namespace NitroController.Rgb
             {
                 try
                 {
+                    // A newer lighting write owns the keyboard; do not paint the flash over it.
+                    if (_isDisposed || Volatile.Read(ref _lightingGeneration) != gen) return;
                     var flashFrame = new[] { flashColor, flashColor, flashColor, flashColor };
-                    _wmi.SetZoneColors(flashFrame, Math.Clamp(brightness, (byte)20, (byte)100));
+                    _wmi.SetZoneColors(flashFrame, Math.Clamp(brightness, (byte)20, (byte)100), animationFrame: false);
+                    if (Volatile.Read(ref _lightingGeneration) != gen)
+                    {
+                        // Something else wrote at the same moment and either write may have landed last.
+                        if (!_isDisposed && !IsRunning) restoreAfterStatic?.Invoke();
+                        return;
+                    }
                     await Task.Delay(clampedMs).ConfigureAwait(false);
                     if (!_isDisposed && !IsRunning && Volatile.Read(ref _lightingGeneration) == gen)
                         restoreAfterStatic?.Invoke();
@@ -190,8 +218,14 @@ namespace NitroController.Rgb
         /// </summary>
         public void StartEffect(CustomEffectMode mode, byte brightness, int speed)
         {
+            lock (_lifecycle) StartEffectCore(mode, brightness, speed);
+        }
+
+        private void StartEffectCore(CustomEffectMode mode, byte brightness, int speed)
+        {
             // Join the previous loop so two writers cannot overlap on the HID gate.
             StopAndWait();
+            if (_isDisposed) return;
 
             if (mode is CustomEffectMode.None or CustomEffectMode.CpuHeatmap or CustomEffectMode.BatteryFuelGauge
                 or CustomEffectMode.OceanTide or CustomEffectMode.IceCrystal)
@@ -239,19 +273,13 @@ namespace NitroController.Rgb
         /// </summary>
         public void SetBrightness(byte brightness)
         {
-            byte scaled = Math.Clamp(brightness, (byte)0, (byte)100);
-            Color[] frame;
-            bool writeNow;
             lock (_lock)
             {
-                _brightness = scaled;
-                _forceHwDispatch = !_idleDimmed;
-                writeNow = !_idleDimmed && IsRunning && _hasLastFrame;
-                frame = writeNow ? (Color[])_lastFrame.Clone() : Array.Empty<Color>();
+                _brightness = Math.Clamp(brightness, (byte)0, (byte)100);
+                // The loop writes it with its next frame. A second write from here could land
+                // after the idle-off write and light a keyboard that is meant to be dark.
+                _forceHwDispatch = true;
             }
-
-            if (writeNow)
-                _wmi.SetZoneColors(frame, scaled);
         }
 
         public bool TryCopyLastFrame(Color[] destination)
@@ -294,8 +322,6 @@ namespace NitroController.Rgb
         public void Stop()
         {
             Interlocked.Increment(ref _lightingGeneration);
-            ScreenAmbientSampler? samplerToDispose = null;
-            NitroController.Audio.SystemAudioPeakMeter? meterToDispose = null;
             lock (_lock)
             {
                 if (_typingSubscribed)
@@ -315,18 +341,9 @@ namespace NitroController.Rgb
                     catch (Exception ignored) { AppLogger.Ignored(ignored); }
                     _cts = null;
                 }
-                if (_animationTask is null || _animationTask.IsCompleted)
-                {
-                    samplerToDispose = _ambientSampler;
-                    _ambientSampler = null;
-                    meterToDispose = _audioPeakMeter;
-                    _audioPeakMeter = null;
-                }
                 _animationTask = null;
             }
 
-            try { samplerToDispose?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-            try { meterToDispose?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             RestoreHardwareTimeout();
         }
 
@@ -335,6 +352,11 @@ namespace NitroController.Rgb
         /// issuing a static write or starting its replacement. Never call from FrameUpdated.
         /// </summary>
         public void StopAndWait()
+        {
+            lock (_lifecycle) StopAndWaitCore();
+        }
+
+        private void StopAndWaitCore()
         {
             Task? animation;
             lock (_lock) animation = _animationTask;
@@ -360,7 +382,7 @@ namespace NitroController.Rgb
             }
 
             if (suppress)
-                _wmi.SetLedTimeoutSeconds(0);
+                TrySetHardwareTimeout(0);
         }
 
         private void RestoreHardwareTimeout()
@@ -375,7 +397,28 @@ namespace NitroController.Rgb
             }
 
             if (restore)
-                _wmi.SetLedTimeoutSeconds(seconds);
+                TrySetHardwareTimeout(seconds);
+        }
+
+        /// <summary>Firmware without the timeout setting must not stop an effect or keep a loop from being joined.</summary>
+        private void TrySetHardwareTimeout(int seconds)
+        {
+            try { _wmi.SetLedTimeoutSeconds(seconds); }
+            catch (Exception ex) { AppLogger.Log($"CustomLightingEffectsEngine: keyboard timeout not changed: {ex.Message}"); }
+        }
+
+        /// <summary>
+        /// Decides whether a frame goes to the keyboard. Changed frames keep the effect's own write limit;
+        /// a frame the keyboard already shows is repeated only after <paramref name="refreshMs"/>.
+        /// </summary>
+        internal static bool ShouldDispatchFrame(ReadOnlySpan<Color> frame, byte brightness,
+            ReadOnlySpan<Color> sentFrame, int sentBrightness, double elapsedMs, double throttleMs, double refreshMs, bool force)
+        {
+            if (force || sentBrightness < 0) return true;
+            bool changed = brightness != sentBrightness;
+            for (int i = 0; i < 4 && !changed; i++)
+                changed = frame[i].R != sentFrame[i].R || frame[i].G != sentFrame[i].G || frame[i].B != sentFrame[i].B;
+            return elapsedMs >= (changed ? throttleMs : refreshMs);
         }
 
         private async Task AnimationLoopAsync(CancellationToken ct)
@@ -384,6 +427,13 @@ namespace NitroController.Rgb
             int frameCount = 0;
             long lastHwDispatch = 0;
             Color[] frame = new Color[4];
+            Color[] sentFrame = new Color[4];
+            int sentBrightness = -1; // Nothing sent yet.
+            Color[] ambientFrame = new Color[4];
+            bool hasAmbientFrame = false;
+            // Owned by this loop alone, so a loop that is ending cannot dispose its successor's.
+            IAmbientZoneSource? ambientSampler = null;
+            NitroController.Audio.SystemAudioPeakMeter? audioPeakMeter = null;
 
             try
             {
@@ -405,6 +455,7 @@ namespace NitroController.Rgb
                     frameCount++;
 
                     int hwThrottleMs = Math.Max(70, 180 - (int)(speedSnap * 1.1));
+                    double refreshMs = UnchangedFrameRefreshMs;
 
                     switch (modeSnap)
                     {
@@ -413,8 +464,9 @@ namespace NitroController.Rgb
                             break;
 
                         case CustomEffectMode.PoliceStrobe:
-                            GeneratePoliceStrobeFrame(frame, frameCount);
-                            hwThrottleMs = Math.Max(80, 220 - (int)(_speed * 1.4));
+                            hwThrottleMs = Math.Max(80, 220 - (int)(speedSnap * 1.4));
+                            // A phase shorter than the write limit can show the keyboard the same color every time.
+                            GeneratePoliceStrobeFrame(frame, frameCount, (hwThrottleMs + frameIntervalMs - 1) / frameIntervalMs);
                             break;
 
                         case CustomEffectMode.FireEmber:
@@ -469,20 +521,25 @@ namespace NitroController.Rgb
                             break;
 
                         case CustomEffectMode.ScreenAmbient:
-                            _ambientSampler ??= new ScreenAmbientSampler();
+                            ambientSampler ??= _createAmbientSource();
                             // Low-rate screen capture (~6 FPS, <0.15% CPU) paired with silky sub-frame lerp:
                             // HID/ENEK glides smoothly at ~18 Hz (55 ms); WMI-only stays capped at 5 Hz (200 ms)
                             // to avoid ACPI DPC / audio crackling latency.
-                            _ambientSampler.TransitionTauMs = Math.Clamp(340.0 - (_speed * 2.4), 90.0, 340.0);
+                            ambientSampler.TransitionTauMs = Math.Clamp(340.0 - (_speed * 2.4), 90.0, 340.0);
                             hwThrottleMs = _wmi.IsEnekRgbAvailable ? 55 : 200;
-                            if (_ambientSampler.TrySampleZones(frame, out bool ambientChanged))
+                            // Screen settled: no repeats at all once the keyboard shows the settled frame.
+                            refreshMs = double.PositiveInfinity;
+                            if (ambientSampler.TrySampleZones(frame, out bool ambientChanged))
                             {
-                                if (!ambientChanged && _hasLastFrame)
+                                // Keep the settled screen colors apart from the last shown frame, which
+                                // can be the idle-off frame or a mode flash.
+                                if (ambientChanged || !hasAmbientFrame)
                                 {
-                                    // Screen settled: skip redundant EC/HID writes completely.
-                                    Array.Copy(_lastFrame, frame, 4);
-                                    lastHwDispatch = Stopwatch.GetTimestamp();
+                                    Array.Copy(frame, ambientFrame, 4);
+                                    hasAmbientFrame = true;
                                 }
+                                else
+                                    Array.Copy(ambientFrame, frame, 4);
                             }
                             else
                             {
@@ -491,11 +548,11 @@ namespace NitroController.Rgb
                             break;
 
                         case CustomEffectMode.AmbientBeat:
-                            _ambientSampler ??= new ScreenAmbientSampler();
-                            _audioPeakMeter ??= new NitroController.Audio.SystemAudioPeakMeter();
-                            _ambientSampler.TransitionTauMs = Math.Clamp(340.0 - (_speed * 2.4), 90.0, 340.0);
+                            ambientSampler ??= _createAmbientSource();
+                            audioPeakMeter ??= new NitroController.Audio.SystemAudioPeakMeter();
+                            ambientSampler.TransitionTauMs = Math.Clamp(340.0 - (_speed * 2.4), 90.0, 340.0);
                             hwThrottleMs = _wmi.IsEnekRgbAvailable ? 55 : 200;
-                            if (!_ambientSampler.TrySampleZones(frame, out _))
+                            if (!ambientSampler.TrySampleZones(frame, out _))
                             {
                                 for (int i = 0; i < 4; i++) frame[i] = _zoneColors[i];
                             }
@@ -504,7 +561,7 @@ namespace NitroController.Rgb
                                 ? Stopwatch.GetElapsedTime(_lastBeatTicks, beatNow).TotalMilliseconds
                                 : 28.0;
                             _lastBeatTicks = beatNow;
-                            float peak = _audioPeakMeter.ReadPeakLevel();
+                            float peak = audioPeakMeter.ReadPeakLevel();
                             double beatScale = NitroController.Audio.SystemAudioPeakMeter.ComputeBeatEnvelope(_beatEnvelope, peak, beatDtMs, minFloor: 0.34);
                             _beatEnvelope = Math.Clamp((beatScale - 0.34) / 0.66, 0.0, 1.0);
                             for (int i = 0; i < 4; i++)
@@ -562,7 +619,7 @@ namespace NitroController.Rgb
                                 _hasLastFrame = true;
                             }
 
-                            _wmi.SetZoneColors(IdleOffFrame, 0);
+                            _wmi.SetZoneColors(IdleOffFrame, 0, animationFrame: false);
                             FrameUpdated?.Invoke(IdleOffFrame);
                             PublishIdleStateFrame(IdleOffFrame, idleOff: true);
                             AppLogger.Log($"CustomLightingEffectsEngine: backlight off after {timeoutSeconds}s idle. Animation stopped.");
@@ -580,8 +637,11 @@ namespace NitroController.Rgb
                                     bool keyPressed = KeyboardActivity.LastKeyTick != lastInputTick;
                                     if (stillTimeout <= 0 || keyPressed)
                                     {
-                                        lock (_lock) { _idleDimmed = false; }
-                                        lastHwDispatch = 0;
+                                        lock (_lock)
+                                        {
+                                            _idleDimmed = false;
+                                            _forceHwDispatch = true;
+                                        }
                                         if (keyPressed)
                                             AppLogger.Log("CustomLightingEffectsEngine: backlight restored after input.");
                                         break;
@@ -611,10 +671,13 @@ namespace NitroController.Rgb
 
                     // 2. Throttled dispatch to physical keyboard via direct ENEK5130 HID / WMI
                     long now = Stopwatch.GetTimestamp();
-                    if (forceHw || lastHwDispatch == 0 || Stopwatch.GetElapsedTime(lastHwDispatch, now).TotalMilliseconds >= hwThrottleMs)
+                    if (ShouldDispatchFrame(frame, brightness, sentFrame, sentBrightness,
+                        Stopwatch.GetElapsedTime(lastHwDispatch, now).TotalMilliseconds, hwThrottleMs, refreshMs, forceHw))
                     {
                         lastHwDispatch = now;
-                        _wmi.SetZoneColors(frame, brightness);
+                        _wmi.SetZoneColors(frame, brightness, animationFrame: !forceHw);
+                        Array.Copy(frame, sentFrame, 4);
+                        sentBrightness = brightness;
                     }
 
                     await Task.Delay(frameIntervalMs, ct);
@@ -633,17 +696,8 @@ namespace NitroController.Rgb
             }
             finally
             {
-                ScreenAmbientSampler? sampler;
-                NitroController.Audio.SystemAudioPeakMeter? meter;
-                lock (_lock)
-                {
-                    sampler = _ambientSampler;
-                    _ambientSampler = null;
-                    meter = _audioPeakMeter;
-                    _audioPeakMeter = null;
-                }
-                try { sampler?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-                try { meter?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                try { ambientSampler?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                try { audioPeakMeter?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             }
         }
 
@@ -657,7 +711,8 @@ namespace NitroController.Rgb
                 _typingEnergy[zone] = 1.0;
                 if (zone > 0) _typingEnergy[zone - 1] = Math.Max(_typingEnergy[zone - 1], 0.38);
                 if (zone < 3) _typingEnergy[zone + 1] = Math.Max(_typingEnergy[zone + 1], 0.38);
-                _forceHwDispatch = true;
+                // No forced write: the resting glow is not rewritten, so a first key shows at once,
+                // and fast typing or key repeat stays within the transport's write limit.
             }
         }
 
@@ -708,9 +763,9 @@ namespace NitroController.Rgb
             }
         }
 
-        private void GeneratePoliceStrobeFrame(Color[] frame, int frameCount)
+        internal static void GeneratePoliceStrobeFrame(Color[] frame, int frameCount, int framesPerPhase)
         {
-            bool isBluePhase = ((frameCount / 4) % 2) == 0;
+            bool isBluePhase = ((frameCount / framesPerPhase) % 2) == 0;
             Color blue = Color.FromArgb(0, 85, 255);
             Color red = Color.FromArgb(255, 0, 34);
             Color off = Color.FromArgb(5, 5, 10);
@@ -1083,12 +1138,18 @@ namespace NitroController.Rgb
         public void Dispose()
         {
             if (_isDisposed) return;
+            bool wasRunning = IsRunning;
             _isDisposed = true;
             StopAndWait();
-            try { _ambientSampler?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-            _ambientSampler = null;
-            try { _audioPeakMeter?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-            _audioPeakMeter = null;
+            if (!wasRunning) return;
+            // Nothing updates the keyboard after this. Leave the user's color instead of whatever
+            // frame came last, which can be nearly black or the idle-off frame.
+            try
+            {
+                Color[] rest = [_activeBrushColor, _activeBrushColor, _activeBrushColor, _activeBrushColor];
+                _wmi.SetZoneColors(rest, _brightness, animationFrame: false);
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
     }
 }
