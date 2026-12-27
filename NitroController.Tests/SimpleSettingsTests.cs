@@ -148,7 +148,7 @@ public sealed class SimpleSettingsTests
         saved.ControlMode = NitroController.Mode.FanControlMode.Custom;
         saved.RampUpSeconds = 7; saved.RampDownSeconds = 9; saved.HysteresisCelsius = 4;
         saved.UseEcAutoBelowMin = false; saved.AllowZeroRpmSilentIdle = false;
-        saved.AcousticFanBalancing = true; saved.UseMaxCpuGpuSensor = true; saved.SafeQuietIdleBase = false;
+        saved.AcousticFanBalancing = true; saved.SafeQuietIdleBase = false;
         AdvancedSettings.Current.Show = false;
         var window = new FanCurveWindow { Left = -3000, Top = -3000, ShowInTaskbar = false };
         try
@@ -164,7 +164,7 @@ public sealed class SimpleSettingsTests
             Expander[] folders = [.. new[] { "TimingFolder", "IdleFolder", "SafetyFolder", "CalibrationFolder" }.Select(n => (Expander)window.FindName(n))];
             var profile = typeof(FanCurveWindow).GetField("_profile", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
             string State() => System.Text.Json.JsonSerializer.Serialize(profile.GetValue(window)) + "|" + ramp.Value + "|" + idle.SelectedIndex + "|"
-                + ((SettingSliderRow)window.FindName("HardOverrideCpuRow")).Value + "|" + ((SettingSwitchRow)window.FindName("UseMaxCpuGpuSensorRow")).IsChecked;
+                + ((SettingSliderRow)window.FindName("HardOverrideCpuRow")).Value;
 
             Assert.AreEqual(7, ramp.Value);
             Assert.AreEqual(2, idle.SelectedIndex);

@@ -96,8 +96,6 @@ public partial class FanCurveWindow : Window
         UseDirectEcFanControlRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(UseDirectEcFanControl_Changed));
         AcousticFanBalancingRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(AcousticFanBalancing_Changed));
         AcousticFanBalancingRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(AcousticFanBalancing_Changed));
-        UseMaxCpuGpuSensorRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(UseMaxCpuGpuSensor_Changed));
-        UseMaxCpuGpuSensorRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(UseMaxCpuGpuSensor_Changed));
         SafeQuietIdleBaseRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(SafeQuietIdleBase_Changed));
         SafeQuietIdleBaseRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(SafeQuietIdleBase_Changed));
     }
@@ -184,6 +182,7 @@ public partial class FanCurveWindow : Window
                 "Direct EC {0}-Step Fan Control",
                 profile.StepCount);
         }
+        SyncIdleStepDownRow();
     }
 
     private string FormatZeroRpmRoutingText(FanCalibrationData? cal)
@@ -380,7 +379,6 @@ public partial class FanCurveWindow : Window
         _profile.SafeQuietIdleBase = SafeQuietIdleBaseRow.IsChecked == true;
         _profile.UseDirectEcFanControl = UseDirectEcFanControlRow.IsChecked == true;
         _profile.AcousticFanBalancing = AcousticFanBalancingRow.IsChecked == true;
-        _profile.UseMaxCpuGpuSensor = UseMaxCpuGpuSensorRow.IsChecked == true;
         _drafts[_mode] = _profile;
     }
 
@@ -398,10 +396,9 @@ public partial class FanCurveWindow : Window
             ? 2
             : (_profile.AllowZeroRpmSilentIdle ? 0 : 1);
         SafeQuietIdleBaseRow.IsChecked = _profile.SafeQuietIdleBase;
-        SafeQuietIdleBaseRow.Visibility = _profile.UseEcAutoBelowMin ? Visibility.Visible : Visibility.Collapsed;
         UseDirectEcFanControlRow.IsChecked = _profile.UseDirectEcFanControl;
+        SyncIdleStepDownRow();
         AcousticFanBalancingRow.IsChecked = _profile.AcousticFanBalancing;
-        UseMaxCpuGpuSensorRow.IsChecked = _profile.UseMaxCpuGpuSensor;
         SyncSliderValueTexts();
         Curve.SelectedIndex = -1;
         _loading = false;
@@ -441,7 +438,7 @@ public partial class FanCurveWindow : Window
     private void IdleBehavior_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading) return;
-        SafeQuietIdleBaseRow.Visibility = IdleBehaviorRow.SelectedIndex is 0 or 1 ? Visibility.Visible : Visibility.Collapsed;
+        SyncIdleStepDownRow();
         if (CustomOption.IsChecked == true)
             SaveDraft();
         SyncSelectedStage();
@@ -454,22 +451,23 @@ public partial class FanCurveWindow : Window
             SaveDraft();
     }
 
+    // With direct control the app sets the fans itself at idle, so the firmware mode is never stepped down.
+    private void SyncIdleStepDownRow()
+    {
+        bool direct = UseDirectEcFanControlRow.IsChecked == true && Vm?.IsDirectEcFanControlSupported == true;
+        SafeQuietIdleBaseRow.Visibility = IdleBehaviorRow.SelectedIndex is 0 or 1 && !direct ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void UseDirectEcFanControl_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
+        SyncIdleStepDownRow();
         if (CustomOption.IsChecked == true)
             SaveDraft();
         SyncSelectedStage();
     }
 
     private void AcousticFanBalancing_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        if (CustomOption.IsChecked == true)
-            SaveDraft();
-    }
-
-    private void UseMaxCpuGpuSensor_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         if (CustomOption.IsChecked == true)

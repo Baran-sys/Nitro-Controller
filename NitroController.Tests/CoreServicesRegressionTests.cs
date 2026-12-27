@@ -30,22 +30,11 @@ public sealed class CoreServicesRegressionTests
     }
 
     [TestMethod]
-    public void LinkedCpuGpuTemperature_SurvivesSaveAndLoad_AndIsOffInOlderFiles()
+    public void SettingsWithTheRemovedSensorLink_StillLoad()
     {
-        var original = FanCurveStorage.Load(4);
-        try
-        {
-            var profile = original.Copy();
-            profile.UseMaxCpuGpuSensor = true;
-            FanCurveStorage.Save(4, profile);
-            ConfigurationService.Instance.Reload();
-            Assert.IsTrue(FanCurveStorage.Load(4).UseMaxCpuGpuSensor);
-        }
-        finally { FanCurveStorage.Save(4, original); }
-
         string path = Path.Combine(_dir, "old.json");
-        File.WriteAllText(path, "{\"SchemaVersion\":2,\"Fans\":{\"Turbo\":{\"ControlMode\":2}}}");
-        Assert.IsFalse(new ConfigurationService(path).GetCurrent().Fans.Turbo.UseMaxCpuGpuSensor);
+        File.WriteAllText(path, "{\"SchemaVersion\":2,\"Fans\":{\"Turbo\":{\"ControlMode\":2,\"RampUpSeconds\":7,\"UseMaxCpuGpuSensor\":true}}}");
+        Assert.AreEqual(7, new ConfigurationService(path).GetCurrent().Fans.Turbo.RampUpSeconds);
     }
 
     [TestMethod]

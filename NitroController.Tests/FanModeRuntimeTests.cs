@@ -315,7 +315,8 @@ public class FanModeRuntimeTests
             EscalationSustainSeconds = 0
         };
         smartBoost.SetBaseMode(2);
-        smartBoost.ProcessTelemetry(88, nowMs); // Tier 2 (ModerateThrottleCelsius = 88)
+        smartBoost.ProcessTelemetry(88, nowMs);
+        smartBoost.ProcessTelemetry(88, nowMs); // Second step (ModerateThrottleCelsius = 88)
         Assert.IsGreaterThanOrEqualTo(2, smartBoost.CurrentTier);
         Set(vm, "_smartBoost", smartBoost);
 

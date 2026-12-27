@@ -64,7 +64,7 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 
 - **Compal Direct-EC PWM Control**: Unlocks smooth N-step PWM fan control, sub-2000 RPM quiet profiles, and true **0 RPM Silent Idle** on supported Compal ENE 8051 Acer ECs (e.g., Nitro 5 AN515-58), protected by thermal fail-safes and an on-demand out-of-process `FanGuard` watchdog.
 - **Bi-Directional Calibration & Cubic Splines**: Maps real physical RPM response from 0% to 100% duty (`FanCalibrationService`) and drives smooth, hunt-free curves via monotone cubic spline interpolation (`30°C–100°C`), slew-rate limiting, and PI anti-hunt tracking.
-- **Acoustic Fan Balancing (Cross-Cooling)**: Assists cooling across shared heatpipes with a 200 RPM anti-beat offset to eliminate harmonic fan hum.
+- **Acoustic Fan Balancing (Cross-Cooling)**: Speeds up the slower fan and eases off the louder one across the shared heatpipes: more airflow at about the same noise.
 
 ### 2. Universal Hardware Tuning & SmartBoost
 <p align="center">

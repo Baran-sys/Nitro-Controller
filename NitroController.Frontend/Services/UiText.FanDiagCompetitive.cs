@@ -15,8 +15,6 @@ internal static partial class UiText
     {
         AddFanDiagCompetitiveEntries(
             Chinese,
-            linkTempTitle: "联动 CPU 与 GPU 温度（最高传感器）",
-            linkTempTip: "CPU 和 GPU 风扇曲线均跟踪 Max(CPU, GPU) 温度，以便任一芯片升温时共享热管协同散热。",
             testCurveBtn: "测试曲线 (10s)",
             testCurveTip: "临时应用当前编辑的风扇曲线 10 秒以测试噪音与散热效果，随后自动恢复之前的风扇设置。",
             stopTestFmt: "停止测试 ({0}s)",
@@ -28,8 +26,6 @@ internal static partial class UiText
 
         AddFanDiagCompetitiveEntries(
             Hindi,
-            linkTempTitle: "CPU और GPU तापमान लिंक करें (अधिकतम सेंसर)",
-            linkTempTip: "CPU और GPU दोनों फैन कर्व Max(CPU, GPU) तापमान का अनुसरण करते हैं ताकि किसी भी चिप के गर्म होने पर साझा हीटपाइप साथ में कूलिंग करें।",
             testCurveBtn: "कर्व परीक्षण (10s)",
             testCurveTip: "शोर और कूलिंग जांचने के लिए संपादित फैन कर्व को 10 सेकंड के लिए अस्थायी रूप से लागू करें, फिर स्वतः पिछली फैन सेटिंग पर लौटें।",
             stopTestFmt: "परीक्षण रोकें ({0}s)",
@@ -41,8 +37,6 @@ internal static partial class UiText
 
         AddFanDiagCompetitiveEntries(
             Spanish,
-            linkTempTitle: "Vincular temp. CPU y GPU (Sensor máx.)",
-            linkTempTip: "Las curvas de ventilador de CPU y GPU siguen la temperatura Max(CPU, GPU) para que los heatpipes compartidos enfríen juntos cuando cualquiera se caliente.",
             testCurveBtn: "Probar curva (10s)",
             testCurveTip: "Aplica temporalmente la curva editada durante 10 segundos para probar ruido y refrigeración, y revierte automáticamente a los ajustes anteriores.",
             stopTestFmt: "Detener prueba ({0}s)",
@@ -54,8 +48,6 @@ internal static partial class UiText
 
         AddFanDiagCompetitiveEntries(
             French,
-            linkTempTitle: "Lier temp. CPU et GPU (Capteur max)",
-            linkTempTip: "Les courbes des ventilateurs CPU et GPU suivent la température Max(CPU, GPU) afin que les caloducs partagés refroidissent ensemble dès qu'une puce chauffe.",
             testCurveBtn: "Tester la courbe (10s)",
             testCurveTip: "Applique temporairement la courbe modifiée pendant 10 secondes pour tester le bruit et le refroidissement, puis restaure automatiquement vos réglages précédents.",
             stopTestFmt: "Arrêter le test ({0}s)",
@@ -67,8 +59,6 @@ internal static partial class UiText
 
         AddFanDiagCompetitiveEntries(
             Turkish,
-            linkTempTitle: "CPU ve GPU Sıcaklığını Bağla (Maks. Sensör)",
-            linkTempTip: "Herhangi bir yonga ısındığında ortak ısı borularının birlikte soğutulması için hem CPU hem GPU fan eğrileri Max(CPU, GPU) sıcaklığını takip eder.",
             testCurveBtn: "Eğriyi Test Et (10s)",
             testCurveTip: "Ses ve soğutmayı test etmek için düzenlenen fan eğrisini 10 saniyeliğine geçici olarak uygular, ardından önceki fan ayarlarınıza otomatik olarak geri döner.",
             stopTestFmt: "Testi Durdur ({0}s)",
@@ -81,8 +71,6 @@ internal static partial class UiText
 
     private static void AddFanDiagCompetitiveEntries(
         Dictionary<string, string> table,
-        string linkTempTitle,
-        string linkTempTip,
         string testCurveBtn,
         string testCurveTip,
         string stopTestFmt,
@@ -92,8 +80,6 @@ internal static partial class UiText
         string copiedGithubStatus,
         string copyFailedFmt)
     {
-        table["Link CPU & GPU Temp (Max Sensor)"] = linkTempTitle;
-        table["Both CPU and GPU fan curves track Max(CPU, GPU) temperature so shared heatpipes cool together when either chip heats up."] = linkTempTip;
         table["Test Curve (10s)"] = testCurveBtn;
         table["Temporarily apply the edited fan curve for 10 seconds to test noise and cooling, then automatically revert to your previous fan settings."] = testCurveTip;
         table["Stop Test ({0}s)"] = stopTestFmt;

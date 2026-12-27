@@ -633,8 +633,6 @@ namespace NitroController.Core.Configuration
         public bool UseDirectEcFanControl { get; set; } = false;
         /// <summary>Opt-in asymmetric acoustic cross-cooling for shared-heatpipe laptops.</summary>
         public bool AcousticFanBalancing { get; set; } = false;
-        /// <summary>Drive both fans from the hotter of CPU and GPU. Missing in older files, which means off.</summary>
-        public bool UseMaxCpuGpuSensor { get; set; } = false;
 
         /// <summary>RPM-native CPU fan curve points.</summary>
         public List<FanCurvePoint>? Cpu { get; set; }
@@ -686,7 +684,6 @@ namespace NitroController.Core.Configuration
             AllowZeroRpmSilentIdle = profile.AllowZeroRpmSilentIdle,
             UseDirectEcFanControl = profile.UseDirectEcFanControl,
             AcousticFanBalancing = profile.AcousticFanBalancing,
-            UseMaxCpuGpuSensor = profile.UseMaxCpuGpuSensor,
             Cpu = profile.CpuPoints.Select(p => p.Copy()).ToList(),
             Gpu = profile.GpuPoints.Select(p => p.Copy()).ToList(),
             Stages = null

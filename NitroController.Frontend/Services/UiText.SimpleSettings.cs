@@ -97,12 +97,12 @@ internal static partial class UiText
             hi: "सुरक्षा और सेंसर",
             es: "Seguridad y sensores",
             fr: "Sécurité et capteurs");
-        AddAll("Temperature limits, linked sensors, direct control",
-            tr: "Sıcaklık sınırları, bağlı sensörler, doğrudan kontrol",
-            zh: "温度上限、联动传感器、直接控制",
-            hi: "तापमान सीमाएँ, जुड़े सेंसर, सीधा नियंत्रण",
-            es: "Límites de temperatura, sensores vinculados, control directo",
-            fr: "Limites de température, capteurs liés, contrôle direct");
+        AddAll("Temperature limits, direct control",
+            tr: "Sıcaklık sınırları, doğrudan kontrol",
+            zh: "温度上限、直接控制",
+            hi: "तापमान सीमाएँ, सीधा नियंत्रण",
+            es: "Límites de temperatura, control directo",
+            fr: "Limites de température, contrôle direct");
         AddAll("Calibration",
             tr: "Kalibrasyon",
             zh: "校准",
