@@ -29,7 +29,7 @@
             </TextBlock>
         </StackPanel>
 
-        <controls:RectangularSwitch x:Name="InnerSwitch" Grid.Column="1" VerticalAlignment="Center"
+        <controls:RectangularSwitch x:Name="InnerSwitch" AutomationProperties.Name="{Binding Title, ElementName=RootSwitchRow}" Grid.Column="1" VerticalAlignment="Center"
                                     MinWidth="{Binding SwitchWidth, ElementName=RootSwitchRow}"
                                     IsChecked="{Binding IsChecked, ElementName=RootSwitchRow, Mode=TwoWay}"
                                     OnText="{Binding OnText, ElementName=RootSwitchRow}"

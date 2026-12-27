@@ -278,6 +278,13 @@ public partial class MediaFlyoutWindow : Window
     private void ApplyThemeRimAndBackdrop()
     {
         bool isLight = ThemeManager.IsLightTheme;
+        // White highlights cannot be seen on the light card.
+        byte tint = isLight ? (byte)0x00 : (byte)0xFF;
+        SetTint("FlyoutRestBrush", 0x16);
+        SetTint("FlyoutHoverBrush", 0x24);
+        SetTint("FlyoutPressedBrush", 0x13);
+        void SetTint(string key, byte alpha) => Resources[key] = new SolidColorBrush(Color.FromArgb(alpha, tint, tint, tint));
+
         if (ThemeManager.IsGlassEffectEnabled)
         {
             CardBorder.Background = Brushes.Transparent;

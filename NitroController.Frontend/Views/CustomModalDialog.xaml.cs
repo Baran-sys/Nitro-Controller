@@ -60,6 +60,9 @@ namespace NitroController.Frontend.Views
             // XAML ResourceDictionary; inside the live app, clear it so ThemeManager brushes win.
             if (Application.Current?.Resources != null)
                 Resources.MergedDictionaries.Clear();
+            // Without a focused button neither Tab nor a screen reader starts inside the dialog. The safe choice
+            // gets the focus, because a dialog can open while the user is typing.
+            Loaded += (_, _) => (ShowCancelButton ? CancelButton : ConfirmButton).Focus();
         }
 
         /// <summary>
