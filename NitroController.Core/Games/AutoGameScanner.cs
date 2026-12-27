@@ -65,7 +65,7 @@ public static class AutoGameScanner
         if (File.Exists(vdfPath))
         {
             string vdf = TryReadText(vdfPath) ?? string.Empty;
-            foreach (Match m in Regex.Matches(vdf, "\"path\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase))
+            foreach (Match m in Regex.Matches(vdf, "\"path\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
             {
                 string lib = m.Groups[1].Value.Replace(@"\\", @"\");
                 if (Directory.Exists(lib)) libraries.Add(lib);
@@ -80,9 +80,9 @@ public static class AutoGameScanner
             {
                 // Steam rewrites a manifest while it updates that game; skip only that one.
                 if (TryReadText(manifest) is not { } text) continue;
-                var appIdMatch = Regex.Match(text, "\"appid\"\\s+\"(\\d+)\"", RegexOptions.IgnoreCase);
-                var nameMatch = Regex.Match(text, "\"name\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase);
-                var dirMatch = Regex.Match(text, "\"installdir\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase);
+                var appIdMatch = Regex.Match(text, "\"appid\"\\s+\"(\\d+)\"", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                var nameMatch = Regex.Match(text, "\"name\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+                var dirMatch = Regex.Match(text, "\"installdir\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
                 if (!appIdMatch.Success || !nameMatch.Success || !dirMatch.Success) continue;
                 if (int.TryParse(appIdMatch.Groups[1].Value, out int appId) && IgnoredSteamAppIds.Contains(appId)) continue;
 

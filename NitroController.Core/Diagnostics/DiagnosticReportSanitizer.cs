@@ -47,10 +47,10 @@ public static partial class DiagnosticReportSanitizer
         text = GuidRegex().Replace(text, Redacted);
 
         if (!string.IsNullOrWhiteSpace(resolvedUser) && resolvedUser.Length >= 3)
-            text = Regex.Replace(text, $@"(?<![A-Za-z0-9_]){Regex.Escape(resolvedUser)}(?![A-Za-z0-9_])", Redacted, RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, $@"(?<![A-Za-z0-9_]){Regex.Escape(resolvedUser)}(?![A-Za-z0-9_])", Redacted, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         if (!string.IsNullOrWhiteSpace(resolvedMachine) && resolvedMachine.Length >= 3)
-            text = Regex.Replace(text, $@"(?<![A-Za-z0-9_]){Regex.Escape(resolvedMachine)}(?![A-Za-z0-9_])", Redacted, RegexOptions.IgnoreCase);
+            text = Regex.Replace(text, $@"(?<![A-Za-z0-9_]){Regex.Escape(resolvedMachine)}(?![A-Za-z0-9_])", Redacted, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         return text;
     }
@@ -59,7 +59,7 @@ public static partial class DiagnosticReportSanitizer
     {
         if (string.IsNullOrWhiteSpace(target) || target.Length < 4)
             return text;
-        return Regex.Replace(text, Regex.Escape(target), replacement, RegexOptions.IgnoreCase);
+        return Regex.Replace(text, Regex.Escape(target), replacement, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
     private static string? TryGetFolder(Environment.SpecialFolder folder)
@@ -74,19 +74,19 @@ public static partial class DiagnosticReportSanitizer
         catch { return null; }
     }
 
-    [GeneratedRegex(@"([A-Za-z]:[\\/]+Users[\\/]+)([^\\/:*?""<>|\r\n]+(?=[\\/])|[^\\/\s""']+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"([A-Za-z]:[\\/]+Users[\\/]+)([^\\/:*?""<>|\r\n]+(?=[\\/])|[^\\/\s""']+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex WindowsUserPathRegex();
 
-    [GeneratedRegex(@"((?:api[_-]?key|steamgriddb(?:_?api)?_?key|x-api-key|token|secret|password|passwd|credential)\s*[:=]\s*[""']?)([^\s""',;]+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"((?:api[_-]?key|steamgriddb(?:_?api)?_?key|x-api-key|token|secret|password|passwd|credential)\s*[:=]\s*[""']?)([^\s""',;]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CredentialsKeyValueRegex();
 
-    [GeneratedRegex(@"(--?(?:api[_-]?key|steamgriddb[_-]?key|token|secret|password|passwd)\s+[""']?)([^\s""']+)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(--?(?:api[_-]?key|steamgriddb[_-]?key|token|secret|password|passwd)\s+[""']?)([^\s""']+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CliSecretArgRegex();
 
-    [GeneratedRegex(@"((?:Authorization\s*:\s*)?Bearer\s+)([A-Za-z0-9\-._~+/]{6,}=*)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"((?:Authorization\s*:\s*)?Bearer\s+)([A-Za-z0-9\-._~+/]{6,}=*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex BearerTokenRegex();
 
-    [GeneratedRegex(@"((?:serial(?:\s*number)?|s/n|sn|machine\s*guid|machine\s*id|system\s*uuid|bios\s*uuid)\s*[:=]\s*[""']?)([A-Za-z0-9\-{}]{4,})", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"((?:serial(?:\s*number)?|s/n|sn|machine\s*guid|machine\s*id|system\s*uuid|bios\s*uuid)\s*[:=]\s*[""']?)([A-Za-z0-9\-{}]{4,})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SerialIdentifierRegex();
 
     [GeneratedRegex(@"\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?")]

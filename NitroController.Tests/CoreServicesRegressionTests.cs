@@ -104,6 +104,23 @@ public sealed class CoreServicesRegressionTests
     }
 
     [TestMethod]
+    public void Sanitizer_HidesNamesInAnyCase_OnTurkishWindows()
+    {
+        var culture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new("tr-TR");
+            string text = DiagnosticReportSanitizer.Sanitize(
+                @"user MISIRLI on NITRO-PC, D:\DATA\MISIRLI\x, API_KEY=abc123, SERIAL: XK12345",
+                userName: "Misirli", machineName: "Nitro-pc", userProfilePath: @"D:\Data\Misirli");
+            foreach (string secret in new[] { "MISIRLI", "NITRO-PC", "abc123", "XK12345" })
+                Assert.DoesNotContain(secret, text);
+            StringAssert.Contains(text, @"%USERPROFILE%\x");
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = culture; }
+    }
+
+    [TestMethod]
     public void Import_OfAnUnrelatedJsonFile_KeepsTheCurrentSettings()
     {
         var service = new ConfigurationService(Path.Combine(_dir, "nitro-controller.json"));
