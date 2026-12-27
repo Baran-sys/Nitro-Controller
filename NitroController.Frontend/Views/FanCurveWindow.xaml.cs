@@ -307,6 +307,10 @@ public partial class FanCurveWindow : Window
         if (Vm == null || _applying)
             return;
 
+        // The end of a running curve test would restore its fan settings in the middle of the calibration.
+        if (_testCurveActive)
+            await StopTestCurveAndRevertAsync();
+
         _calibrationCts = new CancellationTokenSource();
         SetApplying(true);
         bool keepResultMessage = false;
@@ -1097,8 +1101,8 @@ public partial class FanCurveWindow : Window
         try
         {
             await SaveProfileAsync(Vm, mode, previous);
-            if (await EnsureModeActiveAsync(Vm))
-                await Vm.ApplyFanProfileAsync();
+            // Follows the active mode. It may have been changed with the mode key during the test; do not switch it back.
+            await Vm.ApplyFanProfileAsync();
         }
         catch (Exception ex)
         {
