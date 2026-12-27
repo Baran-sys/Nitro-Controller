@@ -670,14 +670,26 @@ public class FanAuditRegressionTests
         CollectionAssert.DoesNotContain(hw.Calls, "directEc:15/15");
         Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
 
-        // 3. Sustained 65C CPU (still below 68C curve knee so follower outputs 0/0) -> commands gentle floor (15/15), NOT directEc:auto.
+        // 3. 65C CPU (still below 68C curve knee so follower outputs 0/0): a few seconds change nothing...
         hw.Calls.Clear();
-        for (int i = 0; i < 3; i++)
+        void Warm(int cpu, int seconds)
         {
-            tickMs += 1000;
-            utc = utc.AddSeconds(1);
-            Invoke(vm, "ProcessFanCurves", MakeTelemetry(65, 45, 0, 0));
+            for (int i = 0; i < seconds; i++)
+            {
+                tickMs += 1000;
+                utc = utc.AddSeconds(1);
+                Invoke(vm, "ProcessFanCurves", MakeTelemetry(cpu, 45, 0, 0));
+            }
         }
+        Warm(65, 8);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:15/15");
+        Warm(55, 3); // ...and the time starts anew after a cool moment.
+        Warm(65, 8);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+
+        // Lasting warmth commands the gentle floor (15/15), NOT directEc:auto.
+        Warm(65, 5);
         Assert.IsFalse(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
         CollectionAssert.Contains(hw.Calls, "directEc:15/15");
         CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto");
@@ -703,6 +715,10 @@ public class FanAuditRegressionTests
         }
         Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
         CollectionAssert.Contains(hw.Calls, "directEc:0/0");
+
+        // 6. A really hot reading does not wait.
+        Warm(86, 1);
+        Assert.IsFalse(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
     }
 
     [TestMethod]

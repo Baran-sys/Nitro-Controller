@@ -50,6 +50,7 @@ public partial class MainViewModel
     private CancellationTokenSource? _fanCalibrationCts;
     private bool _quietIdleBaseEngaged;
     private byte _quietIdleBaseMode = 0x01;
+    private const long DirectEcZeroWarmGraceMs = 10_000;
     private bool _reapplyFanAfterQuietIdleExit;
     private bool _sentManualZero;
     private bool _sentCpuManualZero;
@@ -58,6 +59,7 @@ public partial class MainViewModel
     private byte? _sentDirectEcCpuLevel;
     private byte? _sentDirectEcGpuLevel;
     private bool _directEcZeroRpmAllowed = true;
+    private long? _directEcZeroWarmSinceMs;
     private FanCalibrationData? _cachedDirectEcSourceCal;
     private DateTime? _cachedDirectEcSourceCalAtUtc;
     private bool? _cachedDirectEcZeroRpmCapable;
@@ -448,6 +450,7 @@ public partial class MainViewModel
         _consecutiveCpuTempMisses = 0;
         _sensorLossFailsafeActive = false;
         _directEcZeroRpmAllowed = true;
+        _directEcZeroWarmSinceMs = null;
         _cachedDirectEcSourceCal = null;
         _cachedDirectEcSourceCalAtUtc = null;
         _cachedDirectEcZeroRpmCapable = null;
@@ -1236,8 +1239,17 @@ public partial class MainViewModel
                         ? _fanFollower.LastMedianGpuTemp
                         : gpuTemp;
 
-                    if (directCpuTemp >= 65
-                        || telemetry.CpuTemp >= 78
+                    // Opening a program warms the CPU for a few seconds, which the heatsink takes without a fan.
+                    // Only lasting warmth ends 0 RPM; a warm GPU or a really hot CPU still ends it at once.
+                    bool cpuWarm = directCpuTemp >= 65 || telemetry.CpuTemp >= 78;
+                    if (cpuWarm)
+                        _directEcZeroWarmSinceMs ??= nowMs;
+                    else
+                        _directEcZeroWarmSinceMs = null;
+
+                    if (directCpuTemp >= 78
+                        || telemetry.CpuTemp >= 85
+                        || (cpuWarm && nowMs - _directEcZeroWarmSinceMs >= DirectEcZeroWarmGraceMs)
                         || (directGpuTemp > 0 && directGpuTemp >= 58)
                         || (gpuTemp > 0 && gpuTemp >= 70))
                         _directEcZeroRpmAllowed = false;
