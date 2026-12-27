@@ -18,13 +18,13 @@ namespace NitroController.Frontend.Services
         private const int NIF_MESSAGE = 0x00000001;
         private const int NIF_ICON = 0x00000002;
         private const int NIF_TIP = 0x00000004;
+        private const int NIF_SHOWTIP = 0x00000080; // Version 4 shows no tooltip without it.
+        private const int IconFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
 
         private const int NOTIFYICON_VERSION_4 = 4;
 
-        private const int WM_LBUTTONUP = 0x0202;
-        private const int WM_LBUTTONDBLCLK = 0x0203;
-        private const int WM_RBUTTONUP = 0x0205;
-        private const int WM_CONTEXTMENU = 0x007B;
+        private const int AddRetryMs = 5000;
+        private const uint MSGFLT_ALLOW = 1;
 
         private const uint TPM_RETURNCMD = 0x0100;
         private const uint TPM_RIGHTBUTTON = 0x0002;
@@ -203,6 +203,9 @@ namespace NitroController.Frontend.Services
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
         private static extern uint RegisterWindowMessage(string lpString);
 
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool ChangeWindowMessageFilterEx(IntPtr hWnd, uint message, uint action, IntPtr pChangeFilterStruct);
+
         [DllImport("user32.dll")]
         private static extern IntPtr CreatePopupMenu();
 
@@ -275,6 +278,8 @@ namespace NitroController.Frontend.Services
         private int? _lastRenderedCpuTemp;
         private bool _showCpuTempIcon;
         private bool _isCreated = false;
+        private bool _usesVersion4;
+        private long _lastAddAttemptMs;
         private bool _isVisible = true;
         private bool _disposed = false;
 
@@ -285,6 +290,10 @@ namespace NitroController.Frontend.Services
             _onQuit = onQuit;
             _isVisible = initiallyVisible;
             _taskbarCreatedMsg = RegisterWindowMessage("TaskbarCreated");
+            // The app runs as administrator and Explorer does not. Windows blocks this message between the two
+            // unless it is allowed here, and the icon stayed gone after Explorer restarted.
+            if (hWnd != IntPtr.Zero && _taskbarCreatedMsg != 0)
+                ChangeWindowMessageFilterEx(hWnd, _taskbarCreatedMsg, MSGFLT_ALLOW, IntPtr.Zero);
 
             ApplyMenuTheme(ThemeManager.IsLightTheme);
 
@@ -300,21 +309,38 @@ namespace NitroController.Frontend.Services
                 cbSize = Marshal.SizeOf<NOTIFYICONDATA>(),
                 hWnd = _hWnd,
                 uID = 1001,
-                uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP,
+                uFlags = IconFlags,
                 uCallbackMessage = WM_TRAY_CALLBACK,
                 hIcon = _hIcon,
                 szTip = "Nitro-Controller"
             };
 
             if (_isVisible)
-            {
-                _isCreated = Shell_NotifyIcon(NIM_ADD, ref _nid);
-                if (_isCreated)
-                {
-                    _nid.uTimeoutOrVersion = NOTIFYICON_VERSION_4;
-                    Shell_NotifyIcon(NIM_SETVERSION, ref _nid);
-                }
-            }
+                AddIconLocked();
+        }
+
+        private void AddIconLocked()
+        {
+            _lastAddAttemptMs = Environment.TickCount64;
+            _nid.uFlags = IconFlags;
+            // Adding fails when the icon is still there: Windows also announces a new taskbar after a scale change.
+            _isCreated = Shell_NotifyIcon(NIM_ADD, ref _nid) || Shell_NotifyIcon(NIM_MODIFY, ref _nid);
+            if (!_isCreated) return;
+            _nid.uTimeoutOrVersion = NOTIFYICON_VERSION_4;
+            _usesVersion4 = Shell_NotifyIcon(NIM_SETVERSION, ref _nid);
+        }
+
+        /// <summary>Right after sign-in the taskbar can be too busy to take the icon.</summary>
+        private void RetryAddLocked()
+        {
+            if (!_isCreated && _isVisible && Environment.TickCount64 - _lastAddAttemptMs >= AddRetryMs)
+                AddIconLocked();
+        }
+
+        private void ModifyIconLocked()
+        {
+            if (_isCreated)
+                Shell_NotifyIcon(NIM_MODIFY, ref _nid);
         }
 
         public void SetMenuCallbacks(TrayMenuCallbacks? callbacks)
@@ -334,16 +360,12 @@ namespace NitroController.Frontend.Services
 
             lock (_sync)
             {
-                if (_disposed || string.Equals(_liveTooltip, tip, StringComparison.Ordinal))
-                    return;
+                if (_disposed) return;
+                RetryAddLocked();
+                if (string.Equals(_liveTooltip, tip, StringComparison.Ordinal)) return;
                 _liveTooltip = tip;
-                if (_isCreated)
-                {
-                    _nid.szTip = tip;
-                    _nid.uFlags = NIF_TIP;
-                    Shell_NotifyIcon(NIM_MODIFY, ref _nid);
-                    _nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-                }
+                _nid.szTip = tip;
+                ModifyIconLocked();
             }
         }
 
@@ -401,9 +423,7 @@ namespace NitroController.Frontend.Services
             _nid.szTip = string.IsNullOrWhiteSpace(_liveTooltip) || _liveTooltip == "Nitro-Controller"
                 ? $"Nitro-Controller • CPU {temp}°C"
                 : _liveTooltip;
-            _nid.uFlags = NIF_ICON | NIF_TIP;
-            Shell_NotifyIcon(NIM_MODIFY, ref _nid);
-            _nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+            ModifyIconLocked();
 
             if (oldDynamic != IntPtr.Zero)
                 DestroyIcon(oldDynamic);
@@ -413,14 +433,10 @@ namespace NitroController.Frontend.Services
         {
             IntPtr oldDynamic = _dynamicTempIcon;
             _dynamicTempIcon = IntPtr.Zero;
-            if (_isCreated)
-            {
-                _nid.hIcon = _hIcon;
-                _nid.szTip = "Nitro-Controller";
-                _nid.uFlags = NIF_ICON | NIF_TIP;
-                Shell_NotifyIcon(NIM_MODIFY, ref _nid);
-                _nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
-            }
+            // Also while the icon is hidden, or it would come back with the number icon destroyed below.
+            _nid.hIcon = _hIcon;
+            _nid.szTip = _liveTooltip;
+            ModifyIconLocked();
             if (oldDynamic != IntPtr.Zero)
                 DestroyIcon(oldDynamic);
         }
@@ -485,14 +501,7 @@ namespace NitroController.Frontend.Services
                 if (visible)
                 {
                     if (!_isCreated)
-                    {
-                        _isCreated = Shell_NotifyIcon(NIM_ADD, ref _nid);
-                        if (_isCreated)
-                        {
-                            _nid.uTimeoutOrVersion = NOTIFYICON_VERSION_4;
-                            Shell_NotifyIcon(NIM_SETVERSION, ref _nid);
-                        }
-                    }
+                        AddIconLocked();
                 }
                 else if (_isCreated)
                 {
@@ -509,7 +518,7 @@ namespace NitroController.Frontend.Services
                 string iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "appicon.ico");
                 if (File.Exists(iconPath))
                 {
-                    IntPtr h = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, 16, 16, LR_LOADFROMFILE);
+                    IntPtr h = LoadImage(IntPtr.Zero, iconPath, IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_LOADFROMFILE);
                     if (h != IntPtr.Zero) return h;
                 }
             }
@@ -536,11 +545,10 @@ namespace NitroController.Frontend.Services
 
             if (_taskbarCreatedMsg != 0 && msg == (int)_taskbarCreatedMsg)
             {
-                if (_isVisible)
+                lock (_sync)
                 {
-                    _isCreated = Shell_NotifyIcon(NIM_ADD, ref _nid);
-                    _nid.uTimeoutOrVersion = NOTIFYICON_VERSION_4;
-                    Shell_NotifyIcon(NIM_SETVERSION, ref _nid);
+                    if (_isVisible)
+                        AddIconLocked();
                 }
                 handled = true;
                 return IntPtr.Zero;
@@ -549,15 +557,17 @@ namespace NitroController.Frontend.Services
             if (msg == WM_TRAY_CALLBACK)
             {
                 uint evt = (uint)(lParam.ToInt64() & 0xFFFF);
-                if (evt == WM_LBUTTONUP || evt == WM_LBUTTONDBLCLK)
+                switch (TrayMessages.Read(evt, _usesVersion4))
                 {
-                    _onOpen?.Invoke();
-                    handled = true;
-                }
-                else if (evt == WM_RBUTTONUP || evt == WM_CONTEXTMENU)
-                {
-                    ShowContextMenu(hwnd);
-                    handled = true;
+                    case TrayAction.Open:
+                        _onOpen?.Invoke();
+                        handled = true;
+                        break;
+                    case TrayAction.ShowMenu:
+                        // From the keyboard the pointer can be anywhere, so the menu opens at the icon.
+                        ShowContextMenu(hwnd, _usesVersion4 ? TrayMessages.Anchor(wParam) : null);
+                        handled = true;
+                        break;
                 }
             }
 
@@ -604,10 +614,11 @@ namespace NitroController.Frontend.Services
             return bitmap;
         }
 
-        private void ShowContextMenu(IntPtr hwnd)
+        private void ShowContextMenu(IntPtr hwnd, (int X, int Y)? anchor)
         {
             ApplyMenuTheme(ThemeManager.IsLightTheme);
             GetCursorPos(out POINT pt);
+            if (anchor is { } icon) pt = new POINT { x = icon.X, y = icon.Y };
             SetForegroundWindow(hwnd);
 
             IntPtr hMenu = CreatePopupMenu();
