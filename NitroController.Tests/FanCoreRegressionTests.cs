@@ -115,4 +115,15 @@ public class FanCoreRegressionTests
         Assert.AreEqual(hot, follower.LastTargetCpuRpm, 0.01);
         Assert.AreEqual(hot, follower.LastTargetGpuRpm, 0.01);
     }
+
+    [TestMethod]
+    public void CalibrationWithAnEmptyPointInTheSettingsFile_StillLoads()
+    {
+        var fan = new SingleFanCalibration { Points = [new(0, 0), null!, new(20, 2200), new(100, 6000)] };
+
+        fan.NormalizeMonotonic();
+
+        Assert.HasCount(3, fan.Points);
+        Assert.AreEqual(6000, fan.MaxRpm);
+    }
 }
