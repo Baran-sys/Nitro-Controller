@@ -102,7 +102,13 @@ namespace NitroController.Frontend
 
             var vm = new MainViewModel(hw);
             if (hardwareFallbackWarning is not null)
-                vm.DiagnosticMessage = hardwareFallbackWarning;
+            {
+                vm.DiagnosticMessage = hardwareFallbackWarning; // Only logged: status notices are off in simulated mode.
+                IsVisibleChanged += (_, _) =>
+                {
+                    if (IsVisible) Views.ModeToastWindow.ShowNotice(LocalizationService.Translate(hardwareFallbackWarning));
+                };
+            }
             if (!isTestHost)
             {
                 vm.TrayIconVisibilityHandler = visible => _trayIconManager?.SetVisible(visible);
