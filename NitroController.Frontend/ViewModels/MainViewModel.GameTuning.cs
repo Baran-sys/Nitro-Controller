@@ -69,7 +69,8 @@ public partial class MainViewModel
         { status = "The saved CPU profile cannot be restored."; return false; }
         plan = new(new(game.PowerMode, game.CpuPl1Watts ?? 0, game.CpuPl2Watts ?? 0, game.TauSeconds ?? 0,
                 applyGpu && gpuOffsets is null ? game.GpuPowerWatts : null, ApplyCpuLimits: applyCpu, GpuOffsets: gpuOffsets),
-            new(game.PowerMode, pl1, pl2, tau, ApplyCpuLimits: restoreCpu),
+            new(game.PowerMode, pl1, pl2, tau, ApplyCpuLimits: restoreCpu,
+                RestoreMsrToStaticFloor: !saved.ApplyCpuLimits),
             applyBoost ? game.CpuBoostMode ?? CpuBoostModeForMode(game.PowerMode) : null);
         return true;
     }
