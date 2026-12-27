@@ -230,6 +230,8 @@ public static class TelemetryCoordinator
     private static int _lastStableGpuTemp = -1;
     private static long _stableSinceTicks;
     private static bool _hotWakeFastPoll;
+    private const int MaxFastRetriesWithoutTemperature = 5;
+    private static int _missedTemperatures;
 
     public static bool AdaptiveIdlePollingEnabled
     {
@@ -420,8 +422,8 @@ public static class TelemetryCoordinator
             return UiActivePollIntervalMs;
         }
 
-        // Hidden but hot or spiking -> 1s so fan ramp & thermal protection never lag.
-        if (_hotWakeFastPoll)
+        // Hidden but hot, spiking or without a temperature -> 1s so fan ramp & thermal protection never lag.
+        if (_hotWakeFastPoll || _missedTemperatures is > 0 and <= MaxFastRetriesWithoutTemperature)
             return UiActivePollIntervalMs;
 
         // Hidden, cool (<70C) and stable (±1C) for >= 30s -> 5s ultra-low idle.
@@ -437,6 +439,14 @@ public static class TelemetryCoordinator
 
         // Hidden normal -> 3s.
         return BackgroundNormalPollIntervalMs;
+    }
+
+    private static void CountMissedTemperatureLocked(TelemetryMetrics metrics, bool answered)
+    {
+        if ((metrics & TelemetryMetrics.Temperatures) == 0)
+            return;
+        // Stops counting past the limit, so a laptop without this sensor returns to the slow rate.
+        _missedTemperatures = answered ? 0 : Math.Min(_missedTemperatures + 1, MaxFastRetriesWithoutTemperature + 1);
     }
 
     private static void UpdateAdaptiveIdleStabilityLocked(TelemetrySnapshot snapshot)
@@ -565,6 +575,7 @@ public static class TelemetryCoordinator
             _lastStableGpuTemp = -1;
             _stableSinceTicks = 0;
             _hotWakeFastPoll = false;
+            _missedTemperatures = 0;
             MasterTimer.Interval = UiActivePollIntervalMs;
             Volatile.Write(ref _demandMask, 0);
             Interlocked.Exchange(ref _pollInProgress, 0);
@@ -644,6 +655,7 @@ public static class TelemetryCoordinator
                 {
                     lock (SyncLock)
                     {
+                        CountMissedTemperatureLocked(metrics, answered: false);
                         snapshot = _currentSnapshot;
                         if (IsThermalExpired(MaxThermalStalenessSeconds))
                         {
@@ -715,6 +727,7 @@ public static class TelemetryCoordinator
                         {
                             _lastPollTicks = _customTimestampProvider != null ? _customTimestampProvider() : Stopwatch.GetTimestamp();
                             UpdateAdaptiveIdleStabilityLocked(snapshot);
+                            CountMissedTemperatureLocked(metrics, answered: snapshot.CpuTemp > 0);
                         }
                     }
                 }
