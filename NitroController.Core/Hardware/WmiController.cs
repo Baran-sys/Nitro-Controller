@@ -31,6 +31,7 @@ namespace NitroController.Helpers
         private bool? _dustDefenderSupported;
         private ulong? _resolvedGpuTempSensorId;
         private System.Collections.Generic.IReadOnlyList<AcerFanChannel>? _cachedDiscoveredFans;
+        private System.Collections.Generic.IReadOnlyList<AcerSensorId>? _cachedSupportedSensors;
         private AcerFirmwareProfile? _cachedFirmwareProfile;
         private readonly Lazy<AcerEcHidClient> _ecHidClient = new(() => new AcerEcHidClient(), true);
         private readonly object _lock = new();
@@ -172,6 +173,7 @@ namespace NitroController.Helpers
                 _dustDefenderSupported = null;
                 _resolvedGpuTempSensorId = null;
                 _cachedDiscoveredFans = null;
+                _cachedSupportedSensors = null;
                 _cachedFirmwareProfile = null;
             }
         }
@@ -1041,9 +1043,13 @@ namespace NitroController.Helpers
             ulong payload = (ulong)0x0B | ((ulong)mode << 8);
             AppLogger.Log($"[SetPowerMode-Diag] START: Requesting mode 0x{mode:X2} (Payload: 0x{payload:X8})");
 
-            bool needsBalancedReset;
+            bool needsBalancedReset, firmwareHasModes;
             lock (_lock)
+            {
                 needsBalancedReset = FirmwareProfile.RequiresBalancedModeReset || _runtimeRequiresBalancedModeReset;
+                // Read now: a failed WMI call clears it.
+                firmwareHasModes = _wmiSupportedMaskConfirmed;
+            }
 
             bool balancedSupported = mode != 0x01 && GetSupportedPowerModes().Contains((byte)0x01);
             byte preMode = 0xFF;
@@ -1066,7 +1072,7 @@ namespace NitroController.Helpers
             // and auto-learn RequiresBalancedModeReset for this session.
             if (success
                 && !needsBalancedReset
-                && _wmiSupportedMaskConfirmed
+                && firmwareHasModes
                 && hadPreMode
                 && preMode != 0x01
                 && preMode != mode
@@ -1081,6 +1087,20 @@ namespace NitroController.Helpers
                 {
                     lock (_lock) _runtimeRequiresBalancedModeReset = true;
                     AppLogger.Log($"[AutoAdapt] Learned RequiresBalancedModeReset=true on '{AcerModel.ProductName}' (0x{preMode:X2}->0x{mode:X2} required Balanced detour).");
+                }
+            }
+
+            if (!success && firmwareHasModes && mode != 0x05)
+            {
+                // The firmware lists its modes, so this is a refusal or a passing WMI error, not a laptop without modes.
+                // Moving to the Windows fallback would report success and leave the laptop in its old mode until restart.
+                if (CommandOverride is null)
+                    System.Threading.Thread.Sleep(150);
+                (success, rawOutput) = SendCommand(AcerWmi.GamingMethods.SetMiscSetting, payload);
+                if (!success)
+                {
+                    AppLogger.Log($"[SetPowerMode-Diag] Firmware refused mode 0x{mode:X2} twice (rawOutput=0x{rawOutput:X}); mode unchanged.");
+                    return false;
                 }
             }
 
@@ -1103,7 +1123,7 @@ namespace NitroController.Helpers
 
             // Detect silent no-op WMI 0x0B stubs on legacy BIOSes (where 0x000A is unsupported
             // and Get/Set 0x0B both return 0x0000 without actually changing EC operating mode).
-            if (!_wmiSupportedMaskConfirmed && mode != 0x05
+            if (!firmwareHasModes && mode != 0x05
                 && TryGetRawEcPowerProfileWmi(out byte verifyMode)
                 && verifyMode != mode)
             {
@@ -1234,14 +1254,7 @@ namespace NitroController.Helpers
                     else return 0;
                 }
 
-                ulong[] candidates =
-                [
-                    AcerWmi.Sensors.GpuTemperature,
-                    AcerWmi.Sensors.GpuTemperatureFallbackA,
-                    AcerWmi.Sensors.GpuTemperatureFallbackB
-                ];
-
-                foreach (ulong id in candidates)
+                foreach (ulong id in GpuTemperatureCandidates(GetSupportedSensors()))
                 {
                     int val = GetSensorReading(id);
                     if (val > 0)
@@ -1254,6 +1267,35 @@ namespace NitroController.Helpers
             }
         }
 
+        /// <summary>
+        /// A sleeping GPU reads 0, so the alternates are tried again on every sample. Sensors the firmware does not
+        /// list are left out: each one costs a firmware call and an error line in the log.
+        /// </summary>
+        internal static ulong[] GpuTemperatureCandidates(System.Collections.Generic.IReadOnlyList<AcerSensorId> supported)
+        {
+            ulong[] all =
+            [
+                AcerWmi.Sensors.GpuTemperature,
+                AcerWmi.Sensors.GpuTemperatureFallbackA,
+                AcerWmi.Sensors.GpuTemperatureFallbackB
+            ];
+            var listed = all.Where(id => supported.Contains((AcerSensorId)id)).ToArray();
+            return listed.Length > 0 ? listed : all;
+        }
+
+        private System.Collections.Generic.IReadOnlyList<AcerSensorId> GetSupportedSensors()
+        {
+            lock (_lock)
+            {
+                if (_cachedSupportedSensors is not null)
+                    return _cachedSupportedSensors;
+
+                var (success, rawMask) = SendCommand(AcerWmi.GamingMethods.GetSystemInfo, AcerWmi.Sensors.SupportedSensorsQuery);
+                _cachedSupportedSensors = success ? AcerSensorDiscovery.DecodeSupportedSensorMask(rawMask) : Array.Empty<AcerSensorId>();
+                return _cachedSupportedSensors;
+            }
+        }
+
         public System.Collections.Generic.IReadOnlyList<AcerFanChannel> GetDiscoveredFans()
         {
             lock (_lock)
@@ -1261,9 +1303,7 @@ namespace NitroController.Helpers
                 if (_cachedDiscoveredFans is not null)
                     return _cachedDiscoveredFans;
 
-                var (success, rawMask) = SendCommand(AcerWmi.GamingMethods.GetSystemInfo, AcerWmi.Sensors.SupportedSensorsQuery);
-                var sensors = success ? AcerSensorDiscovery.DecodeSupportedSensorMask(rawMask) : Array.Empty<AcerSensorId>();
-                _cachedDiscoveredFans = AcerSensorDiscovery.DiscoverFans(sensors);
+                _cachedDiscoveredFans = AcerSensorDiscovery.DiscoverFans(GetSupportedSensors());
                 return _cachedDiscoveredFans;
             }
         }
@@ -1462,7 +1502,8 @@ namespace NitroController.Helpers
         public void SetBootSound(bool enabled)
         {
             ulong val = enabled ? 0x106ul : 0x06ul;
-            SendCommand(AcerWmi.GamingMethods.SetMiscSetting, val);
+            if (!SendCommand(AcerWmi.GamingMethods.SetMiscSetting, val).success)
+                throw new InvalidOperationException("Acer firmware setting could not be applied.");
             AppLogger.Log($"Boot animation and sound: {(enabled ? "Enabled" : "Disabled")}");
         }
 
