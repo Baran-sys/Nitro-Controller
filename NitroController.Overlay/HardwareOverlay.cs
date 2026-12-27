@@ -92,7 +92,6 @@ namespace NitroController.Overlay
         private readonly float[] _gpuMemoryTempHistory = new float[HistoryLength];
         private static readonly float[] EmptyHistory = new float[HistoryLength];
 
-        private int _tickRunning;
         // Preset names of the current position; both are empty after the overlay was dragged.
         private string _positionHorizontal = "Left";
         private string _positionVertical = "Top";
@@ -158,9 +157,11 @@ namespace NitroController.Overlay
                     lock (_foregroundGate) UpdateForegroundState(_foregroundEvents.CurrentWindow);
                 return;
             }
+            if (HandleTelemetryMessage(m.Msg)) return;
             if (m.Msg == WM_NCDESTROY)
             {
                 Interlocked.Exchange(ref _foregroundUpdateQueued, 0);
+                ResetTelemetryMessages();
                 base.WndProc(ref m);
                 if (_active)
                 {
@@ -255,25 +256,11 @@ namespace NitroController.Overlay
             }
         }
 
+        // Runs on the window's own thread, once per telemetry cycle.
         private void Tick()
         {
-            if (System.Threading.Interlocked.Exchange(ref _tickRunning, 1) != 0)
-                return;
-
-            try
-            {
-                TickCore();
-            }
-            finally
-            {
-                System.Threading.Volatile.Write(ref _tickRunning, 0);
-            }
-        }
-
-        private void TickCore()
-        {
             // A shared heartbeat may already be queued when the overlay stops.
-            if (!_active)
+            if (!_active || Handle == nint.Zero)
                 return;
 
             bool mouseOver = new Rectangle(Location, Size).Contains(Cursor.Position);
@@ -286,15 +273,11 @@ namespace NitroController.Overlay
                 if (_bgAlpha < DragMinAlpha) Invalidate();
             }
 
-            if (Handle != nint.Zero && NativeMethods.GetWindow(Handle, NativeMethods.GW_HWNDPREV) != IntPtr.Zero)
+            if (NativeMethods.GetWindow(Handle, NativeMethods.GW_HWNDPREV) != IntPtr.Zero)
                 NativeMethods.SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
-            lock (_foregroundGate)
-            {
-                if (_foregroundEvents?.IsAvailable != true)
-                    UpdateForegroundState(NativeMethods.GetForegroundWindow());
-                if (_screenshotHidden || _hidden) return;
-            }
+            if (_foregroundEvents?.IsAvailable != true)
+                lock (_foregroundGate) UpdateForegroundState(NativeMethods.GetForegroundWindow());
         }
 
         private NitroController.Core.Services.FrameTelemetry SampleFrameTelemetry()
@@ -314,12 +297,14 @@ namespace NitroController.Overlay
             }
         }
 
-        private void OnTelemetrySnapshot(NitroController.Core.Services.TelemetrySnapshot snapshot)
+        private void ApplyTelemetrySnapshot(NitroController.Core.Services.TelemetrySnapshot snapshot)
         {
             if (IsDisposed || !_active || !IsShowing || snapshot.IsFanOnly ||
                 (_selectedMetrics == NitroController.Core.Services.TelemetryMetrics.None && !_showFps)) return;
 
-            if (_showFps) UpdateCurrentFps(snapshot.FramesPerSecond ?? double.NaN);
+            // A sample of the previous foreground process may still have been queued.
+            bool otherProcess = snapshot.FrameProcessId is int pid && _fps is { } fps && pid != fps.TargetPid;
+            if (_showFps) UpdateCurrentFps(otherProcess ? double.NaN : snapshot.FramesPerSecond ?? double.NaN);
             if (_selectedMetrics != NitroController.Core.Services.TelemetryMetrics.None) HardwareControl.ApplySnapshot(snapshot);
 
             if (_graphMetrics.Count > 0)
@@ -343,7 +328,7 @@ namespace NitroController.Overlay
                 StopForegroundEvents();
                 NitroController.Core.Services.TelemetryCoordinator.ConfigureFrameSampler(null);
                 NitroController.Core.Services.TelemetryCoordinator.SetOverlayActive(false);
-                NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= Tick;
+                NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= QueueTick;
                 NitroController.Core.Services.TelemetryCoordinator.SetOverlayActive(false);
                 NitroController.Core.Services.TelemetryCoordinator.SnapshotAvailable -= OnTelemetrySnapshot;
                 NitroController.Core.Services.TelemetryCoordinator.SetDemand(NitroController.Core.Services.TelemetryDemand.Overlay, false);

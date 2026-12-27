@@ -68,8 +68,8 @@ public partial class HardwareOverlay
         EnsureFpsMonitor();
         StartForegroundEvents();
         NitroController.Core.Services.TelemetryCoordinator.ConfigureFrameSampler(SampleFrameTelemetry);
-        NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= Tick;
-        NitroController.Core.Services.TelemetryCoordinator.Heartbeat += Tick;
+        NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= QueueTick;
+        NitroController.Core.Services.TelemetryCoordinator.Heartbeat += QueueTick;
         NitroController.Core.Services.TelemetryCoordinator.SnapshotAvailable -= OnTelemetrySnapshot;
         NitroController.Core.Services.TelemetryCoordinator.SnapshotAvailable += OnTelemetrySnapshot;
         SyncOverlayTelemetryDemand();
@@ -121,7 +121,8 @@ public partial class HardwareOverlay
         _active = false; SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         SystemEvents.PowerModeChanged -= OnOverlayPowerModeChanged;
         StopForegroundEvents();
-        NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= Tick;
+        ResetTelemetryMessages();
+        NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= QueueTick;
         NitroController.Core.Services.TelemetryCoordinator.SetOverlayActive(false);
         NitroController.Core.Services.TelemetryCoordinator.ConfigureFrameSampler(null);
         NitroController.Core.Services.TelemetryCoordinator.SnapshotAvailable -= OnTelemetrySnapshot;
