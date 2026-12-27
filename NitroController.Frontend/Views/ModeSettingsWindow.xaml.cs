@@ -830,7 +830,8 @@ namespace NitroController.Frontend.Views
                 }
 
                 string message = verified
-                    ? Services.LocalizationService.Translate("Applied and read back successfully.")
+                    ? Services.LocalizationService.Translate(vm.OwnCpuLimitUntouched
+                        ? MainViewModel.OwnCpuLimitNote : "Applied and read back successfully.")
                     : (string.IsNullOrWhiteSpace(vm.DiagnosticMessage)
                         ? Services.LocalizationService.Translate("Could not apply.")
                         : vm.DiagnosticMessage);

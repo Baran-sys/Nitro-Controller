@@ -23,7 +23,15 @@ public partial class MainViewModel
         {
         }
     }
-    internal readonly record struct DriverTuningResult(bool Success, string Status);
+    internal readonly record struct DriverTuningResult(bool Success, string Status, bool OwnCpuLimitUntouched = false);
+
+    internal const string OwnCpuLimitNote = "Applied, but the laptop keeps its own CPU limit for each mode. The lower one counts.";
+
+    /// <summary>
+    /// The CPU obeys the lower of two limits. The signed PawnIO module reaches only one of them; the other is the
+    /// one Acer sets for each mode, so a higher value here may change nothing.
+    /// </summary>
+    internal bool OwnCpuLimitUntouched { get; private set; }
     // Allows regression tests to exercise the same automatic/manual orchestration without hardware writes.
     internal Func<DriverTuningRequest, DriverTuningResult>? DriverTuningExecutor { get; set; }
     internal Func<NitroControllerConfig>? TuningConfigurationReader { get; set; }
@@ -133,6 +141,7 @@ public partial class MainViewModel
         }
         // Apply/Save with GPU off leaves the current Acer mode alone; mode restores set it first.
 
+        bool ownCpuLimitUntouched = false;
         if (request.ApplyCpuLimits && !NitroController.Core.Hardware.CpuVendorHelper.IsAmd)
         {
             if (backend == null || cpu == null)
@@ -151,6 +160,7 @@ public partial class MainViewModel
                 restoreMsrToStaticFloor: request.RestoreMsrToStaticFloor);
             if (!result.Success)
                 return new(false, result.Status);
+            ownCpuLimitUntouched = !result.MmioUpdated;
         }
 
         if (request.ProchotOffsetCelsius is int offset)
@@ -163,7 +173,7 @@ public partial class MainViewModel
             if (!prochot.TrySetOffset(offset, out string prochotStatus))
                 return new(false, prochotStatus);
         }
-        return new(true, "Applied and read back successfully.");
+        return new(true, ownCpuLimitUntouched ? OwnCpuLimitNote : "Applied and read back successfully.", ownCpuLimitUntouched);
     }
 
     internal DriverTuningResult ApplySavedDriverTuning(byte mode)
@@ -336,6 +346,7 @@ public partial class MainViewModel
         }
         IsBusy = true;
         byte modeBefore = ActivePowerMode;
+        OwnCpuLimitUntouched = false;
         try
         {
             AppLogger.Log($"[Tuning] Apply mode=0x{mode:X2} CPU={(applyCpuLimits ? $"{pl1}/{pl2}/τ{tau}" : "off")} GPU={(applyGpuLimits ? $"Δ{offsets.DeltaWatts}/DB{offsets.DynamicBoostWatts}/CP{offsets.PlatformOffsetWatts}" : (applyGpuClockLock ? $"LockCeiling{gpuFrequencyCeilingMhz}MHz/{gpuClockLockWatts}W" : "off"))} Clocks={(applyGpuClocks ? $"{gpuCoreClock}/{gpuMemoryClock}" : "off")}");
@@ -344,6 +355,7 @@ public partial class MainViewModel
                 var applied = await Task.Run(() => ExecuteDriverTuning(new(mode, pl1, pl2, tau, offsets,
                     applyProchotOffset ? prochotOffsetCelsius : null, applyCpuLimits, applyGpuLimits, restoreMsrToStaticFloor)));
                 if (!applied.Success) throw new InvalidOperationException(applied.Status);
+                OwnCpuLimitUntouched = applied.OwnCpuLimitUntouched;
             }
             if (IsGpuClockTuningAvailable)
             {
@@ -413,7 +425,8 @@ public partial class MainViewModel
                     IsProchotOffsetEnabled = false;
             }
             DiagnosticMessage = boostOk
-                ? (persist ? "Applied and saved." : "Applied and read back successfully.")
+                ? OwnCpuLimitUntouched ? OwnCpuLimitNote
+                : persist ? "Applied and saved." : "Applied and read back successfully."
                 : "Applied, but CPU boost failed.";
             AppLogger.Log($"[Tuning] {DiagnosticMessage}");
             return boostOk;

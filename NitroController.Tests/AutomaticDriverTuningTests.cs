@@ -182,6 +182,21 @@ public class AutomaticDriverTuningTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ManualApply_SaysWhenTheLaptopsOwnCpuLimitWasNotChanged(bool untouched)
+    {
+        var vm = Create(new());
+        vm.DriverTuningExecutor = _ => new(true, "ok", untouched);
+
+        await vm.ApplyTuningProfileAsync(5, 70, 110, 56, new(30, 15), persist: false);
+
+        Assert.AreEqual(untouched, vm.OwnCpuLimitUntouched);
+        if (untouched) Assert.AreEqual(MainViewModel.OwnCpuLimitNote, vm.DiagnosticMessage);
+        else Assert.AreNotEqual(MainViewModel.OwnCpuLimitNote, vm.DiagnosticMessage);
+    }
+
+    [TestMethod]
     public void ModeChange_AppliesSavedCpuWhenGpuLimitsAreOff()
     {
         var config = new NitroControllerConfig();

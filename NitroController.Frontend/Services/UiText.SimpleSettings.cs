@@ -103,6 +103,12 @@ internal static partial class UiText
             hi: "तापमान सीमाएँ, सीधा नियंत्रण",
             es: "Límites de temperatura, control directo",
             fr: "Limites de température, contrôle direct");
+        AddAll("Applied, but the laptop keeps its own CPU limit for each mode. The lower one counts.",
+            tr: "Uygulandı, ama laptop her mod için kendi CPU sınırını korur. Düşük olan geçerlidir.",
+            zh: "已应用，但笔记本在每个模式下仍保留自己的 CPU 限制，以较低者为准。",
+            hi: "लागू हो गया, लेकिन लैपटॉप हर मोड के लिए अपनी CPU सीमा रखता है। जो सीमा कम है वही लागू होती है।",
+            es: "Aplicado, pero el portátil mantiene su propio límite de CPU en cada modo. Cuenta el más bajo.",
+            fr: "Appliqué, mais le portable garde sa propre limite CPU pour chaque mode. La plus basse s'applique.");
         AddAll("Too Warm for 0 RPM",
             tr: "0 RPM için fazla sıcak",
             zh: "温度过高，无法停转",
