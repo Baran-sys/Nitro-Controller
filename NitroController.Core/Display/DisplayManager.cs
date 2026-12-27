@@ -96,22 +96,9 @@ namespace NitroController.Helpers
 
         public static System.Collections.Generic.List<int> GetSupportedRefreshRates()
         {
-            var rates = new System.Collections.Generic.List<int>();
+            // Only rates of the active resolution: SetRefreshRate keeps the resolution, so others would be rejected.
             string? devName = GetPrimaryDeviceName();
-            if (devName is null) return rates;
-            DEVMODE dm = new();
-            dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
-            int modeNum = 0;
-            while (EnumDisplaySettings(devName, modeNum, ref dm))
-            {
-                if (dm.dmDisplayFrequency > 0 && !rates.Contains(dm.dmDisplayFrequency))
-                {
-                    rates.Add(dm.dmDisplayFrequency);
-                }
-                modeNum++;
-            }
-            rates.Sort();
-            return rates;
+            return devName is null ? new System.Collections.Generic.List<int>() : GetSupportedRefreshRatesForDevice(devName);
         }
 
         public static int GetCurrentRefreshRate()

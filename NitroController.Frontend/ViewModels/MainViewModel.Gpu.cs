@@ -130,6 +130,29 @@ namespace NitroController.Frontend.ViewModels
             OnPropertyChanged(nameof(GpuModeTileColumns));
         }
 
+        // On laptops without DDS the driver never reports a mode, so ActiveGpuMuxMode stays -1 and
+        // "Auto" (both GPUs on, integrated GPU driving the display) is recognized from Windows instead.
+        private bool _isHybridWithoutDds;
+        private bool _integratedGpuDroveDisplay;
+        internal Func<bool>? IntegratedGpuDisplayProvider { get; set; }
+
+        private bool HasNoDds => _lastDdsStatus is { IsSupported: false }
+            || (_lastDdsStatus is null && HybridGpuMode.IsKnownModelWithoutDds(CurrentSystemModel));
+
+        /// <summary>Passive user32 query; does not touch the NVIDIA driver.</summary>
+        private bool IsIntegratedGpuDrivingDisplay() => IntegratedGpuDisplayProvider?.Invoke()
+            ?? (DeviceHelper.HasActiveDisplayOnVendor("VEN_8086") || DeviceHelper.HasActiveDisplayOnVendor("VEN_1002"));
+
+        private void UpdateHybridWithoutDds(bool biosDiscrete, bool? nvidiaDisabled, bool integratedGpuDrivesDisplay)
+        {
+            _integratedGpuDroveDisplay |= integratedGpuDrivesDisplay;
+            _isHybridWithoutDds = HybridGpuMode.IsConfirmed(HasNoDds, biosDiscrete, nvidiaDisabled, _integratedGpuDroveDisplay);
+            if (IsHybridWithoutDdsActive)
+                GpuMuxModeName = GetGpuModeName(1);
+        }
+
+        private bool IsHybridWithoutDdsActive => _isHybridWithoutDds && IsGpuModeUnknown;
+
         public bool ShowDdsGpuTiles => !IsBiosDiscreteGpuActive && !_isDdsConfirmedUnsupported;
         public bool ShowIgpuOnlyTile => !IsBiosDiscreteGpuActive && !IsGpuNvidiaOnlyActive;
         public bool ShowAdvancedOptimusTile => ShowDdsGpuTiles && !IsGpuIgpuOnlyActive;
@@ -157,10 +180,10 @@ namespace NitroController.Frontend.ViewModels
 
         // GPU selection flags (0=Optimus, 1=Automatic, 2=NVIDIA Only)
         public bool IsGpuEnduranceActive => !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && ActiveGpuMuxMode == 0;
-        public bool IsGpuStandardActive => !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && ActiveGpuMuxMode == 1;
+        public bool IsGpuStandardActive => IsGpuAutoActive;
         public bool IsGpuUltimateActive => !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && ActiveGpuMuxMode == 2;
         public bool IsGpuOptimusActive => !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && ActiveGpuMuxMode == 0;
-        public bool IsGpuAutoActive => !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && ActiveGpuMuxMode == 1;
+        public bool IsGpuAutoActive => !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && (ActiveGpuMuxMode == 1 || IsHybridWithoutDdsActive);
         public bool IsGpuNvidiaOnlyActive => !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && ActiveGpuMuxMode == 2;
         public bool IsGpuAdvancedOptimusActive => ActiveGpuMuxMode == 2 && !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive;
         [ObservableProperty]
@@ -207,7 +230,7 @@ namespace NitroController.Frontend.ViewModels
                     DdsStatus? dds = null;
                     if (nvidiaDisabled != true && !biosDiscrete && (!passive || _hw.IsNvidiaGpuAwake()))
                         try { dds = _hw.GetDdsStatus(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-                    return (biosDiscrete, nvidiaDisabled, dds);
+                    return (biosDiscrete, nvidiaDisabled, dds, integratedDisplay: IsIntegratedGpuDrivingDisplay());
                 });
 
                 if (_disposed)
@@ -226,6 +249,7 @@ namespace NitroController.Frontend.ViewModels
                     else if (IsGpuIgpuOnlyActive)
                         GpuMuxModeName = "iGPU Only";
                     ApplyDdsStatus(state.dds);
+                    UpdateHybridWithoutDds(state.biosDiscrete, state.nvidiaDisabled, state.integratedDisplay);
                     NotifyGpuSelectionsChanged();
                 });
 
@@ -261,7 +285,7 @@ namespace NitroController.Frontend.ViewModels
         internal void RetryGpuDiscoveryIfUnknown()
         {
             if (_disposed || ActiveGpuMuxMode >= 0 ||
-                IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive ||
+                IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive || IsHybridWithoutDdsActive ||
                 IsDdsUnsupported(_lastDdsStatus) ||
                 System.Threading.Volatile.Read(ref _gpuSwitchInProgress) != 0)
                 return;
@@ -374,6 +398,13 @@ namespace NitroController.Frontend.ViewModels
             {
                 if (muxVal == 1)
                     await SetBiosGpuModeAsync(NitroController.Helpers.AcerWmi.GpuMux.Automatic, "Would you like to switch to Auto and restart now?", "Nitro-Controller • Auto", " • Auto");
+                return;
+            }
+
+            if (muxVal == 1 && IsHybridWithoutDdsActive)
+            {
+                SaveGpuModePreference(muxVal);
+                DiagnosticMessage = $"GPU mode already set to {GetGpuModeName(muxVal)}.";
                 return;
             }
 
@@ -499,8 +530,13 @@ namespace NitroController.Frontend.ViewModels
                 bool ok = await Task.Run(() =>
                 {
                     try { NitroController.Gpu.NvidiaGpuControl.Shared.KillGPUApps(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                    // An open NVML session would go stale with the adapter.
+                    NvmlHelper.Shutdown();
                     try { NitroController.Gpu.NvidiaGpuControl.StopNVService(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-                    return NitroController.Helpers.DeviceHelper.SetDeviceState("VEN_10DE", false);
+                    bool disabled = NitroController.Helpers.DeviceHelper.SetDeviceState("VEN_10DE", false);
+                    // The GPU stays in use, so it needs the services stopped above.
+                    if (!disabled) NitroController.Gpu.NvidiaGpuControl.RestartNVService();
+                    return disabled;
                 });
                 if (ok)
                 {
@@ -590,6 +626,7 @@ namespace NitroController.Frontend.ViewModels
                 string msg;
                 using (await HardwareOperationGate.EnterDisplaySwitchAsync())
                 {
+                    if (_hw is ProductionHardwareService) await Task.Run(NvmlHelper.Shutdown);
                     (ok, msg) = await Task.Run(() => _hw.RestartDiscreteGpu());
                     await RefreshGpuDeviceModeStateAsync(attempts: 3, duringSwitch: true, expectedDisabled: false);
                 }
