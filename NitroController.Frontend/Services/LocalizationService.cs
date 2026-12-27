@@ -13,7 +13,13 @@ namespace NitroController.Frontend.Services;
 public static class LocalizationService
 {
     private static readonly string[] TitlePrefixes = ["Nitro-Controller • ", "Nitro-Controller — ", " • ", " — "];
-    private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, string>> Originals = new();
+    private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, LocalizedText>> Texts = new();
+
+    /// <summary>Marks text that comes from another program, such as a song title, and must stay as it is.</summary>
+    public static readonly DependencyProperty IsExternalTextProperty = DependencyProperty.RegisterAttached(
+        "IsExternalText", typeof(bool), typeof(LocalizationService), new PropertyMetadata(false));
+    public static void SetIsExternalText(DependencyObject target, bool value) => target.SetValue(IsExternalTextProperty, value);
+    public static bool GetIsExternalText(DependencyObject target) => (bool)target.GetValue(IsExternalTextProperty);
 
     public static string CurrentLanguage { get; private set; } = "en-US";
     public static bool IsChinese => CurrentLanguage.Equals("zh-CN", StringComparison.OrdinalIgnoreCase);
@@ -148,6 +154,8 @@ public static class LocalizationService
                 return;
             case LabeledTabSwitcher tabs:
                 Apply(tabs, LabeledTabSwitcher.LeftTextProperty); Apply(tabs, LabeledTabSwitcher.RightTextProperty); return;
+            case TextBlock external when GetIsExternalText(external):
+                return;
             case TextBlock text:
                 if (text.Inlines.Count > 1)
                     LocalizeInlines(text.Inlines);
@@ -187,12 +195,9 @@ public static class LocalizationService
     {
         if (BindingOperations.IsDataBound(target, property) || target.GetValue(property) is not string current || string.IsNullOrWhiteSpace(current))
             return;
-        var properties = Originals.GetOrCreateValue(target);
-        if (!properties.TryGetValue(property, out string? original))
-        {
-            original = current;
-            properties[property] = original;
-        }
-        target.SetCurrentValue(property, Translate(original));
+        var properties = Texts.GetOrCreateValue(target);
+        if (!properties.TryGetValue(property, out LocalizedText? text))
+            properties[property] = text = new LocalizedText(current);
+        target.SetCurrentValue(property, text.Update(current, Translate));
     }
 }
