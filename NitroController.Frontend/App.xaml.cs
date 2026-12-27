@@ -681,7 +681,8 @@ namespace NitroController.Frontend
                 NitroController.Core.Services.FanGuardClient.Run(
                     parentPid,
                     pipeName,
-                    NitroController.Core.Services.FanGuardClient.RestoreSystemFansToAuto);
+                    NitroController.Core.Services.FanGuardClient.RestoreSystemFansToAuto,
+                    applySafeMode: NitroController.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode);
                 return true;
             }
             return false;

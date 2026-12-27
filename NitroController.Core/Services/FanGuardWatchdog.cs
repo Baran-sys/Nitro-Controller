@@ -17,6 +17,8 @@ namespace NitroController.Core.Services;
 ///   heartbeats for 5 seconds.
 /// - Normal shutdown cancels the heartbeat loop, waits for it to finish, then sends "BYE".
 /// - Sleep/Modern Standby sends "PAUSE" / "RESUME" so S0ix suspension does not falsely trigger recovery.
+/// - "SAFE 1" / "SAFE 0" with every heartbeat tells the child the parent's current Anti-Cheat Safe Mode, which can
+///   change after the child was started and decides whether the recovery may use the kernel driver.
 /// </summary>
 public sealed class FanGuardHost : IDisposable
 {
@@ -49,6 +51,7 @@ public sealed class FanGuardHost : IDisposable
     public FanGuardHost(int? ownerPid = null)
     {
         _pipeName = $"{PipePrefix}{ownerPid ?? Environment.ProcessId}";
+        NitroController.Core.Hardware.HardwareSecurityPolicy.AntiCheatSafeModeChanged += OnSafeModeChanged;
     }
 
     public bool TryStart(string? executablePath = null)
@@ -110,6 +113,9 @@ public sealed class FanGuardHost : IDisposable
         }
     }
 
+    // Do not leave the child on the old value until the next heartbeat; the parent may be killed before that.
+    private void OnSafeModeChanged(bool enabled) => TryWriteControlLineSync(enabled ? "SAFE 1\n" : "SAFE 0\n");
+
     public void NotifySleep()
     {
         _sleeping = true;
@@ -131,7 +137,8 @@ public sealed class FanGuardHost : IDisposable
             connectCts.CancelAfter(TimeSpan.FromSeconds(5));
             await server.WaitForConnectionAsync(connectCts.Token).ConfigureAwait(false);
 
-            byte[] ping = Encoding.ASCII.GetBytes("PING\n");
+            byte[] pingSafeOff = Encoding.ASCII.GetBytes("SAFE 0\nPING\n");
+            byte[] pingSafeOn = Encoding.ASCII.GetBytes("SAFE 1\nPING\n");
             while (!ct.IsCancellationRequested && server.IsConnected)
             {
                 if (!_sleeping)
@@ -141,6 +148,7 @@ public sealed class FanGuardHost : IDisposable
                     {
                         if (!ct.IsCancellationRequested && server.IsConnected)
                         {
+                            byte[] ping = NitroController.Core.Hardware.HardwareSecurityPolicy.IsAntiCheatSafeMode ? pingSafeOn : pingSafeOff;
                             await server.WriteAsync(ping, ct).ConfigureAwait(false);
                             await server.FlushAsync(ct).ConfigureAwait(false);
                         }
@@ -294,6 +302,7 @@ public sealed class FanGuardHost : IDisposable
 
     public void Dispose()
     {
+        NitroController.Core.Hardware.HardwareSecurityPolicy.AntiCheatSafeModeChanged -= OnSafeModeChanged;
         StopChildCore(disposing: true);
         try { _writeLock.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
     }
@@ -312,8 +321,10 @@ public static class FanGuardClient
         int parentPid,
         string pipeName,
         Action restoreFansToAuto,
-        int heartbeatTimeoutMs = DefaultHeartbeatTimeoutMs)
+        int heartbeatTimeoutMs = DefaultHeartbeatTimeoutMs,
+        Action<bool>? applySafeMode = null)
     {
+        bool? parentSafeMode = null;
         bool gracefulBye = false;
         bool pausedForSleep = false;
         try
@@ -348,6 +359,11 @@ public static class FanGuardClient
                     gracefulBye = true;
                     break;
                 }
+                if (cmd.StartsWith("SAFE ", StringComparison.OrdinalIgnoreCase))
+                {
+                    parentSafeMode = cmd.EndsWith('1');
+                    continue;
+                }
                 if (string.Equals(cmd, "PAUSE", StringComparison.OrdinalIgnoreCase))
                 {
                     pausedForSleep = true;
@@ -367,6 +383,10 @@ public static class FanGuardClient
 
         if (!gracefulBye)
         {
+            if (parentSafeMode is bool safeMode)
+            {
+                try { applySafeMode?.Invoke(safeMode); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            }
             try { restoreFansToAuto(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             return true; // Recovery triggered.
         }
