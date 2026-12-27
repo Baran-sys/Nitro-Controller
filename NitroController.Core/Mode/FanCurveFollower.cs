@@ -726,6 +726,10 @@ public sealed class FanCurveFollower
         bool cpuDrivenByGpu = useMaxSensor && gpuTemp > cpuTemp;
         bool gpuDrivenByCpu = gpuSharedHeatsinkHot || (useMaxSensor && cpuTemp > gpuTemp);
 
+        // With linked sensors each fan is compared with the limit of the hotter chip only. A GPU over its own,
+        // lower limit must still speed both fans up when the CPU happens to be a few degrees warmer.
+        bool linkedHardOverride = useMaxSensor && (cpuHardOverrideActive || gpuHardOverrideActive);
+
         int cpuDuty = EvaluateSingleClosedLoopFan(
             _cpuLoop,
             "CPU",
@@ -755,7 +759,8 @@ public sealed class FanCurveFollower
             spikeFilteredTemp: cpuCurveEvalTemp,
             idleStopHysteresisCelsius: idleStopHystC,
             criticalRawTempC: cpuDrivenByGpu ? CriticalEmergencyGpuTempC : CriticalEmergencyCpuTempC,
-            justExitedEmergency: justExitedEmergency);
+            justExitedEmergency: justExitedEmergency,
+            linkedHardOverride: linkedHardOverride);
 
         int gpuDuty = EvaluateSingleClosedLoopFan(
             _gpuLoop,
@@ -786,7 +791,8 @@ public sealed class FanCurveFollower
             spikeFilteredTemp: gpuEvalTemp,
             idleStopHysteresisCelsius: idleStopHystC,
             criticalRawTempC: gpuDrivenByCpu ? CriticalEmergencyCpuTempC : CriticalEmergencyGpuTempC,
-            justExitedEmergency: justExitedEmergency);
+            justExitedEmergency: justExitedEmergency,
+            linkedHardOverride: linkedHardOverride);
 
         LastTargetCpuRpm = activeTargetCpuRpm;
         LastTargetGpuRpm = activeTargetGpuRpm;
@@ -1030,7 +1036,8 @@ public sealed class FanCurveFollower
         int? spikeFilteredTemp = null,
         int idleStopHysteresisCelsius = 0,
         int criticalRawTempC = CriticalEmergencyCpuTempC,
-        bool justExitedEmergency = false)
+        bool justExitedEmergency = false,
+        bool linkedHardOverride = false)
     {
         int evalTemp = spikeFilteredTemp ?? rawTemp;
         bool wantEcAuto = useEcAutoBelowMin && rawRpm < effectiveMinRpm;
@@ -1079,7 +1086,10 @@ public sealed class FanCurveFollower
         }
 
         double clampedActiveRpm = Math.Clamp(rawRpm, effectiveMinRpm, maxRpm);
-        bool hardOverride = evalTemp >= hardOverrideTempC || rawTemp >= criticalRawTempC;
+        // The linked override only speeds up a rise; a falling target keeps its normal cooldown dwell.
+        bool hardOverride = evalTemp >= hardOverrideTempC
+            || rawTemp >= criticalRawTempC
+            || (linkedHardOverride && !wantEcAuto && !(clampedActiveRpm < state.SmoothedTargetRpm));
         int dwellSec = Math.Clamp(cooldownDwellSeconds, 0, 10);
 
         if (justExitedEmergency)

@@ -45,4 +45,44 @@ public class FanCoreRegressionTests
 
         Assert.IsGreaterThanOrEqualTo(95, duty, "The 3%/s trim limit must not slow down a ramp that is still under way.");
     }
+
+    [TestMethod]
+    public void LinkedSensors_GpuOverItsHardLimitSpeedsUpBothFansWhenTheCpuIsWarmer()
+    {
+        var profile = Curve(2000, 90, 6400);
+        profile.UseMaxCpuGpuSensor = true;
+        profile.RampUpSeconds = 4;
+        var follower = new FanCurveFollower();
+        long now = 0;
+        void Tick(int cpu, int gpu) => follower.EvaluateClosedLoop(cpu, gpu, 3000, 3000, profile, nowMs: now += 1000);
+
+        for (int i = 0; i < 20; i++) Tick(50, 50);
+        Tick(88, 86);
+        Tick(88, 86);
+        double cpuBefore = follower.LastTargetCpuRpm, gpuBefore = follower.LastTargetGpuRpm;
+        Tick(88, 86);
+
+        Assert.AreEqual(FanOverrideReason.HardOverride, follower.LastOverrideReason);
+        // The normal 4 s ramp is limited to 300 RPM/s, the hard override to 600 RPM/s.
+        Assert.IsGreaterThan(500.0, follower.LastTargetCpuRpm - cpuBefore);
+        Assert.IsGreaterThan(500.0, follower.LastTargetGpuRpm - gpuBefore);
+    }
+
+    [TestMethod]
+    public void LinkedSensors_HardOverrideKeepsTheCooldownDwellWhileTheTargetFalls()
+    {
+        var profile = Curve(2000, 95, 6000);
+        profile.UseMaxCpuGpuSensor = true;
+        profile.CooldownDwellSeconds = 10;
+        var follower = new FanCurveFollower();
+        long now = 0;
+        void Tick(int cpu, int gpu) => follower.EvaluateClosedLoop(cpu, gpu, 5000, 5000, profile, nowMs: now += 1000);
+
+        for (int i = 0; i < 10; i++) Tick(92, 86);
+        double hot = follower.LastTargetCpuRpm;
+        for (int i = 0; i < 6; i++) Tick(88, 86);
+
+        Assert.AreEqual(hot, follower.LastTargetCpuRpm, 0.01);
+        Assert.AreEqual(hot, follower.LastTargetGpuRpm, 0.01);
+    }
 }
