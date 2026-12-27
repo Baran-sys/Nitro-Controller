@@ -89,7 +89,7 @@ public sealed record DirectEcVerificationResult(
 ///
 /// Safety guarantees:
 ///   - Only offline-verified Compal ENE 8051 profiles exist in <see cref="Profiles"/>; ARM (e.g. AN515-46)
-///     and Quanta (e.g. ANV15-41/51, AN16-41/51) laptops are never admitted.
+///     and Quanta (e.g. ANV15-41/51, AN16-41) laptops are never admitted.
 ///   - Stage-0 offline candidates require live Stage 1 (WMI↔MMIO parity) + Stage 2 (thermal-guarded micro-test
 ///     + RestoreAuto readback) verification bound to a hardware/BIOS/EC fingerprint in config.
 ///   - Mailbox writes strictly whitelist ONLY the active profile's exact 4 fan registers (Flags/Level for CPU &amp; GPU).
@@ -728,11 +728,15 @@ public sealed class CompalDirectEcFanController : IDisposable
     /// <summary>True if the most recent <see cref="TrySetDirectLevels"/> call refused an override solely due to the live EC CTMP thermal guard.</summary>
     public bool LastFailureWasThermalGuard => _lastFailureWasThermalGuard;
 
-    private static bool IsTransientMailboxError(string? err) =>
+    private const string LevelReadbackMismatch = "Direct level readback mismatch";
+
+    // Errors that pass on their own: another user of the mailbox, or an EC tick that overwrote the level.
+    private static bool IsTransientEcError(string? err) =>
         !string.IsNullOrEmpty(err)
-        && err.Contains("ECCD", StringComparison.OrdinalIgnoreCase)
-        && (err.Contains("timeout", StringComparison.OrdinalIgnoreCase)
-            || err.Contains("busy", StringComparison.OrdinalIgnoreCase));
+        && (err.StartsWith(LevelReadbackMismatch, StringComparison.Ordinal)
+            || err.Contains("ECCD", StringComparison.OrdinalIgnoreCase)
+            && (err.Contains("timeout", StringComparison.OrdinalIgnoreCase)
+                || err.Contains("busy", StringComparison.OrdinalIgnoreCase)));
 
     private bool IsLevelAlreadyAppliedLocked(
         ushort levelXram,
@@ -820,7 +824,7 @@ public sealed class CompalDirectEcFanController : IDisposable
                     || !ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gpuFlags, out error)
                     || !_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte controlFlags))
                 {
-                    if (attempt < maxAttempts && IsTransientMailboxError(error))
+                    if (attempt < maxAttempts && IsTransientEcError(error))
                     {
                         Thread.Sleep(25 * attempt);
                         continue;
@@ -879,7 +883,7 @@ public sealed class CompalDirectEcFanController : IDisposable
                     return true;
                 }
 
-                if (attempt < maxAttempts && IsTransientMailboxError(error))
+                if (attempt < maxAttempts && IsTransientEcError(error))
                 {
                     Thread.Sleep(25 * attempt);
                     continue;
@@ -1020,7 +1024,7 @@ public sealed class CompalDirectEcFanController : IDisposable
             return true;
         }
 
-        error = $"Direct level readback mismatch at 0x{xramAddress:X4} (expected {level}).";
+        error = $"{LevelReadbackMismatch} at 0x{xramAddress:X4} (expected {level}).";
         return false;
     }
 

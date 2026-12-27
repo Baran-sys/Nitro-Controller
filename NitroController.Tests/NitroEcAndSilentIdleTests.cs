@@ -329,6 +329,8 @@ public class NitroEcAndSilentIdleTests
     private sealed class ReadWriteFakeMemory(ulong baseAddress, byte[] buffer) : IPhysicalMemoryByteAccess
     {
         public int MailboxWriteCount { get; private set; }
+        /// <summary>How many level writes the EC's own tick still overwrites.</summary>
+        public int LostLevelWrites { get; set; }
         public int BusyDurationMs { get; set; }
         private System.Diagnostics.Stopwatch? _busySw;
 
@@ -379,7 +381,9 @@ public class NitroEcAndSilentIdleTests
                     if (cmd == 0xB1) // EIDW / ERWT write byte
                     {
                         MailboxWriteCount++;
-                        if (erib is >= 0xF500 and <= 0xF5FF)
+                        if (erib is 0xF525 or 0xF54C && LostLevelWrites > 0)
+                            LostLevelWrites--;
+                        else if (erib is >= 0xF500 and <= 0xF5FF)
                             buffer[0x100 + (erib - 0xF500)] = buffer[CompalDirectEcFanController.OffsetEccdData2];
                         else
                             ExtraXram[erib] = buffer[CompalDirectEcFanController.OffsetEccdData2];
@@ -467,6 +471,30 @@ public class NitroEcAndSilentIdleTests
             Assert.AreEqual((byte)0x05, mem[0x106], "Boot low nibble 0x05 must be preserved after Auto restore.");
             Assert.AreEqual((byte)0x00, mem[0x12D]);
             Assert.AreEqual((byte)0x08, mem[0xAB], "INIT bit 3 must be restored to 1.");
+        }
+    }
+
+    [TestMethod]
+    public void DirectLevel_LostSeveralTimes_IsWrittenAgainInsteadOfReleasingTheFans()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        using var fake = new ReadWriteFakeMemory(CompalEcMmioReader.ExpectedAn51558Base, mem);
+        CompalDirectEcFanController.TryCreate(fake, "Nitro AN515-58", "Jimny_ADH", "2.12", out var ctrl, 0xFE0B0800UL, 0x1000UL);
+        Assert.IsNotNull(ctrl);
+        using (ctrl)
+        {
+            fake.LostLevelWrites = 3;
+            Assert.IsTrue(ctrl.TrySetDirectLevels(16, 16, out string? error), error);
+            Assert.AreEqual((byte)16, mem[0x125]);
+            Assert.AreEqual((byte)16, mem[0x14C]);
+            Assert.IsTrue(ctrl.IsOverrideActive);
+
+            // A level that never arrives still ends in Auto, not in fans left without control.
+            fake.LostLevelWrites = int.MaxValue;
+            Assert.IsFalse(ctrl.TrySetDirectLevels(30, 30, out error));
+            Assert.Contains("readback mismatch", error!);
+            Assert.IsFalse(ctrl.IsOverrideActive);
+            Assert.AreEqual((byte)0x08, mem[0xAB]);
         }
     }
 
