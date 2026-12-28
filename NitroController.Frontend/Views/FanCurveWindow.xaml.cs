@@ -339,7 +339,7 @@ public partial class FanCurveWindow : Window
 
             // Reload profiles from storage so auto-activated Direct-EC or WMI best settings appear immediately.
             _drafts.Clear();
-        _beforePreset.Clear();
+            _beforePreset.Clear();
             RefreshDirectEcControlPresentation();
             LoadProfile();
             var cal = GetActiveCalibration();
