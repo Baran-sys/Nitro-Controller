@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using NitroController.Core.Configuration;
 using NitroController.Frontend.Services;
 
 namespace NitroController.Frontend.ViewModels
@@ -357,7 +358,7 @@ namespace NitroController.Frontend.ViewModels
             IsOneTimeFullChargeActive = enable;
             try
             {
-                bool ok = await Task.Run(() => _hw.SetBatteryChargeLimit(enable ? 0 : (IsBatteryLimitEnabled ? 1 : 0)));
+                bool ok = await Task.Run(() => WriteBatteryLimit(!enable && IsBatteryLimitEnabled));
                 if (_disposed) return;
                 if (!ok)
                 {
@@ -389,6 +390,15 @@ namespace NitroController.Frontend.ViewModels
             }
         }
 
+        /// <summary>A calibration has to reach 100%, so until it ends the 80% limit is only saved.</summary>
+        private bool WriteBatteryLimit(bool enabled)
+        {
+            if (!enabled || !IsBatteryCalibrationRunning) return _hw.SetBatteryChargeLimit(enabled ? 1 : 0);
+            if (!_hw.SetTemporaryBatteryChargeLimit(0)) return false;
+            ConfigurationService.Instance.Update(cfg => cfg.Battery.ChargeLimitEnabled = true);
+            return true;
+        }
+
         internal void CompleteOneTimeFullChargeReset()
         {
             if (!IsOneTimeFullChargeActive || _disposed) return;
@@ -396,7 +406,7 @@ namespace NitroController.Frontend.ViewModels
             if (IsBatteryLimitEnabled)
             {
                 BatteryLimitPercent = 80;
-                _ = Task.Run(() => _hw.SetBatteryChargeLimit(1));
+                _ = Task.Run(() => WriteBatteryLimit(true));
                 DiagnosticMessage = LocalizationService.Translate("One-time 100% charge complete — 80% battery limit restored.");
             }
         }
@@ -896,7 +906,7 @@ namespace NitroController.Frontend.ViewModels
             bool enabled = !IsBatteryLimitEnabled;
             try
             {
-                bool ok = await Task.Run(() => _hw.SetBatteryChargeLimit(enabled ? 1 : 0));
+                bool ok = await Task.Run(() => WriteBatteryLimit(enabled));
                 if (_disposed) return;
                 if (!ok) { await ReportBatteryLimitFailureAsync(); return; }
                 IsOneTimeFullChargeActive = false;
@@ -922,7 +932,7 @@ namespace NitroController.Frontend.ViewModels
             bool enable = percent <= 80;
             try
             {
-                bool ok = await Task.Run(() => _hw.SetBatteryChargeLimit(enable ? 1 : 0));
+                bool ok = await Task.Run(() => WriteBatteryLimit(enable));
                 if (_disposed) return;
                 if (!ok) { await ReportBatteryLimitFailureAsync(); return; }
                 IsOneTimeFullChargeActive = false;

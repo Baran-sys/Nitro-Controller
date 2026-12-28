@@ -1,4 +1,5 @@
 using System.Windows.Threading;
+using NitroController.Core.Configuration;
 using NitroController.Core.Services;
 using NitroController.Frontend.ViewModels;
 using NitroController.Mode;
@@ -39,6 +40,10 @@ public class CliCommandResultTests
         }
 
         bool IHardwareService.SetFanMode(byte cpuMode, byte gpuMode) => AcceptFans;
+
+        public volatile int LiveBatteryLimit = -1;
+        bool IHardwareService.SetBatteryChargeLimit(int limitMode) { LiveBatteryLimit = limitMode; return true; }
+        bool IHardwareService.SetTemporaryBatteryChargeLimit(int limitMode) { LiveBatteryLimit = limitMode; return true; }
     }
 
     [TestMethod]
@@ -128,6 +133,33 @@ public class CliCommandResultTests
         {
             Assert.IsTrue(FanCurveStorage.Save(0x00, quiet) && FanCurveStorage.Save(0x04, performance), "Later tests need the old fan settings back.");
         }
+    });
+
+    [TestMethod]
+    [DataRow("toggle")]
+    [DataRow("percent")]
+    [DataRow("full charge done")]
+    [DataRow("full charge cancelled")]
+    public void BatteryLimit_WaitsForTheEndOfACalibration(string action) => RunWithDispatcher(async () =>
+    {
+        bool saved = ConfigurationService.Instance.GetCurrent().Battery.ChargeLimitEnabled;
+        try
+        {
+            var hw = new SwitchableHardware();
+            var vm = new MainViewModel(hw) { IsBatteryCalibrationRunning = true, IsBatteryLimitEnabled = action.StartsWith("full"), IsOneTimeFullChargeActive = action.StartsWith("full") };
+            hw.LiveBatteryLimit = -1;
+
+            if (action == "toggle") await vm.ToggleBatteryLimitAsync();
+            else if (action == "percent") await vm.SetBatteryLimitPercentAsync(80);
+            else if (action == "full charge done") vm.CompleteOneTimeFullChargeReset();
+            else await vm.ToggleOneTimeFullChargeAsync();
+            for (int i = 0; i < 100 && hw.LiveBatteryLimit < 0; i++) await Task.Delay(10);
+
+            Assert.AreEqual(0, hw.LiveBatteryLimit, "A calibration has to charge to 100%.");
+            Assert.IsTrue(vm.IsBatteryLimitEnabled);
+            Assert.IsTrue(ConfigurationService.Instance.GetCurrent().Battery.ChargeLimitEnabled);
+        }
+        finally { ConfigurationService.Instance.Update(cfg => cfg.Battery.ChargeLimitEnabled = saved); }
     });
 
     [TestMethod]
