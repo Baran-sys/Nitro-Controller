@@ -36,7 +36,7 @@
                             Height="30" Padding="10,0"
                             ToolTip="Build a sanitized Markdown diagnostic report with system info, verification checks, and recent AutoAdapt logs for GitHub issues."
                             Style="{StaticResource WindowFooterButtonStyle}" Click="BtnCopyGitHubIssue_Click"/>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <StackPanel x:Name="ReportButtons" DockPanel.Dock="Right" Orientation="Horizontal">
                         <Button x:Name="BtnDirectEcTest" Content="Direct-EC Test" Height="30" Padding="10,0" Margin="6,0,0,0"
                                 ToolTip="Run a gentle 11-second AN515-58 Direct-EC verification (15/79 -> 0/79 -> Auto restore; never commands Max)."
                                 Style="{StaticResource WindowFooterButtonStyle}" Click="BtnDirectEcTest_Click"/>

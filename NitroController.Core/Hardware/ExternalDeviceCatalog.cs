@@ -184,65 +184,7 @@ public static class ExternalDeviceCatalog
 
     private static void EnsureDefaultLoadedLocked()
     {
-        if (_defaultLoaded)
-            return;
-
-        _defaultLoaded = true;
-        try
-        {
-            string path = DefaultCatalogPath;
-            if (!File.Exists(path))
-                return;
-
-            string json = File.ReadAllText(path);
-            var document = JsonSerializer.Deserialize<DeviceCatalogDocument>(json, JsonOptions);
-            if (document?.Profiles is null)
-                return;
-
-            var parsed = new List<CatalogEntry>(document.Profiles.Count);
-            foreach (var dto in document.Profiles)
-            {
-                if (dto is null || string.IsNullOrWhiteSpace(dto.ModelPrefix))
-                {
-                    AppLogger.Log("[Warning] [ExternalDeviceCatalog] Skipping profile entry with blank modelPrefix.");
-                    continue;
-                }
-
-                string prefix = dto.ModelPrefix.Trim();
-                var fanStyle = AcerFirmwareProfile.ParseOverride(dto.FanControlStyle);
-                int clampedSettleMs = Math.Clamp(
-                    dto.ModeChangeSettleMs ?? 0,
-                    MinModeChangeSettleMs,
-                    MaxModeChangeSettleMs);
-
-                var profile = new AcerFirmwareProfile
-                {
-                    ModelCode = prefix,
-                    Family = string.IsNullOrWhiteSpace(dto.Family) ? null : dto.Family.Trim(),
-                    FixedFanSpeeds = fanStyle == FirmwareFanControlStyle.FixedDuty,
-                    RequiresBalancedModeReset = dto.RequiresBalancedResetBeforeApply ?? false,
-                    ModeChangeSettleMs = clampedSettleMs,
-                    SupportsTurboMode = dto.SupportsTurboMode ?? true,
-                    SupportsEcoMode = dto.SupportsEcoMode ?? true,
-                    SupportsCustomFanControl = dto.SupportsCustomFanControl ?? true,
-                    Notes = string.IsNullOrWhiteSpace(dto.Notes) ? null : dto.Notes.Trim(),
-                    IsExternalOverride = true
-                };
-
-                parsed.Add(new CatalogEntry(prefix, profile));
-            }
-
-            _entries = parsed
-                .GroupBy(e => e.ModelPrefix, StringComparer.OrdinalIgnoreCase)
-                .Select(g => g.Last())
-                .OrderByDescending(e => e.ModelPrefix.Length)
-                .ThenBy(e => e.ModelPrefix, StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-        }
-        catch (Exception ex)
-        {
-            AppLogger.Log($"[Warning] [ExternalDeviceCatalog] Failed to load default catalog: {ex.Message}");
-        }
+        if (!_defaultLoaded) LoadFromFile(DefaultCatalogPath);
     }
 
     private sealed record CatalogEntry(string ModelPrefix, AcerFirmwareProfile Profile);

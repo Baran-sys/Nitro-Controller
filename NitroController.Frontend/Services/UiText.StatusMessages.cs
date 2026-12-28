@@ -1213,6 +1213,12 @@ internal static partial class UiText
             hi: "कोई समर्थित पावर मोड नहीं मिला",
             es: "No se detectaron modos de energía compatibles",
             fr: "Aucun mode d’alimentation pris en charge détecté");
+        AddAll("Diagnostics failed: {0}",
+            tr: "Tanılama başarısız oldu: {0}",
+            zh: "诊断失败：{0}",
+            hi: "डायग्नोस्टिक्स विफल: {0}",
+            es: "Error en el diagnóstico: {0}",
+            fr: "Échec du diagnostic : {0}");
         AddAll("Collecting hardware diagnostics...",
             tr: "Donanım tanılama verileri toplanıyor...",
             zh: "正在收集硬件诊断信息...",

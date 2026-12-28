@@ -139,6 +139,12 @@ internal static partial class UiText
             hi: "नियम जोड़ें",
             es: "Añadir regla",
             fr: "Ajouter une règle");
+        AddAll("Create, switch off, or remove automation rules.",
+            tr: "Otomasyon kuralı oluştur, kapat veya kaldır.",
+            zh: "创建、关闭或删除自动化规则。",
+            hi: "ऑटोमेशन नियम बनाएं, बंद करें या हटाएं।",
+            es: "Crear, desactivar o quitar reglas de automatización.",
+            fr: "Créer, désactiver ou supprimer des règles d'automatisation.");
         AddAll("Edit Rules",
             tr: "Kuralları Düzenle",
             zh: "编辑规则",

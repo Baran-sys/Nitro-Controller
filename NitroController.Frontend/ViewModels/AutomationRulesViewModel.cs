@@ -100,12 +100,12 @@ public sealed partial class AutomationRulesViewModel : ObservableObject
     [RelayCommand]
     private void Remove(AutomationRuleRow? row)
     {
-        if (row is not null) Save(list => list.RemoveAll(r => r.Id == row.Id));
+        if (row is not null) Save(list => list.RemoveAll(r => r?.Id == row.Id));
     }
 
     internal void SetEnabled(AutomationRuleRow row, bool enabled) => Save(list =>
     {
-        foreach (var rule in list.Where(r => r.Id == row.Id)) rule.Enabled = enabled;
+        foreach (var rule in list.Where(r => r?.Id == row.Id)) rule.Enabled = enabled;
     });
 
     private AutomationRule? BuildRule()
@@ -174,25 +174,25 @@ public sealed partial class AutomationRulesViewModel : ObservableObject
     {
         Rules.Clear();
         foreach (var rule in ConfigurationService.Instance.GetCurrent().General.AutomationRules ?? [])
-            Rules.Add(new AutomationRuleRow(this, rule));
+            if (rule is not null) Rules.Add(new AutomationRuleRow(this, rule));
         OnPropertyChanged(nameof(HasNoRules));
     }
 
     internal static string Describe(AutomationRule rule)
     {
-        string trigger = LocalizationService.Translate(Triggers.First(t => t.Type == rule.Trigger).Name);
+        string trigger = LocalizationService.Translate(Triggers.FirstOrDefault(t => t.Type == rule.Trigger).Name ?? rule.Trigger.ToString());
         if (!string.IsNullOrWhiteSpace(rule.TriggerParameter)) trigger += $" ({rule.TriggerParameter})";
         if (rule.Action == AutomationActionType.SleepDgpu)
             return $"{trigger} → {LocalizationService.Translate("Turn off the NVIDIA GPU")}";
 
-        string action = LocalizationService.Translate(Actions.First(a => a.Type == rule.Action).Name);
+        string action = LocalizationService.Translate(Actions.FirstOrDefault(a => a.Type == rule.Action).Name ?? rule.Action.ToString());
+        string parameter = rule.ActionParameter ?? string.Empty;
         string value = rule.Action switch
         {
-            AutomationActionType.SetRefreshRate => rule.ActionParameter + " Hz",
-            AutomationActionType.SetRgbBrightness => rule.ActionParameter + "%",
-            _ when rule.ActionParameter.Length > 0 =>
-                LocalizationService.Translate(char.ToUpperInvariant(rule.ActionParameter[0]) + rule.ActionParameter[1..]),
-            _ => rule.ActionParameter
+            AutomationActionType.SetRefreshRate => parameter + " Hz",
+            AutomationActionType.SetRgbBrightness => parameter + "%",
+            _ when parameter.Length > 0 => LocalizationService.Translate(char.ToUpperInvariant(parameter[0]) + parameter[1..]),
+            _ => parameter
         };
         return $"{trigger} → {action}: {value}";
     }
