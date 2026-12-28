@@ -22,7 +22,7 @@ namespace NitroController.Core.Configuration
             DefaultIgnoreCondition = JsonIgnoreCondition.Never
         };
 
-        private static readonly Lazy<ConfigurationService> _instance = new(() => new ConfigurationService());
+        private static readonly Lazy<ConfigurationService> _instance = new(() => new ConfigurationService(), System.Threading.LazyThreadSafetyMode.PublicationOnly); // A failed load is tried again.
         public static ConfigurationService Instance => _instance.Value;
 
         private readonly object _gate = new();
@@ -374,6 +374,38 @@ namespace NitroController.Core.Configuration
                 mode.GpuCoreClockOffsetMhz = Math.Clamp((int)Math.Round(rawCore / 10.0) * 10, -200, 250);
             if (mode.GpuMemoryClockOffsetMhz is int rawMem)
                 mode.GpuMemoryClockOffsetMhz = Math.Clamp((int)Math.Round(rawMem / 50.0) * 50, -500, 1000);
+        }
+
+        /// <summary>True when the file was read but its content cannot be used. A locked or unreadable file is not damaged.</summary>
+        public static bool IsDamaged(Exception exception) =>
+            exception is InvalidOperationException { InnerException: { } inner }
+            && inner is not (IOException or UnauthorizedAccessException or System.Security.SecurityException);
+
+        /// <summary>
+        /// Keeps the damaged settings file under another name and writes default settings.
+        /// Safe Mode stays on unless the old file clearly says it was off. Returns the kept file.
+        /// </summary>
+        public static string StartOver(string? customPath = null)
+        {
+            string path = ResolveConfigPath(customPath);
+            string old = AtomicJsonDocumentStore.ReadAllText(path);
+            bool safeModeWasOff = System.Text.RegularExpressions.Regex.IsMatch(old, "\"AntiCheatSafeMode\"\\s*:\\s*false");
+
+            string kept = Path.Combine(Path.GetDirectoryName(path) ?? ".",
+                $"{Path.GetFileNameWithoutExtension(path)}.damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            File.Move(path, kept);
+            try
+            {
+                var defaults = new NitroControllerConfig();
+                defaults.General.AntiCheatSafeMode = !safeModeWasOff;
+                AtomicJsonDocumentStore.WriteAtomic(path, SerializeForFile(defaults), ConfigFileName);
+            }
+            catch
+            {
+                if (!File.Exists(path)) File.Move(kept, path);
+                throw;
+            }
+            return kept;
         }
 
         private NitroControllerConfig LoadOrInitialize()

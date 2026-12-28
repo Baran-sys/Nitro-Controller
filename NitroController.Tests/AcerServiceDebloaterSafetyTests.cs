@@ -71,6 +71,24 @@ public sealed class AcerServiceDebloaterSafetyTests
         Assert.AreEqual(shown, AcerServiceDebloater.IsShownAsDisabled(wants, installed, allDisabled));
 
     [TestMethod]
+    public void Switch_ShowsWhatTheServicesReallyAre()
+    {
+        using var vm = new NitroController.Frontend.ViewModels.MainViewModel(new MockHardwareService());
+
+        vm.ShowAcerServicesResult(disable: true, ok: false, disabled: false);
+        Assert.IsFalse(vm.IsAcerServicesDebloated);
+        Assert.AreEqual(NitroController.Frontend.ViewModels.MainViewModel.AcerServicesNotAllStopped, vm.DiagnosticMessage);
+
+        vm.ShowAcerServicesResult(disable: true, ok: true, disabled: true);
+        Assert.IsTrue(vm.IsAcerServicesDebloated);
+        Assert.AreEqual("Acer Services Debloated", vm.DiagnosticMessage);
+
+        vm.ShowAcerServicesResult(disable: false, ok: false, disabled: true);
+        Assert.IsTrue(vm.IsAcerServicesDebloated);
+        Assert.AreEqual(NitroController.Frontend.ViewModels.MainViewModel.AcerServicesNotAllRestored, vm.DiagnosticMessage);
+    }
+
+    [TestMethod]
     public void SavingTheSession_DoesNotReplaceTheChoice()
     {
         var config = NitroController.Core.Configuration.ConfigurationService.Instance;

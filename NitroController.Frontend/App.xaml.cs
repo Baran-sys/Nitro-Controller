@@ -335,6 +335,28 @@ namespace NitroController.Frontend
             catch { /* Logging must still work when Windows cannot display a dialog. */ }
         }
 
+        /// <summary>Without this a damaged settings file keeps the app from ever starting again. "No" leaves the file alone.</summary>
+        private static void OfferToReplaceDamagedSettings()
+        {
+            try { _ = NitroController.Core.Configuration.ConfigurationService.Instance; }
+            catch (Exception ex) when (NitroController.Core.Configuration.ConfigurationService.IsDamaged(ex))
+            {
+                AppLogger.Error($"[Settings] {ex.Message}");
+                string language = Services.LocalizationService.Normalize(System.Globalization.CultureInfo.CurrentUICulture.Name);
+                string Text(string english) => Services.UiText.For(language) is { } table && table.TryGetValue(english, out string? own) ? own : english;
+                if (MessageBox.Show(Text(DamagedSettingsQuestion), "Nitro-Controller", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    return; // The start then ends with the usual error message.
+
+                string kept = NitroController.Core.Configuration.ConfigurationService.StartOver();
+                AppLogger.Log($"[Settings] Started over with default settings; the damaged file is kept as '{kept}'.");
+                NitroController.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode(
+                    NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AntiCheatSafeMode);
+            }
+        }
+
+        internal const string DamagedSettingsQuestion =
+            "The settings file is damaged, so Nitro-Controller cannot start with it.\n\nStart with default settings? The damaged file is kept next to it. Check Anti-Cheat Safe Mode afterwards: it may have been turned on.";
+
         private void StartApplication(StartupEventArgs e)
         {
             base.OnStartup(e);
@@ -460,6 +482,7 @@ namespace NitroController.Frontend
                 return;
             }
 
+            OfferToReplaceDamagedSettings();
             Services.LocalizationService.Initialize();
             Services.ThemeManager.LoadAndApply();
             _ = Task.Run(NitroController.Overlay.WinRing0Cleanup.RemoveInstalledDriver);

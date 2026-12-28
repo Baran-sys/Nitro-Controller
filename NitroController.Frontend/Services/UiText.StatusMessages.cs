@@ -1055,6 +1055,24 @@ internal static partial class UiText
             hi: "Nitro-Controller डायग्नोस्टिक बंडल निर्यात करें",
             es: "Exportar paquete de diagnóstico de Nitro-Controller",
             fr: "Exporter le pack de diagnostic de Nitro-Controller");
+        AddAll(ViewModels.MainViewModel.AcerServicesNotAllStopped,
+            tr: "Bazı Acer servisleri durdurulamadı. Hangileri olduğu günlükte yazıyor.",
+            zh: "部分 Acer 服务无法停止。日志中列出了具体服务。",
+            hi: "कुछ Acer सेवाएँ बंद नहीं की जा सकीं। लॉग में लिखा है कि कौन-सी।",
+            es: "No se pudieron detener algunos servicios de Acer. El registro indica cuáles.",
+            fr: "Certains services Acer n'ont pas pu être arrêtés. Le journal indique lesquels.");
+        AddAll(ViewModels.MainViewModel.AcerServicesNotAllRestored,
+            tr: "Bazı Acer servisleri geri yüklenemedi. Hangileri olduğu günlükte yazıyor.",
+            zh: "部分 Acer 服务无法恢复。日志中列出了具体服务。",
+            hi: "कुछ Acer सेवाएँ बहाल नहीं की जा सकीं। लॉग में लिखा है कि कौन-सी।",
+            es: "No se pudieron restaurar algunos servicios de Acer. El registro indica cuáles.",
+            fr: "Certains services Acer n'ont pas pu être rétablis. Le journal indique lesquels.");
+        AddAll(App.DamagedSettingsQuestion,
+            tr: "Ayar dosyası bozulmuş, bu yüzden Nitro-Controller onunla açılamıyor.\n\nVarsayılan ayarlarla başlansın mı? Bozuk dosya yanında saklanır. Sonra Anti-Cheat Güvenli Modu'na bak: açılmış olabilir.",
+            zh: "设置文件已损坏，Nitro-Controller 无法使用它启动。\n\n要使用默认设置启动吗？损坏的文件会保留在原位置旁边。之后请检查反作弊安全模式：它可能已被开启。",
+            hi: "सेटिंग्स फ़ाइल खराब है, इसलिए Nitro-Controller उससे शुरू नहीं हो सकता।\n\nडिफ़ॉल्ट सेटिंग्स से शुरू करें? खराब फ़ाइल उसके पास ही रखी जाएगी। बाद में एंटी-चीट सुरक्षित मोड देखें: वह चालू हो गया हो सकता है।",
+            es: "El archivo de ajustes está dañado y Nitro-Controller no puede iniciarse con él.\n\n¿Iniciar con los ajustes predeterminados? El archivo dañado se conserva al lado. Después revisa el Modo seguro antitrampas: puede haberse activado.",
+            fr: "Le fichier de paramètres est endommagé et Nitro-Controller ne peut pas démarrer avec.\n\nDémarrer avec les paramètres par défaut ? Le fichier endommagé est conservé à côté. Vérifiez ensuite le Mode sécurisé anti-triche : il a pu être activé.");
         AddAll("Acer Services Restored",
             tr: "Acer Servisleri Geri Yüklendi",
             zh: "Acer 服务已恢复",

@@ -101,6 +101,22 @@ public sealed class WpfFanCurveControl : FrameworkElement
         return new(CelsiusToX(celsius), Plot.Bottom - Plot.Height * Math.Clamp(duty, 0, 100) / 100.0);
     }
 
+    /// <summary>Stages can be 1°C apart, where their labels would be drawn over each other. The selected one always keeps its label.</summary>
+    internal static bool[] LabelsThatFit(double[] x, int selected, double minGap)
+    {
+        var shown = new bool[x.Length];
+        bool hasSelected = selected >= 0 && selected < x.Length;
+        double last = double.NegativeInfinity;
+        for (int i = 0; i < x.Length; i++)
+        {
+            bool fits = x[i] - last >= minGap && (!hasSelected || Math.Abs(x[i] - x[selected]) >= minGap);
+            if (!fits && i != selected) continue;
+            shown[i] = true;
+            last = x[i];
+        }
+        return shown;
+    }
+
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
@@ -114,11 +130,12 @@ public sealed class WpfFanCurveControl : FrameworkElement
             Label(dc, percent + "%", 2, y - 7);
         }
         // X legend uses each visible stage's °C, not a fixed 5/10°C grid.
-        for (int i = 0; i < Temperatures.Length; i++)
+        var stageX = Array.ConvertAll(Temperatures, CelsiusToX);
+        bool[] labelled = LabelsThatFit(stageX, SelectedIndex, minGap: 24);
+        for (int i = 0; i < stageX.Length; i++)
         {
-            double x = CelsiusToX(Temperatures[i]);
-            dc.DrawLine(thin, new(x, plot.Top), new(x, plot.Bottom));
-            Label(dc, Temperatures[i] + "°", x - 10, plot.Bottom + 7);
+            dc.DrawLine(thin, new(stageX[i], plot.Top), new(stageX[i], plot.Bottom));
+            if (labelled[i]) Label(dc, Temperatures[i] + "°", stageX[i] - 10, plot.Bottom + 7);
         }
         if (PointCount == 0) return;
 

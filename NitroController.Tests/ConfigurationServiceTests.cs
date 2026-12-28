@@ -194,6 +194,35 @@ namespace NitroController.Tests
         }
 
         [TestMethod]
+        [DataRow("{ \"General\": { \"AntiCheatSafeMode\": false, broken", false)]
+        [DataRow("{ \"General\": { \"AntiCheatSafeMode\": true, broken", true)]
+        [DataRow("\0\0\0\0", true)] // What a power cut can leave behind.
+        [DataRow("{ \"SchemaVersion\": 9999 }", true)]
+        public void DamagedSettings_AreKept_AndSafeModeStaysOnUnlessItWasOff(string content, bool safeMode)
+        {
+            File.WriteAllText(_testConfigPath, content);
+            var error = Assert.ThrowsExactly<InvalidOperationException>(() => new ConfigurationService(_testConfigPath));
+            Assert.IsTrue(ConfigurationService.IsDamaged(error));
+
+            string kept = ConfigurationService.StartOver(_testConfigPath);
+            try
+            {
+                Assert.AreEqual(content, File.ReadAllText(kept));
+                Assert.AreEqual(safeMode, new ConfigurationService(_testConfigPath).GetCurrent().General.AntiCheatSafeMode);
+            }
+            finally { File.Delete(kept); }
+        }
+
+        [TestMethod]
+        public void LockedSettings_AreNotCalledDamaged()
+        {
+            File.WriteAllText(_testConfigPath, "{ \"SchemaVersion\": 1 }");
+            using var held = new FileStream(_testConfigPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            var error = Assert.ThrowsExactly<InvalidOperationException>(() => new ConfigurationService(_testConfigPath));
+            Assert.IsFalse(ConfigurationService.IsDamaged(error));
+        }
+
+        [TestMethod]
         public void MissingFields_ReceiveDocumentedDefaults()
         {
             // Minimal valid JSON containing only SchemaVersion and General
