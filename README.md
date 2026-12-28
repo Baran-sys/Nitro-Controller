@@ -12,7 +12,7 @@
 
 **Nitro-Controller is a free Windows app that controls fans, performance modes, keyboard lighting, battery charging, and the GPU on Acer Nitro and Predator laptops. It is one lightweight program, with custom fan curves and 0 RPM silent fans on [supported models](#supported-hardware).**
 
-[Download Latest Release](https://github.com/Baran-sys/Nitro-Controller/releases/latest) · [Features](#core-features) · [vs OEM Software](#why-nitro-controller) · [Installation](#installation) · [FAQ](#faq) · [Hotkeys & CLI](#hotkeys--cli) · [Build from Source](#building--testing-from-source)
+[Website](https://baran-sys.github.io/Nitro-Controller/) ([Türkçe](https://baran-sys.github.io/Nitro-Controller/tr/)) · [Download Latest Release](https://github.com/Baran-sys/Nitro-Controller/releases/latest) · [Features](#core-features) · [vs OEM Software](#why-nitro-controller) · [Installation](#installation) · [Hotkeys & CLI](#hotkeys--cli) · [Build from Source](#building--testing-from-source)
 
 <br/>
 
@@ -27,14 +27,11 @@
 | Feature | Acer NitroSense / PredatorSense | **Nitro-Controller** |
 | :--- | :---: | :---: |
 | **Background Services** | 4–6 heavy OEM services + webview bloat | **Single lightweight process** (on-demand helpers) |
-| **Silent 0 RPM & Sub-2000 RPM Fans** | Locked to 2400–3000+ RPM minimums | **0 RPM idle & smooth Direct-EC PWM curves** ([supported ECs only](#supported-hardware)) |
-| **Fan Curve Calibration** | Fixed coarse 10% gears | **Bi-directional RPM probing + cubic spline curves** |
+| **Silent 0 RPM & Sub-2000 RPM Fans** | Locked to 2400–3000+ RPM minimums | **0 RPM idle & smooth Direct-EC PWM curves** (supported ECs only) |
 | **Dynamic Thermal Guard** | None | **SmartBoost** (5s sustain, median filter, PROCHOT-aware) |
 | **External PROCHOT / ThrottleStop** | Conflicts or ignored | **Automatically adapts thresholds (`< 90°C`)** |
-| **Keyboard Off With Display** | Fixed 30s timeout only | **Zero-CPU `powrprof.dll` instant display-off sync** |
 | **Windows 11 UI & OSDs** | Heavy Electron/UWP shell | **Native Acrylic/Mica/Aero Blur + WinUI 3-style OSD & Media Flyout** |
 | **Feature Detection** | Often broken or hardcoded | **Dynamic hardware & audio capability probing** |
-| **In-Game Telemetry HUD** | None | **DWM HUD without game injection (ETW FPS, 1% lows)** |
 | **Open Source & Privacy** | Closed source, telemetry | **MIT License, zero telemetry, SHA-256 verified updates** |
 
 ---
@@ -44,16 +41,10 @@
 > [!TIP]
 > **Upgrading from PreySense?** Your settings (`preysense.json`), fan curves, startup task, and auto-updates carry over automatically.
 
-- **Fan fixes (new in 3.7.2)**: fan control no longer stops after saving a curve, and the fan level stays steady at a steady temperature.
-- **More translated texts, keyboard and screen reader support (new in 3.7.2)** in the app's windows.
-- **Automation rules in the app (new in 3.7.2)**: change the mode, fans, refresh rate, or keyboard light by power source, external display, time, or running app. Switch on **Show Advanced Settings** to see them.
-- **New commands (new in 3.7.2)**: `--safe-mode`, `--exit`, and `--status --json` for scripts.
-- **New logo**, also in the title bar of every window.
-- **Simpler settings**: search, and advanced settings that stay hidden until you switch on **Show Advanced Settings**.
-- **Ready-made fan curves**: Quiet, Balanced, and Cool.
-- **Mode/Turbo key actions**: max fans, microphone, overlay, keyboard light, show or hide the app, or open a program.
-- **Keyboard light off on battery**, and highlights that follow the Windows accent color.
-- **Fixes**: fans stuck after switching on Anti-Cheat Safe Mode, GPU fan curves on laptops whose firmware reports no GPU temperature, and a DTS crash that closed the app.
+- **Fan fixes**: fan control no longer stops after saving a curve, and the fan level stays steady at a steady temperature.
+- **Automation rules in the app**: change the mode, fans, refresh rate, or keyboard light by power source, external display, time, or running app. Switch on **Show Advanced Settings** to see them.
+- **New commands**: `--safe-mode`, `--exit`, and `--status --json` for scripts.
+- **More translated texts, keyboard and screen reader support** in the app's windows.
 
 See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/latest) for the full list.
 
@@ -66,7 +57,7 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
   <img src="pics/Fan-Curve.png" alt="Nitro-Controller Fan Curves and Direct-EC Control" width="440"/>
 </p>
 
-- **Compal Direct-EC PWM Control**: Unlocks smooth N-step PWM fan control, sub-2000 RPM quiet profiles, and true **0 RPM Silent Idle** on supported Compal ENE 8051 Acer ECs (e.g., Nitro 5 AN515-58), protected by thermal fail-safes and an on-demand out-of-process `FanGuard` watchdog.
+- **Compal Direct-EC PWM Control**: Unlocks smooth N-step PWM fan control, sub-2000 RPM quiet profiles, and true **0 RPM Silent Idle** on [supported Compal ENE 8051 Acer ECs](#direct-ec-fan-control-and-0-rpm), protected by thermal fail-safes and an on-demand out-of-process `FanGuard` watchdog.
 - **Bi-Directional Calibration & Cubic Splines**: Maps real physical RPM response from 0% to 100% duty (`FanCalibrationService`) and drives smooth, hunt-free curves via monotone cubic spline interpolation (`30°C–100°C`), ramp limiting, and PI anti-hunt tracking.
 - **Acoustic Fan Balancing (Cross-Cooling)**: Speeds up the slower fan and eases off the louder one across the shared heatpipes: more airflow at about the same noise.
 
@@ -94,7 +85,7 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 </p>
 
 - **DTS:X Ultra & TrueHarmony Audio**: Automatic detection and preset switching (including endpoint `APO4-*` profiles).
-- **Battery Health Limiter**: Hardware 80% charge cap on AC plus **One-Time 100% Charge** for travel (auto-reverts to 80% when full or unplugged).
+- **Battery Health Limiter**: Hardware 80% charge cap on AC plus **One-Time 100% Charge** for travel (auto-reverts to 80% when full or unplugged). Acer's firmware offers nothing in between.
 - **Auto Refresh Rate & LCD Overdrive**: Drops panel refresh rate to 60 Hz on battery, restores the highest rate on AC; toggles LCD Overdrive on supported panels.
 - **Acer OEM Debloater**: Disables heavy OEM services (such as `AcerCareCenterService`, `PredatorSenseService`, `AcerAgentService`) and can turn them back on.
 - **Per-Game Profiles**: Finds installed Steam, Epic, GOG, and Xbox games. Each game can have its own performance mode, fan mode, CPU and GPU settings, and keyboard light off, applied while it runs.
@@ -120,13 +111,18 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 | **GPUs** | NVIDIA GeForce GTX / RTX Laptop GPUs + Intel / AMD iGPUs |
 | **Languages** | English (`en-US`), Türkçe (`tr-TR`), 简体中文 (`zh-CN`), हिन्दी (`hi-IN`), Español (`es-ES`), Français (`fr-FR`) |
 
-"Recognized" means the app knows the model and probes what its firmware offers. It does not mean every feature was tested on it:
+"Recognized" means the app knows the model and probes what its firmware offers. It does not mean every feature was tested on it.
 
-| Level | Models |
+### Direct-EC Fan Control and 0 RPM
+
+| Series | Models (EC version) |
 | :--- | :--- |
-| **Tested on real hardware, including 0 RPM fans** | Nitro 5 `AN515-58` (board `Jimny_ADH`, EC 2.12) |
-| **0 RPM candidate, not yet tested by us; stays off until it passes a self-test on your laptop** | `AN515-45`, `AN515-55`, `AN515-57`, `AN515-58` (EC 2.10, 2.14), `AN517-54`, `AN517-55`, `AN16-51`, `ANV16-41`, `ANV16-71`, `PH315-55`, `PH317-56`, `PHN16-71`, `PHN16-72` (specific EC versions only) |
-| **Recognized; fans use Acer's own firmware interface, so no 0 RPM** | All other models above |
+| **Nitro 5** | `AN515-45` (1.11), `AN515-55` (2.05), `AN515-57` (1.18, 1.20), `AN515-58` (2.10, 2.12, 2.14), `AN517-54` (1.20), `AN517-55` (2.12) |
+| **Nitro 16** | `AN16-51` (1.05) |
+| **Nitro V 16** | `ANV16-41` (1.09), `ANV16-71` (1.08) |
+| **Predator Helios** | `PH315-55` (1.10), `PH317-56` (1.10), `PHN16-71` (1.15), `PHN16-72` (1.10) |
+
+The EC version must match. We tested it on the `AN515-58` with EC 2.12; everywhere else it stays off until your laptop passes the app's self-test. All other recognized models use Acer's own fan interface, without 0 RPM.
 
 Tried it on another model? Please [open an issue](https://github.com/Baran-sys/Nitro-Controller/issues) with your model, BIOS version, and what works.
 
@@ -150,31 +146,6 @@ Tried it on another model? Please [open an issue](https://github.com/Baran-sys/N
 
 ---
 
-## FAQ
-
-### Is there an open-source alternative to NitroSense or PredatorSense on Windows?
-Yes. Nitro-Controller covers performance modes, fan control, keyboard lighting, the battery charge limit, and GPU modes, depending on what your laptop's firmware offers.
-
-### Can I set a custom fan curve on an Acer Nitro 5?
-Yes. Each performance mode has its own CPU and GPU fan curve. It is tested on the Nitro 5 `AN515-58`. Other models are listed under [Supported Hardware](#supported-hardware).
-
-### Can the fans stop completely (0 RPM)?
-On supported embedded controllers, yes. It is confirmed on the `AN515-58` (EC 2.12). On other candidate models it stays off until your laptop passes a self-test, and the remaining models use Acer's own fan interface, which has no 0 RPM.
-
-### Can I limit battery charging to 80%?
-Yes, if your laptop's firmware supports it. There is also a one-time 100% charge for travel. Acer's firmware offers only 80% or 100%, nothing in between.
-
-### Is it safe with anti-cheat?
-No tool can promise that. Turn on **Anti-Cheat Safe Mode** before playing protected games. See [Anti-Cheat](#anti-cheat).
-
-### Does it work on Linux?
-No, it runs on Windows 10 and 11 (x64) only.
-
-### Is this an official Acer app?
-No. It is an independent project, not affiliated with Acer. Acer, Nitro, Predator, NitroSense, and PredatorSense are trademarks of Acer.
-
----
-
 ## Hotkeys & CLI
 
 | Shortcut / Command | Action |
@@ -183,17 +154,17 @@ No. It is an independent project, not affiliated with Acer. Acer, Nitro, Predato
 | **Nitro / Predator + `1`–`5`** | Switch performance mode (Eco / Quiet / Balanced / Performance / Turbo) |
 | **Nitro / Predator + `R`** | Toggle in-game HUD overlay |
 | `Ctrl+Shift+F5` | Switch to the next performance mode |
-| `NitroController.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Switch mode (works with or without the app running) |
-| `NitroController.exe --fan <auto\|max\|custom>` | Switch fan mode (`custom` needs the app running) |
-| `NitroController.exe --battery-limit <80\|100>` | Set battery charge cap (works with or without the app running) |
-| `NitroController.exe --rgb <on\|off>` / `--brightness <0..100>` | Keyboard light on/off or brightness (needs the app running) |
-| `NitroController.exe --safe-mode <on\|off>` | Switch Anti-Cheat Safe Mode (needs the app running) |
-| `NitroController.exe --status` / `--status --json` | Show the mode, fans, and temperatures (needs the app running) / the same as one line of JSON for scripts |
+| `NitroController.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Switch mode |
+| `NitroController.exe --fan <auto\|max\|custom>` | Switch fan mode |
+| `NitroController.exe --battery-limit <80\|100>` | Set battery charge cap |
+| `NitroController.exe --rgb <on\|off>` / `--brightness <0..100>` | Keyboard light on/off or brightness |
+| `NitroController.exe --safe-mode <on\|off>` | Switch Anti-Cheat Safe Mode |
+| `NitroController.exe --status` / `--status --json` | Show the mode, fans, and temperatures / the same as one line of JSON for scripts |
 | `NitroController.exe --exit` | Close the running app and return the fans to the firmware |
 | `NitroController.exe --help` | List the options |
 | `NitroController.exe --minimized` / `--apply-lighting` | Start in tray / apply saved RGB |
 
-Options can be combined. The exit code is 0 on success, 1 if a command failed, and 2 if the app had to be running but was not reachable.
+Options can be combined. `--mode`, `--fan auto`, `--fan max`, and `--battery-limit` also work when the app is closed. `--fan custom`, `--rgb`, `--brightness`, `--safe-mode`, `--status`, and `--exit` need the running app. The exit code is 0 on success, 1 if a command failed, and 2 if the app had to be running but was not reachable.
 
 ---
 
@@ -225,5 +196,7 @@ dotnet test NitroController.slnx -c Release
 
 Licensed under the **MIT License** — see [LICENSE](LICENSE).  
 Nitro-Controller started as a fork of [PreySense](https://github.com/hammadzaigham/PreySense) by Hammad Ahmed and is now developed separately.
+
+This is an independent project, not affiliated with Acer. Acer, Nitro, Predator, NitroSense, and PredatorSense are trademarks of Acer.
 
 Built with gratitude to the Acer hardware reverse-engineering community, LibreHardwareMonitor, PawnIO, and NVAPI contributors.
