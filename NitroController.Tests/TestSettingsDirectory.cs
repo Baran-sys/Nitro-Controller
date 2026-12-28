@@ -15,6 +15,8 @@ public sealed class TestSettingsDirectory
         _settingsDirectory = Path.Combine(Path.GetTempPath(), "NitroControllerTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_settingsDirectory);
         Directory.SetCurrentDirectory(_settingsDirectory);
+        // Fix the path now: opened first after Cleanup, it would leave a file next to the tests, which later runs would share.
+        _ = NitroController.Core.Configuration.ConfigurationService.Instance;
     }
 
     [AssemblyCleanup]
