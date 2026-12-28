@@ -594,6 +594,12 @@ namespace NitroController.Frontend.ViewModels
             }
         }
 
+        internal AutomationRulesViewModel CreateAutomationRules() => new(
+            AvailableSourceProfileNames,
+            AvailableRefreshRates.Where(rate => rate.EndsWith(" Hz", StringComparison.Ordinal)).ToArray(),
+            () => RefreshAutomationStatusSummary(
+                ConfigurationService.Instance.GetCurrent().General.AutomationRules?.Count ?? 0));
+
         private void SyncAutomationTimerState()
         {
             if (_disposed || !_isAutomationEnabled)

@@ -5,7 +5,7 @@ namespace NitroController.Mode;
 /// </summary>
 public enum FanOverrideReason
 {
-    /// <summary>Normal user fan curve (or Auto/Max profile target).</summary>
+    /// <summary>Normal user fan curve.</summary>
     Curve,
 
     /// <summary>Smart Boost / Anti-Throttle RPM floor raised the fan above the curve.</summary>
@@ -27,5 +27,11 @@ public enum FanOverrideReason
     EcStaleSafe,
 
     /// <summary>The curve asks for 0 RPM, but the laptop is too warm to stop the fans, so they turn slowly.</summary>
-    WarmIdle
+    WarmIdle,
+
+    /// <summary>The laptop's own fan control decides.</summary>
+    Auto,
+
+    /// <summary>The fans run at full speed, as chosen.</summary>
+    Max
 }

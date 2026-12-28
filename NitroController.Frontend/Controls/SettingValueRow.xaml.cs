@@ -188,7 +188,7 @@ namespace NitroController.Frontend.Controls
             }
             if (!TryParse(InnerValueBox.Text, out double parsed))
             {
-                if (AllowEmpty) SetCurrentValue(ValueProperty, double.NaN);
+                // An empty box means "no limit", so a typo must bring the last value back instead of clearing it.
                 SyncTextFromValue();
                 return;
             }

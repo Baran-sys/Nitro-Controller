@@ -1,0 +1,72 @@
+<Window Style="{DynamicResource AppWindowRenderingStyle}" x:Class="NitroController.Frontend.Views.AutomationWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:NitroController.Frontend.Controls"
+        Title="Nitro-Controller • Automation Rules" Width="500" SizeToContent="Height" MaxHeight="700"
+        WindowStartupLocation="CenterOwner" Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="{StaticResource AppFontFamily}" ResizeMode="NoResize">
+    <Border Style="{DynamicResource AppWindowShellStyle}">
+        <StackPanel>
+            <controls:WindowTitleBar Title="Automation Rules"/>
+            <StackPanel Margin="{StaticResource WindowContentMargin}">
+                <TextBlock Text="A rule runs once, each time its condition starts." TextWrapping="Wrap" FontSize="11"
+                           Margin="4,0,4,8" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}">
+                    <StackPanel>
+                        <TextBlock Text="No rules yet." FontSize="12" Margin="4,6" Foreground="{DynamicResource TextSecondaryBrush}"
+                                   Visibility="{Binding HasNoRules, Converter={StaticResource BoolToVis}}"/>
+                        <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="RuleList" ItemsSource="{Binding Rules}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="4,3">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="{Binding Text}" TextWrapping="Wrap" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                            <Button Grid.Column="1" Height="28" Content="{Binding Source=Remove, Converter={StaticResource TranslateConverter}}" Style="{StaticResource WindowFooterButtonStyle}"
+                                                    Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <controls:RectangularSwitch Grid.Column="2" VerticalAlignment="Center"
+                                                    AutomationProperties.Name="{Binding Text}" IsChecked="{Binding IsEnabled, Mode=TwoWay}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}">
+                    <StackPanel>
+                        <controls:SettingDropdownRow x:Name="RowTrigger" Title="When" DropdownWidth="220"
+                            ItemsSource="{Binding TriggerNames}" SelectedItem="{Binding SelectedTrigger, Mode=TwoWay}"/>
+                        <DockPanel Margin="{DynamicResource StandardRowMargin}" LastChildFill="False"
+                                   Visibility="{Binding NeedsTime, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="Start and end time" Style="{DynamicResource SettingLabelStyle}" VerticalAlignment="Center"/>
+                            <TextBox x:Name="TimeToBox" DockPanel.Dock="Right" Width="70" Height="28" MaxLength="5" Style="{StaticResource CompactValueTextBoxStyle}" VerticalContentAlignment="Center"
+                                     AutomationProperties.Name="End time" Text="{Binding TimeTo, UpdateSourceTrigger=PropertyChanged}"/>
+                            <TextBlock DockPanel.Dock="Right" Text="–" Margin="8,0" VerticalAlignment="Center"/>
+                            <TextBox DockPanel.Dock="Right" Width="70" Height="28" MaxLength="5" Style="{StaticResource CompactValueTextBoxStyle}" VerticalContentAlignment="Center"
+                                     AutomationProperties.Name="Start time" Text="{Binding TimeFrom, UpdateSourceTrigger=PropertyChanged}"/>
+                        </DockPanel>
+                        <DockPanel Margin="{DynamicResource StandardRowMargin}" LastChildFill="False"
+                                   Visibility="{Binding NeedsApp, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="App file name" Style="{DynamicResource SettingLabelStyle}" VerticalAlignment="Center"/>
+                            <TextBox x:Name="AppBox" DockPanel.Dock="Right" Width="220" Height="28" Style="{StaticResource CompactValueTextBoxStyle}" VerticalContentAlignment="Center"
+                                     AutomationProperties.Name="App file name" Text="{Binding AppName, UpdateSourceTrigger=PropertyChanged}"/>
+                        </DockPanel>
+                        <controls:SettingDropdownRow x:Name="RowAction" Title="Change" DropdownWidth="220"
+                            ItemsSource="{Binding ActionNames}" SelectedItem="{Binding SelectedAction, Mode=TwoWay}"/>
+                        <controls:SettingDropdownRow x:Name="RowValue" Title="To" DropdownWidth="220"
+                            ItemsSource="{Binding ActionValues}" SelectedItem="{Binding SelectedValue, Mode=TwoWay}"/>
+                        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="11" Margin="4,4,4,0"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </Border>
+                <UniformGrid Columns="1" Margin="0,4,0,0">
+                    <Button x:Name="AddButton" Content="Add Rule" Command="{Binding AddCommand}" Style="{StaticResource WindowFooterButtonStyle}"/>
+                </UniformGrid>
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

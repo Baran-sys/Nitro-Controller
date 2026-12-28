@@ -108,6 +108,13 @@ public sealed class SimpleSettingsTests
                 auto.IsChecked = true;
                 CollectionAssert.AreEqual(own, curve.Temperatures.ToArray(), "The user's own curve must come back.");
                 Assert.IsFalse(cool.IsChecked);
+
+                custom.IsChecked = true;
+                curve.SelectedIndex = 1;
+                curve.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(window)!, 0, System.Windows.Input.Key.Delete) { RoutedEvent = UIElement.KeyDownEvent });
+                CollectionAssert.AreEqual(own.Where((_, i) => i != 1).ToArray(), curve.Temperatures.ToArray(), "Delete removes the selected point.");
+                Assert.AreEqual(-1, curve.SelectedIndex);
             }
             finally { window.Close(); }
         });
@@ -303,6 +310,45 @@ public sealed class SimpleSettingsTests
     }
 
     // Set NITRO_SNAPSHOT_DIR to look at the windows.
+    [TestMethod]
+    public void AutomationWindow_AddsChangesAndRemovesARule() => RunIsolated(nameof(AutomationWindow_AddsChangesAndRemovesARule), () =>
+    {
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        var model = new NitroController.Frontend.ViewModels.AutomationRulesViewModel(["Quiet", "Balanced", "Turbo"], ["144 Hz", "60 Hz"], () => { });
+        var window = new AutomationWindow { DataContext = model, Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var app = (TextBox)window.FindName("AppBox");
+            Assert.IsFalse(app.IsVisible);
+            ((SettingDropdownRow)window.FindName("RowTrigger")).SelectedItem = "App running";
+            ((SettingDropdownRow)window.FindName("RowAction")).SelectedItem = "Refresh Rate";
+            window.UpdateLayout();
+            Assert.IsTrue(app.IsVisible);
+            Assert.AreEqual("144 Hz", ((SettingDropdownRow)window.FindName("RowValue")).SelectedItem, "A new kind of change needs a valid value at once.");
+
+            app.Text = "game.exe";
+            var add = (Button)window.FindName("AddButton");
+            add.Command.Execute(null);
+            model.SelectedTrigger = "Time of day";
+            model.SelectedAction = "Performance Mode";
+            add.Command.Execute(null);
+            window.UpdateLayout();
+            Assert.HasCount(2, model.Rules);
+            StringAssert.StartsWith(model.Rules[0].Text, "Uygulama çalışırken (game.exe) → ");
+            StringAssert.EndsWith(model.Rules[0].Text, ": 144 Hz");
+            Snapshot(window, "automation");
+
+            model.Rules[0].IsEnabled = false;
+            model.RemoveCommand.Execute(model.Rules[1]);
+            var saved = NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AutomationRules;
+            Assert.HasCount(1, saved);
+            Assert.IsFalse(saved[0].Enabled);
+        }
+        finally { window.Close(); }
+    });
+
     private static void Snapshot(Window window, string name)
     {
         if (Environment.GetEnvironmentVariable("NITRO_SNAPSHOT_DIR") is not { Length: > 0 } dir) return;

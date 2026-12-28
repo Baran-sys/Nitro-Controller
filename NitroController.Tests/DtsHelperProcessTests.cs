@@ -7,6 +7,15 @@ namespace NitroController.Tests;
 [TestClass]
 public sealed class DtsHelperProcessTests
 {
+    [TestMethod]
+    [DataRow(@"C:\Apps\NitroController.exe", "NitroController", true)]
+    [DataRow(@"C:\Downloads\NitroController (1).exe", "NitroController", true)]
+    [DataRow(@"C:\dotnet\dotnet.exe", "NitroController", false)]
+    [DataRow(@"C:\x\testhost.exe", "testhost", false)]
+    [DataRow(null, "NitroController", false)]
+    public void TheApp_IsKnownByItsAssembly_NotItsFileName(string? exe, string? assembly, bool expected) =>
+        Assert.AreEqual(expected, DtsHelperProcess.IsApp(exe, assembly));
+
     private static DtsHelperProcess.Reply? RunCmd(string command, double seconds = 10) =>
         DtsHelperProcess.Run(new ProcessStartInfo("cmd.exe", "/c " + command), TimeSpan.FromSeconds(seconds));
 

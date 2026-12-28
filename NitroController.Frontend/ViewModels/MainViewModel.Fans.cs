@@ -192,6 +192,8 @@ public partial class MainViewModel
         FanOverrideReason.SensorFailsafe => "Sensor Failsafe",
         FanOverrideReason.EcStaleSafe => "EC Contention Safe",
         FanOverrideReason.WarmIdle => "Too Warm for 0 RPM",
+        FanOverrideReason.Auto => "Auto",
+        FanOverrideReason.Max => "Max",
         _ => reason.ToString()
     };
 
@@ -1710,6 +1712,9 @@ public partial class MainViewModel
         return desiredFloorRpm <= 0 && currentRpm <= minRpm + 100.0;
     }
 
+    private const int SoftReleaseMaxCpuTempC = 75;
+    private const int SoftReleaseMaxGpuTempC = 68;
+
     private bool TryStepAutoSoftRelease(
         HardwareTelemetry telemetry,
         FanCalibrationData? cal,
@@ -1718,6 +1723,13 @@ public partial class MainViewModel
     {
         if (_runningFanProfile == null || !_fanOverrideActive || _runningFanProfile.RampDownSeconds <= 0)
             return false;
+
+        // The quiet way down is for a cool laptop. A hot one goes to the EC's own control at once.
+        if (telemetry.CpuTemp >= SoftReleaseMaxCpuTempC || telemetry.GpuTemp >= SoftReleaseMaxGpuTempC)
+        {
+            ResetAutoSoftReleaseState();
+            return false;
+        }
 
         bool useDirectEc = _runningFanProfile.UseDirectEcFanControl && _hw.IsDirectEcFanControlSupported;
         int minCpuRpm = FanCurveFollower.ResolveEffectiveMinRpm(_runningFanProfile.MinRpmFloor, cal?.Cpu, useDirectEc);
@@ -2183,8 +2195,20 @@ public partial class MainViewModel
         return false;
     }
 
+    /// <summary>Only a curve sets the rule itself, so without this the window would keep the last one in Auto and Max.</summary>
+    private void ShowRuleWithoutCurveLocked(FanControlMode controlMode)
+    {
+        if (controlMode is not (FanControlMode.Auto or FanControlMode.Max) || _sensorLossFailsafeActive) return;
+        SetActiveFanOverrideReasonLocked(
+            _fanFollower.EmergencyActive ? FanOverrideReason.Emergency
+            : _autoAntiThrottleActive ? FanOverrideReason.AntiThrottle
+            : controlMode == FanControlMode.Max ? FanOverrideReason.Max
+            : FanOverrideReason.Auto);
+    }
+
     private void LogDiagnosticSample(byte mode, FanControlMode controlMode, HardwareTelemetry telemetry, FanCalibrationData? cal)
     {
+        ShowRuleWithoutCurveLocked(controlMode);
         if (!FanDiagnosticLogger.Shared.Enabled || telemetry.CpuTemp <= 0)
             return;
 

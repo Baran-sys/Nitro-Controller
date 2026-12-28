@@ -65,4 +65,16 @@ public class BatteryReadingTests
         Assert.IsTrue(unknownFull.HasBattery);
         Assert.IsNull(unknownFull.HealthPercent);
     }
+
+    [TestMethod]
+    public void HealthSummary_UsesOneNumberStyle()
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new("tr-TR");
+            Assert.AreEqual("Health: 85.0% (48.9 / 57.5 Wh)", BatteryHealthReader.Compute(57500, 48900, 0).FormatSummary());
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
 }

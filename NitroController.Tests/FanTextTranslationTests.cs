@@ -32,8 +32,12 @@ public class FanTextTranslationTests
         vm.RefreshLocalizedText();
         string automation = vm.AutomationStatusSummary;
         string modeKey = vm.ModeKeyBindingSummary;
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
         LocalizationService.SetLanguage("tr-TR", persist: false);
         vm.RefreshLocalizedText();
+        CollectionAssert.IsSubsetOf(new[] { nameof(vm.OneTimeFullChargeActionText), nameof(vm.LearnModeKeyActionText),
+            nameof(vm.ModeKeyProgramSummary) }, raised);
         Assert.AreEqual("Başlat", vm.BatteryCalibrationActionText);
         Assert.AreNotEqual(automation, vm.AutomationStatusSummary);
         Assert.AreNotEqual(modeKey, vm.ModeKeyBindingSummary);
