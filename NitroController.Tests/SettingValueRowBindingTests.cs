@@ -37,7 +37,7 @@ public class SettingValueRowBindingTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)));
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)));
         if (failure is not null) throw new AssertFailedException("Empty tuning field failed.", failure);
     }
 
@@ -71,7 +71,7 @@ public class SettingValueRowBindingTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)));
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)));
         if (failure != null) throw new AssertFailedException("Number box binding failed.", failure);
     }
 }

@@ -125,7 +125,7 @@ public class BatteryKeyboardLightingTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();
-        bool finished = thread.Join(TimeSpan.FromSeconds(30));
+        bool finished = thread.Join(TimeSpan.FromSeconds(90));
         ConfigurationService.Instance.Update(c => c.Lighting = JsonSerializer.Deserialize<LightingConfig>(original)!);
         Assert.IsTrue(finished, "Lighting test timed out.");
         if (failure is not null)

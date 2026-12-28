@@ -31,7 +31,7 @@ public class LcdOverdriveRequestTests
             vm.IsLcdOverdriveEnabled = false;
             await Task.Delay(50);
             hardware.ReleaseFirst.Set();
-            for (int i = 0; i < 200 && requests.IsBusy; i++) await Task.Delay(10);
+            await Eventually.WaitAsync(() => !requests.IsBusy);
 
             CollectionAssert.AreEqual(new[] { true, false }, hardware.Completed);
         }

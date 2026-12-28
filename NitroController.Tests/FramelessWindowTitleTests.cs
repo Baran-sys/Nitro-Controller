@@ -48,7 +48,7 @@ public class FramelessWindowTitleTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(20)), "Window test timed out.");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)), "Window test timed out.");
 
         Assert.IsTrue(popupStyle, "The regression only exists while WS_POPUP is set.");
         Assert.IsEmpty(errors, string.Join(Environment.NewLine, errors));

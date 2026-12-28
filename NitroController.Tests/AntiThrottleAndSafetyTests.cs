@@ -371,8 +371,7 @@ public class AntiThrottleAndSafetyTests
         vm.ResumeReapplyDelaysMs = [15, 45];
 
         vm.ScheduleStaggeredResumeReapply();
-        for (int i = 0; i < 40 && hw.Calls.FindAll(c => c == "mode:0").Count < 2; i++)
-            await Task.Delay(25);
+        await Eventually.WaitAsync(() => hw.Calls.ToArray().Count(c => c == "mode:0") >= 2);
 
         int powerReapplies = hw.Calls.FindAll(c => c == "power:0x01").Count;
         Assert.AreEqual(2, powerReapplies);

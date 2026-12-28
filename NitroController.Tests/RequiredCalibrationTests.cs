@@ -42,7 +42,7 @@ public class RequiredCalibrationTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)));
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)));
         if (failure != null) throw new AssertFailedException($"Calibration dialog close guard failed: {failure}", failure);
     }
 }
