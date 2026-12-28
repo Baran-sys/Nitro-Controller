@@ -96,6 +96,19 @@ public class FanGuardWatchdogTests
     }
 
     [TestMethod]
+    public async Task Host_WaitsForAPipeThatWindowsStillHolds()
+    {
+        var children = new List<FakeChild>();
+        using var host = CreateHost(children, connectTimeoutMs: 30_000);
+        host.RespawnDelayMs = _ => 60_000;
+        var old = new NamedPipeServerStream(host.PipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var release = Task.Run(async () => { await Task.Delay(60); old.Dispose(); });
+
+        Assert.IsTrue(Start(host), "The fans must not wait for the next scheduled try.");
+        await release;
+    }
+
+    [TestMethod]
     public async Task Host_StopCancelsAScheduledRespawn()
     {
         var children = new List<FakeChild>();
