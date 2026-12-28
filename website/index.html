@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nitro-Controller: NitroSense Alternative &amp; Acer Fan Control</title>
+<meta name="description" content="Free, open-source NitroSense alternative for Windows. Fan curves, power modes, GPU mode and keyboard light on Acer Nitro and Predator. 0 RPM fans on supported models.">
+<link rel="canonical" href="https://baran-sys.github.io/Nitro-Controller/">
+<link rel="alternate" hreflang="en" href="https://baran-sys.github.io/Nitro-Controller/">
+<link rel="alternate" hreflang="tr" href="https://baran-sys.github.io/Nitro-Controller/tr/">
+<link rel="alternate" hreflang="x-default" href="https://baran-sys.github.io/Nitro-Controller/">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+<script src="reveal.js" defer></script>
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0e1013" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Nitro-Controller">
+<meta property="og:title" content="Nitro-Controller: open-source NitroSense alternative">
+<meta property="og:description" content="Fan curves, power modes, GPU mode and keyboard light for Acer Nitro and Predator laptops. Free, for Windows 10 and 11.">
+<meta property="og:url" content="https://baran-sys.github.io/Nitro-Controller/">
+<meta property="og:image" content="https://baran-sys.github.io/Nitro-Controller/images/social-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Nitro-Controller logo next to the app's main window">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="tr_TR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://baran-sys.github.io/Nitro-Controller/#app",
+      "name": "Nitro-Controller",
+      "description": "Free, open-source NitroSense alternative for Windows. Fan curves, power modes, GPU mode and keyboard light on Acer Nitro and Predator. 0 RPM fans on supported models.",
+      "url": "https://baran-sys.github.io/Nitro-Controller/",
+      "image": "https://baran-sys.github.io/Nitro-Controller/images/logo-256.png",
+      "screenshot": "https://baran-sys.github.io/Nitro-Controller/images/dashboard.webp",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Windows 10, Windows 11",
+      "downloadUrl": "https://github.com/Baran-sys/Nitro-Controller/releases/latest",
+      "sameAs": "https://github.com/Baran-sys/Nitro-Controller",
+      "license": "https://github.com/Baran-sys/Nitro-Controller/blob/main/LICENSE",
+      "isAccessibleForFree": true,
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      }
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://baran-sys.github.io/Nitro-Controller/#faq",
+      "url": "https://baran-sys.github.io/Nitro-Controller/",
+      "inLanguage": "en",
+      "about": {
+        "@id": "https://baran-sys.github.io/Nitro-Controller/#app"
+      },
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Why do the fans on my Nitro never stop?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Acer's factory settings rarely let them. On the AN515-58 with EC 2.12, for example, the CPU fan starts at 45 °C in Balanced mode and stops only after the CPU cools to 32 °C. In normal use it almost never gets that cool, so the fan keeps running at 1,800 RPM or more."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How do I turn on 0 RPM?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "On a supported model, open Fans, choose Custom and run Calibrate Fans. Then set Idle Fan Behavior to \"0 RPM (Fan Stop)\" under Idle & Noise and press Apply. The fans stop while the laptop is cool and start again as it warms up. If it gets too hot, the app overrides your settings and speeds them up. In sleep and when you close the app, the fans go back to Acer's automatic mode."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it collect data?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No, there is no telemetry. The app contacts GitHub to look for a new version when it starts, and to download the PawnIO driver if you choose to install it."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="images/logo-64.png" width="32" height="32" alt="">Nitro-Controller</a>
+    <nav aria-label="Page sections">
+      <a href="#features">Features</a>
+      <a href="#laptops">Laptops</a>
+      <a href="#limits">Limits</a>
+      <a href="#install">Install</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="lang" href="tr/" lang="tr" hreflang="tr">Türkçe</a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <div class="wrap intro">
+    <div>
+      <h1>Control your Acer Nitro or Predator without NitroSense</h1>
+      <p class="lead">Nitro-Controller is a free, open-source Windows app for fans, power modes, GPU mode and keyboard light. On <a href="#laptops">supported models</a> it can also stop the fans completely.</p>
+      <p class="actions">
+        <a class="button" href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">Download latest release</a>
+        <a href="https://github.com/Baran-sys/Nitro-Controller">Source code on GitHub</a>
+      </p>
+      <p class="small">Windows 10 and 11, 64-bit. MIT license. Not made by Acer.</p>
+    </div>
+    <div class="shot">
+      <img src="images/dashboard.webp" width="569" height="441" alt="Main window: buttons for Quiet, Balanced, Performance and Turbo, for the GPU mode and for the screen refresh rate, with live temperature and fan speed.">
+    </div>
+  </div>
+
+  <section id="features" aria-labelledby="features-title">
+    <div class="wrap">
+      <h2 id="features-title">What it controls</h2>
+      <p>The app checks what your laptop's firmware offers, so some of these may be missing on your model.</p>
+
+      <div class="pair">
+        <div class="shot"><img src="images/fan-curve.webp" width="619" height="652" loading="lazy" alt="Fan window with a custom CPU fan curve: the fan stays at 0% up to 60 °C and rises to 87% at 94 °C."></div>
+        <div>
+          <h3>Fans</h3>
+          <p>Each power mode has its own setting: automatic, maximum, or a custom curve for the CPU fan and the GPU fan.</p>
+          <ul>
+            <li>Start from a ready-made curve (Quiet, Balanced or Cool) or set the points yourself. Double-click to add one.</li>
+            <li>Test a curve for 10 seconds before you keep it.</li>
+            <li>Calibration measures the real speed of your fans, so the curve matches your laptop.</li>
+            <li>On supported models, fans can run slower than Acer's own control allows, or stop at 0 RPM. The GPU fan can stay off while only the CPU is warm.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="pair">
+        <div class="shot"><img src="images/tuning.webp" width="569" height="596" loading="lazy" alt="Tuning window with CPU boost, power mode, and the CPU power limits PL1 and PL2."></div>
+        <div>
+          <h3>Power modes and tuning</h3>
+          <p>Switch between Eco, Quiet, Balanced, Performance and Turbo in the app or with the Nitro key and a number.</p>
+          <ul>
+            <li>CPU power limits on Intel processors, with the optional PawnIO driver.</li>
+            <li>GPU core and memory clock offsets, and a frequency ceiling.</li>
+            <li>Profiles that switch mode, fans and lighting when a game starts.</li>
+            <li>Automation rules that change the mode or the fans by themselves, for example on battery.</li>
+          </ul>
+          <h3>GPU mode</h3>
+          <p>Choose between automatic switching, the integrated GPU only, and the NVIDIA GPU only. "dGPU Only" needs a restart.</p>
+        </div>
+      </div>
+
+      <div class="pair">
+        <div class="shot"><img src="images/lighting.webp" width="625" height="727" loading="lazy" alt="Lighting window with switches for turning the light off with the display or on battery, a brightness slider and a color wheel."></div>
+        <div>
+          <h3>Keyboard light</h3>
+          <p>Colors per zone, brightness, and the effects Static, Breathing, Wave, Zoom and Neon. The light can go off together with the display, or whenever you run on battery.</p>
+          <h3>Battery and screen</h3>
+          <ul>
+            <li>Stop charging at 80%, with a one-time 100% charge for travel. Acer's firmware offers nothing in between.</li>
+            <li>Drop the screen to 60 Hz on battery and go back to the full rate when plugged in.</li>
+            <li>Turn LCD Overdrive on or off, if the panel has it.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="hud">
+        <h3>In-game overlay</h3>
+        <p>Temperatures, clocks, fan speed, power, FPS and 1% lows on top of your game. It is a normal Windows layer and does not inject anything into the game.</p>
+        <div class="shot wide"><img src="images/overlay.webp" width="740" height="95" loading="lazy" alt="Overlay bar with load, temperature, voltage, clock, power and memory for the CPU and GPU."></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="laptops" aria-labelledby="laptops-title">
+    <div class="wrap">
+      <h2 id="laptops-title">Supported laptops</h2>
+      <table>
+        <caption>Recognized models</caption>
+        <tbody>
+          <tr><th scope="row">Acer Nitro</th><td>Nitro 5 (AN515), Nitro 16 (AN16), Nitro 17 (AN17), Nitro V 15 (ANV15), Nitro V 16 (ANV16, ANV16S), Nitro Lite (NL16)</td></tr>
+          <tr><th scope="row">Acer Predator</th><td>Predator Helios (PH315, PH317, PH717, PH16, PH18, PHN16, PHN16S)</td></tr>
+          <tr><th scope="row">CPU</th><td>Intel Core 10th to 14th Gen, Core Ultra, AMD Ryzen Mobile</td></tr>
+          <tr><th scope="row">GPU</th><td>NVIDIA GeForce GTX and RTX laptop GPUs, with Intel or AMD integrated graphics</td></tr>
+        </tbody>
+      </table>
+
+      <table>
+        <caption>Direct EC fan control and 0 RPM</caption>
+        <tbody>
+          <tr><th scope="row">Nitro 5</th><td>AN515-45 (EC 1.11), AN515-55 (2.05), AN515-57 (1.18, 1.20), AN515-58 (2.10, 2.12, 2.14), AN517-54 (1.20), AN517-55 (2.12)</td></tr>
+          <tr><th scope="row">Nitro 16</th><td>AN16-51 (EC 1.05)</td></tr>
+          <tr><th scope="row">Nitro V 16</th><td>ANV16-41 (EC 1.09), ANV16-71 (1.08)</td></tr>
+          <tr><th scope="row">Predator Helios</th><td>PH315-55 (EC 1.10), PH317-56 (1.10), PHN16-71 (1.15), PHN16-72 (1.10)</td></tr>
+        </tbody>
+      </table>
+      <p>On these models the app can control the fans directly, below Acer's own minimum speed and down to 0 RPM. The EC version must match. We tested it on the AN515-58 with EC 2.12; everywhere else it stays off until your laptop passes the app's self-test. All other recognized models use Acer's own fan interface, without 0 RPM.</p>
+      <p>Tried it on another model? <a href="https://github.com/Baran-sys/Nitro-Controller/issues">Open an issue</a> with your model, BIOS version and what works.</p>
+    </div>
+  </section>
+
+  <section id="limits" aria-labelledby="limits-title">
+    <div class="wrap">
+      <h2 id="limits-title">Know this before you install</h2>
+      <ul class="limits">
+        <li><strong>The exe is not code-signed.</strong> Windows SmartScreen may warn you when you start it. Every release lists SHA-256 checksums, so you can <a href="#install">check your download</a>, and you can build the app from source.</li>
+        <li><strong>It needs administrator rights.</strong> Windows allows access to the fan and power hardware only with them.</li>
+        <li><strong>Some features use kernel drivers.</strong> Direct fan control, 0 RPM and CPU power limits need them. An anti-cheat may block such drivers or refuse to start a game; FACEIT is known to block PawnIO. Turn on Anti-Cheat Safe Mode before protected games. It unloads the drivers, and those features are off while it is on. No tool can promise that it will never be flagged.</li>
+        <li><strong>Not every model has been tested.</strong> Features depend on your laptop's firmware, so expect differences.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="install" aria-labelledby="install-title">
+    <div class="wrap">
+      <h2 id="install-title">Install</h2>
+      <ol>
+        <li>Download <code>NitroController.exe</code> from the <a href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">latest release</a>. It is a single file and needs no .NET installation.</li>
+        <li>Optional: check the file. Run this in PowerShell in your download folder and compare the result with <code>SHA256SUMS</code> on the release page. Upper and lower case do not matter.
+          <pre><code>Get-FileHash .\NitroController.exe</code></pre></li>
+        <li>Run it as administrator.</li>
+        <li>Optional: accept the PawnIO prompt if you want CPU power limits.</li>
+        <li>Recommended: in Settings, switch on Show Advanced Settings and turn off Acer Services. This stops Acer's background services.</li>
+      </ol>
+      <p>There is also a smaller <code>NitroController-FrameworkDependent.exe</code> for PCs that already have the .NET 10 Desktop Runtime.</p>
+    </div>
+  </section>
+
+  <section id="faq" aria-labelledby="faq-title">
+    <div class="wrap faq">
+      <h2 id="faq-title">Questions and answers</h2>
+      <div>
+        <h3>Why do the fans on my Nitro never stop?</h3>
+        <p>Acer's factory settings rarely let them. On the AN515-58 with EC 2.12, for example, the CPU fan starts at 45 °C in Balanced mode and stops only after the CPU cools to 32 °C. In normal use it almost never gets that cool, so the fan keeps running at 1,800 RPM or more.</p>
+      </div>
+      <div>
+        <h3>How do I turn on 0 RPM?</h3>
+        <p>On a <a href="#laptops">supported model</a>, open Fans, choose Custom and run Calibrate Fans. Then set Idle Fan Behavior to "0 RPM (Fan Stop)" under Idle &amp; Noise and press Apply. The fans stop while the laptop is cool and start again as it warms up. If it gets too hot, the app overrides your settings and speeds them up. In sleep and when you close the app, the fans go back to Acer's automatic mode.</p>
+      </div>
+      <div>
+        <h3>Does it collect data?</h3>
+        <p>No, there is no telemetry. The app contacts GitHub to look for a new version when it starts, and to download the PawnIO driver if you choose to install it.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/Baran-sys/Nitro-Controller">GitHub</a> · <a href="https://github.com/Baran-sys/Nitro-Controller/issues">Report a problem</a> · <a href="https://github.com/Baran-sys/Nitro-Controller/blob/main/LICENSE">MIT license</a></p>
+    <p>Nitro-Controller started as a fork of <a href="https://github.com/hammadzaigham/PreySense">PreySense</a> by Hammad Ahmed and is now developed separately.</p>
+    <p>Acer, Nitro, Predator, NitroSense and PredatorSense are trademarks of Acer. This page uses no cookies and no trackers.</p>
+  </div>
+</footer>
+</body>
+</html>
