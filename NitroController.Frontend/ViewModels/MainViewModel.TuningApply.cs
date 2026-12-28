@@ -195,9 +195,10 @@ public partial class MainViewModel
         // Limits saved with another CPU or an older driver must not block every mode change.
         bool applyCpu = profile.ApplyCpuLimits && !AreCpuLimitsUnsupported;
         bool applyGpu = profile.ApplyGpuLimits && IsGpuProfileTuningAvailable && !IsGpuProfileWriteUnsupported;
+        bool gpuLimitsWereOn = HasMode(_gpuLimitsWrittenModes, mode);
         if (!applyCpu && !applyGpu)
         {
-            if (!_hw.SetPowerMode(mode))
+            if (!SelectModeWithOwnGpuLimits(mode, tuning, gpuLimitsWereOn) && !_hw.SetPowerMode(mode))
                 return new(false, "Could not switch Acer mode.");
             ApplyGpuClocksForProfile(profile);
             var cleared = RestoreStaticCpuLimits(tuning);
@@ -214,7 +215,7 @@ public partial class MainViewModel
             return new(true, cleared.Success ? "Acer mode selected." : cleared.Status);
         }
         // GPU apply switches Acer mode itself; CPU/PROCHOT-only restores must switch first.
-        if (!applyGpu && !_hw.SetPowerMode(mode))
+        if (!applyGpu && !SelectModeWithOwnGpuLimits(mode, tuning, gpuLimitsWereOn) && !_hw.SetPowerMode(mode))
             return new(false, "Could not switch Acer mode.");
         var tuningResult = ExecuteDriverTuning(new(mode,
             profile.CpuPl1Watts ?? 0, profile.CpuPl2Watts ?? 0, profile.TauSeconds ?? 0,
@@ -222,6 +223,7 @@ public partial class MainViewModel
             prochot, applyCpu, applyGpu));
         if (tuningResult.Success && !applyCpu && RestoreStaticCpuLimits(tuning) is { Success: false } notCleared)
             tuningResult = new(true, notCleared.Status);
+        if (tuningResult.Success && applyGpu) _gpuLimitsWrittenModes |= 1 << mode;
         if (tuningResult.Success) ApplyGpuClocksForProfile(profile);
         return tuningResult;
     }
@@ -366,12 +368,22 @@ public partial class MainViewModel
         try
         {
             AppLogger.Log($"[Tuning] Apply mode=0x{mode:X2} CPU={(applyCpuLimits ? $"{pl1}/{pl2}/τ{tau}" : "off")} GPU={(applyGpuLimits ? $"Δ{offsets.DeltaWatts}/DB{offsets.DynamicBoostWatts}/CP{offsets.PlatformOffsetWatts}" : (applyGpuClockLock ? $"LockCeiling{gpuFrequencyCeilingMhz}MHz/{gpuClockLockWatts}W" : "off"))} Clocks={(applyGpuClocks ? $"{gpuCoreClock}/{gpuMemoryClock}" : "off")}");
+            bool modeSelected = false;
+            if (!restoreMsrToStaticFloor)
+            {
+                (var released, modeSelected) = await Task.Run(() =>
+                    ReleaseSwitchedOffLimits(mode, applyCpuLimits, applyGpuLimits, applyProchotOffset));
+                if (!released.Success) throw new InvalidOperationException(released.Status);
+            }
             if (applyCpuLimits || applyGpuLimits || applyProchotOffset)
             {
                 var applied = await Task.Run(() => ExecuteDriverTuning(new(mode, pl1, pl2, tau, offsets,
                     applyProchotOffset ? prochotOffsetCelsius : null, applyCpuLimits, applyGpuLimits, restoreMsrToStaticFloor)));
                 if (!applied.Success) throw new InvalidOperationException(applied.Status);
                 OwnCpuLimitUntouched = applied.OwnCpuLimitUntouched;
+                if (applyCpuLimits) _cpuLimitsWrittenModes |= 1 << mode;
+                // Reset writes the laptop's own GPU limits, so nothing is left to undo.
+                if (applyGpuLimits) _gpuLimitsWrittenModes = persistApplySwitches ? _gpuLimitsWrittenModes | 1 << mode : _gpuLimitsWrittenModes & ~(1 << mode);
             }
             if (IsGpuClockTuningAvailable)
             {
@@ -404,7 +416,7 @@ public partial class MainViewModel
             ActivePowerMode = await Task.Run(() => _hw.CurrentPowerMode);
             UpdateModeName(ActivePowerMode);
             NotifyModeSelectionsChanged();
-            await RestoreFansAfterTuningAsync(applyGpuLimits, modeBefore);
+            await RestoreFansAfterTuningAsync(applyGpuLimits || modeSelected, modeBefore);
             bool boostOk = await ApplyCpuBoostForModeAsync(mode);
             if (persist)
             {
