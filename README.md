@@ -2,7 +2,7 @@
 
 # Nitro-Controller
 
-### Open-Source NitroSense & PredatorSense Alternative for Windows
+### Acer Laptop Fan Control: Open-Source NitroSense & PredatorSense Alternative for Windows
 
 [![Latest Release](https://img.shields.io/github/v/release/Baran-sys/Nitro-Controller?style=for-the-badge&color=00A8E8&label=Release)](https://github.com/Baran-sys/Nitro-Controller/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Baran-sys/Nitro-Controller/total?style=for-the-badge&color=2EA043)](https://github.com/Baran-sys/Nitro-Controller/releases)
