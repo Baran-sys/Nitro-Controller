@@ -227,7 +227,7 @@ public partial class MainViewModel
             if (!string.IsNullOrWhiteSpace(game.FanControlModeOverride)
                 && !string.Equals(game.FanControlModeOverride, "Default", StringComparison.OrdinalIgnoreCase))
             {
-                await ApplyQuickFanModeAsync(game.FanControlModeOverride);
+                await ApplyFanModeToActiveModeAsync(game.FanControlModeOverride);
             }
             if (game.KeyboardLightingOff is bool kbdOff && _hw.IsRgbAvailable)
                 IsKeyboardLightingOff = kbdOff;

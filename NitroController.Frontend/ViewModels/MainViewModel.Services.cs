@@ -426,6 +426,15 @@ namespace NitroController.Frontend.ViewModels
         /// <summary>Saves and applies a fan mode. Returns false when the hardware did not accept it.</summary>
         public async Task<bool> ApplyQuickFanModeAsync(string modeName)
         {
+            // Fan settings belong to a mode: wait for a running switch, or the mode being left would get this one.
+            if (!await TryEnterModeSwitchGateAsync()) return false;
+            ExitModeSwitchGate();
+            return await ApplyFanModeToActiveModeAsync(modeName);
+        }
+
+        /// <summary>For callers that already hold the mode switch gate.</summary>
+        private async Task<bool> ApplyFanModeToActiveModeAsync(string modeName)
+        {
             if (_disposed) return false;
             var mode = modeName switch
             {
