@@ -1710,6 +1710,9 @@ public partial class MainViewModel
         return desiredFloorRpm <= 0 && currentRpm <= minRpm + 100.0;
     }
 
+    private const int SoftReleaseMaxCpuTempC = 75;
+    private const int SoftReleaseMaxGpuTempC = 68;
+
     private bool TryStepAutoSoftRelease(
         HardwareTelemetry telemetry,
         FanCalibrationData? cal,
@@ -1718,6 +1721,13 @@ public partial class MainViewModel
     {
         if (_runningFanProfile == null || !_fanOverrideActive || _runningFanProfile.RampDownSeconds <= 0)
             return false;
+
+        // The quiet way down is for a cool laptop. A hot one goes to the EC's own control at once.
+        if (telemetry.CpuTemp >= SoftReleaseMaxCpuTempC || telemetry.GpuTemp >= SoftReleaseMaxGpuTempC)
+        {
+            ResetAutoSoftReleaseState();
+            return false;
+        }
 
         bool useDirectEc = _runningFanProfile.UseDirectEcFanControl && _hw.IsDirectEcFanControlSupported;
         int minCpuRpm = FanCurveFollower.ResolveEffectiveMinRpm(_runningFanProfile.MinRpmFloor, cal?.Cpu, useDirectEc);
