@@ -126,8 +126,7 @@ public class CliCommandResultTests
         }
         finally
         {
-            FanCurveStorage.Save(0x00, quiet);
-            FanCurveStorage.Save(0x04, performance);
+            Assert.IsTrue(FanCurveStorage.Save(0x00, quiet) && FanCurveStorage.Save(0x04, performance), "Later tests need the old fan settings back.");
         }
     });
 

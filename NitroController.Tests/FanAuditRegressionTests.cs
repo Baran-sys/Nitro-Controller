@@ -247,7 +247,7 @@ public class FanAuditRegressionTests
             }
             Assert.AreEqual(original.RampUpSeconds, FanCurveStorage.Load(mode).RampUpSeconds);
         }
-        finally { FanCurveStorage.Save(mode, original); }
+        finally { Assert.IsTrue(FanCurveStorage.Save(mode, original), "Later tests need the old fan settings back."); }
     }
 
     [TestMethod]
@@ -313,7 +313,7 @@ public class FanAuditRegressionTests
         }
         finally
         {
-            FanCurveStorage.Save(0x04, original);
+            Assert.IsTrue(FanCurveStorage.Save(0x04, original), "Later tests need the old fan settings back.");
         }
     }
 
@@ -350,6 +350,9 @@ public class FanAuditRegressionTests
         // Critical GPU 91C during active backoff must also bypass backoff and immediately apply 100/100.
         hw.Calls.Clear();
         Invoke(vm, "ResetFanFollower");
+        // The reset also drops the profile; without this the test would use whatever is in the shared settings file.
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        SetField(vm, "_runningFanProfile", profile);
         SetField(vm, "_sentCpuFan", null);
         SetField(vm, "_sentGpuFan", null);
         SetField(vm, "_nextFanRetryUtc", (DateTime?)utc.AddSeconds(10));
