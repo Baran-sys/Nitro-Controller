@@ -593,6 +593,8 @@
                             <TextBlock Text="{Binding AutomationStatusSummary}" TextWrapping="Wrap" Margin="12,0,12,6"
                                        FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                                        Visibility="{Binding IsAutomationEnabled, Converter={StaticResource BoolToVis}}"/>
+                            <controls:SettingActionRow x:Name="RowAutomationRules" Title="Edit Rules" services:SettingsFilter.IsAdvanced="True"
+                                                       ActionText="Open" Click="BtnOpenAutomationRules_Click"/>
 
                             <controls:SettingSwitchRow Title="Disable Tray Icon" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Hide the Nitro-Controller icon from the Windows notification area."

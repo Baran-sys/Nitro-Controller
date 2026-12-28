@@ -130,6 +130,12 @@ namespace NitroController.Frontend.Views
             dialog.ShowDialog();
         }
 
+        private void BtnOpenAutomationRules_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ViewModels.MainViewModel vm) return;
+            new AutomationWindow { Owner = this, DataContext = vm.CreateAutomationRules() }.ShowDialog();
+        }
+
         private async void BtnExportDiagnosticBundle_Click(object sender, RoutedEventArgs e)
         {
             if (DataContext is not ViewModels.MainViewModel vm) return;
