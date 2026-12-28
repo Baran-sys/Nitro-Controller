@@ -25,6 +25,21 @@ public class FanTextTranslationTests
     }
 
     [TestMethod]
+    public void SettingsTexts_FollowTheLanguage()
+    {
+        LocalizationService.SetLanguage("en-US", persist: false);
+        var vm = new MainViewModel(new MockHardwareService());
+        vm.RefreshLocalizedText();
+        string automation = vm.AutomationStatusSummary;
+        string modeKey = vm.ModeKeyBindingSummary;
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        vm.RefreshLocalizedText();
+        Assert.AreEqual("Başlat", vm.BatteryCalibrationActionText);
+        Assert.AreNotEqual(automation, vm.AutomationStatusSummary);
+        Assert.AreNotEqual(modeKey, vm.ModeKeyBindingSummary);
+    }
+
+    [TestMethod]
     [DataRow("Calibration aborted for thermal safety (CPU 97C, GPU 60C).")]
     [DataRow("Calibration aborted for thermal safety: the CPU temperature cannot be read.")]
     [DataRow("Calibration failed: unable to set Auto fan mode during idle probe (0x01).")]

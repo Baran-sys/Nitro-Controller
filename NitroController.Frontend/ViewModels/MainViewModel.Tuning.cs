@@ -116,6 +116,7 @@ namespace NitroController.Frontend.ViewModels
             OnPropertyChanged(nameof(EcContentionWarningText));
             OnPropertyChanged(nameof(HybridDrainWarningText));
             OnPropertyChanged(nameof(StartupWarningBannerText));
+            RefreshLocalizedSummaries();
             UpdateModeName(ActivePowerMode);
         }
 
