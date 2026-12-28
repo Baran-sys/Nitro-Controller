@@ -17,8 +17,8 @@ public class GpuDisplayStateTests
         var vm = (MainViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainViewModel));
         vm.ActiveGpuMuxMode = 2;
         Assert.IsFalse(vm.ShowIgpuOnlyTile);
-        var changes = new List<string?>();
-        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        var changes = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+        vm.PropertyChanged += (_, e) => changes.Enqueue(e.PropertyName);
         vm.ActiveGpuMuxMode = 1;
         Assert.IsTrue(vm.ShowIgpuOnlyTile);
         Assert.AreEqual(5, vm.GpuModeTileColumns);
@@ -41,8 +41,8 @@ public class GpuDisplayStateTests
         Assert.IsTrue(vm.ShowDdsGpuTiles);
         Assert.AreEqual(5, vm.GpuModeTileColumns);
 
-        var changes = new List<string?>();
-        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        var changes = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+        vm.PropertyChanged += (_, e) => changes.Enqueue(e.PropertyName);
 
         vm.IsGpuIgpuOnlyActive = true;
         Assert.IsTrue(vm.ShowIgpuOnlyTile);
