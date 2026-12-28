@@ -60,6 +60,8 @@ public partial class MainViewModel
     private byte? _sentDirectEcGpuLevel;
     private bool _directEcZeroRpmAllowed = true;
     private bool _gpuFanStopAllowed = true;
+    private const long GpuSleepCooldownMs = 30_000;
+    private long? _gpuLastWarmMs;
     private long? _directEcZeroWarmSinceMs;
     private FanCalibrationData? _cachedDirectEcSourceCal;
     private DateTime? _cachedDirectEcSourceCalAtUtc;
@@ -461,6 +463,7 @@ public partial class MainViewModel
         _sensorLossFailsafeActive = false;
         _directEcZeroRpmAllowed = true;
         _gpuFanStopAllowed = true;
+        _gpuLastWarmMs = null;
         _directEcZeroWarmSinceMs = null;
         _cachedDirectEcSourceCal = null;
         _cachedDirectEcSourceCalAtUtc = null;
@@ -1249,9 +1252,14 @@ public partial class MainViewModel
             // The GPU fan may stay off while only the CPU is warm. The heatpipes are shared, so a hot CPU still starts it.
             int stopCpuTemp = useCustomSpikeFilter && _fanFollower.LastMedianCpuTemp > 0 ? _fanFollower.LastMedianCpuTemp : telemetry.CpuTemp;
             int stopGpuTemp = useCustomSpikeFilter && gpuTemp > 0 && _fanFollower.LastMedianGpuTemp > 0 ? _fanFollower.LastMedianGpuTemp : gpuTemp;
+            // A GPU that falls asleep gives no temperature, but it is still as warm as it just was.
+            if (stopGpuTemp > 54) _gpuLastWarmMs = nowMs;
+            bool gpuCool = stopGpuTemp > 0
+                ? stopGpuTemp <= 54
+                : _gpuLastWarmMs is not long warmAt || nowMs - warmAt >= GpuSleepCooldownMs;
             if (stopCpuTemp >= 78 || telemetry.CpuTemp >= 90 || stopGpuTemp >= 58 || gpuTemp >= 70)
                 _gpuFanStopAllowed = false;
-            else if (stopCpuTemp is > 0 and <= 72 && telemetry.CpuTemp <= 76 && stopGpuTemp <= 54)
+            else if (stopCpuTemp is > 0 and <= 72 && telemetry.CpuTemp <= 76 && gpuCool)
                 _gpuFanStopAllowed = true;
             bool gpuFanMayStop = _runningFanProfile.AllowZeroRpmSilentIdle
                 && _runningFanProfile.UseEcAutoBelowMin
@@ -1298,7 +1306,7 @@ public partial class MainViewModel
                         || (directGpuTemp > 0 && directGpuTemp >= 58)
                         || (gpuTemp > 0 && gpuTemp >= 70))
                         _directEcZeroRpmAllowed = false;
-                    else if (directCpuTemp > 0 && directCpuTemp <= 61 && telemetry.CpuTemp <= 63 && (directGpuTemp <= 0 || directGpuTemp <= 54))
+                    else if (directCpuTemp > 0 && directCpuTemp <= 61 && telemetry.CpuTemp <= 63 && gpuCool)
                         _directEcZeroRpmAllowed = true;
 
                     bool allowZeroHere = _runningFanProfile.AllowZeroRpmSilentIdle

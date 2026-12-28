@@ -907,6 +907,9 @@ public class FanAuditRegressionTests
         Assert.IsFalse(GpuOff(75, 45), "Not yet cool enough to stop again.");
         Assert.IsTrue(GpuOff(70, 45), "Cool enough again.");
         Assert.IsFalse(GpuOff(60, 60), "A warm GPU needs its fan.");
+        Assert.IsFalse(GpuOff(60, 0), "It fell asleep warm, so it is not cool yet.");
+        Assert.IsTrue(GpuOff(60, 0), "It has slept long enough to cool down.");
+        Assert.IsFalse(GpuOff(60, 60), "Warm again.");
         Assert.IsTrue(GpuOff(60, 50), "The GPU has cooled down.");
         profile.AllowZeroRpmSilentIdle = false;
         Assert.IsFalse(GpuOff(60, 45), "0 RPM was not chosen.");
