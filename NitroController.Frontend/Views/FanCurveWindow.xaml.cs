@@ -276,7 +276,7 @@ public partial class FanCurveWindow : Window
 
         if (!string.IsNullOrEmpty(liveStatus))
         {
-            CalibrationStatusText.Text = liveStatus;
+            CalibrationStatusText.Text = LocalizationService.Translate(liveStatus);
             return;
         }
 
