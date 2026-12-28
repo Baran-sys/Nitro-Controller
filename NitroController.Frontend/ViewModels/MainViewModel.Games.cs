@@ -39,7 +39,7 @@ public partial class MainViewModel
         if (selected >= 0) SelectedGameProfile = GameProfiles[selected];
     }
 
-    private void InitializeGameMode()
+    internal void InitializeGameMode()
     {
         if (_disposed || _gameModeReady) return;
         var saved = ConfigurationService.Instance.GetCurrent().Games ?? new();
@@ -52,6 +52,15 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(IsGameModeEnabled));
         _gameModeReady = true;
         _ = UpdateGameWatcherAsync();
+    }
+
+    private void ReloadGameProfiles()
+    {
+        if (!_gameModeReady) return; // Start-up has yet to read them.
+        _gameModeReady = false;
+        SelectedGameProfile = null;
+        GameProfiles.Clear();
+        InitializeGameMode();
     }
 
     partial void OnIsGameModeEnabledChanged(bool value)

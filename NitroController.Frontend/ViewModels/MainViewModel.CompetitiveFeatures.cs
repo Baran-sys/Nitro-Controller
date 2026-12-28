@@ -47,10 +47,7 @@ namespace NitroController.Frontend.ViewModels
                 if (_isAntiCheatSafeModeEnabled)
                     CpuDriverRuntime.ApplyAntiCheatSafeMode(true);
 
-                HidModeKeyWatcher.CustomModeKeyHidHex = general.CustomModeKeyHidHex;
-                KeyboardHook.CustomModeKeyScanCode = general.CustomModeKeyScanCode;
-                KeyboardHook.CustomModeKeyVkCode = general.CustomModeKeyVkCode;
-                RefreshModeKeyBindingSummary(general.CustomModeKeyHidHex, general.CustomModeKeyScanCode, general.CustomModeKeyVkCode);
+                LoadModeKeyBinding(general);
 
                 _isAutomationEnabled = general.AutomationEnabled;
                 RefreshAutomationStatusSummary(general.AutomationRules?.Count ?? 0);
@@ -62,6 +59,14 @@ namespace NitroController.Frontend.ViewModels
             {
                 AppLogger.Log($"[CompetitiveFeatures] Init warning: {ex.Message}");
             }
+        }
+
+        private void LoadModeKeyBinding(GeneralConfig general)
+        {
+            HidModeKeyWatcher.CustomModeKeyHidHex = general.CustomModeKeyHidHex;
+            KeyboardHook.CustomModeKeyScanCode = general.CustomModeKeyScanCode;
+            KeyboardHook.CustomModeKeyVkCode = general.CustomModeKeyVkCode;
+            RefreshModeKeyBindingSummary(general.CustomModeKeyHidHex, general.CustomModeKeyScanCode, general.CustomModeKeyVkCode);
         }
 
         private void DisposeCompetitiveFeatures()
