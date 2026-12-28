@@ -12,16 +12,45 @@ public static class ExternalDisplay
     private const uint OnlyActivePaths = 2;
     private const int PathSize = 72;             // sizeof(DISPLAYCONFIG_PATH_INFO)
     private const int ModeSize = 64;             // sizeof(DISPLAYCONFIG_MODE_INFO)
+    private const int SourceModeIndexOffset = 12;
     private const int OutputTechnologyOffset = 36;
+    private const int SourcePositionOffset = 28; // after the 16 byte header, width, height and pixel format
 
     /// <summary>Null when Windows gives no answer.</summary>
-    public static bool? IsConnected()
+    public static bool? IsConnected() =>
+        TryQuery(out byte[] paths, out int count, out _) ? HasExternalPath(paths, count) : null;
+
+    /// <summary>Whether the primary display is a monitor and not the laptop's own panel. Null when Windows gives no answer.</summary>
+    public static bool? IsPrimary() =>
+        TryQuery(out byte[] paths, out int count, out byte[] modes) ? IsPrimaryExternal(paths, count, modes) : null;
+
+    private static bool TryQuery(out byte[] pathInfo, out int count, out byte[] modeInfo)
     {
-        if (GetDisplayConfigBufferSizes(OnlyActivePaths, out uint paths, out uint modes) != 0) return null;
-        var pathInfo = new byte[paths * PathSize];
-        var modeInfo = new byte[modes * ModeSize];
-        if (QueryDisplayConfig(OnlyActivePaths, ref paths, pathInfo, ref modes, modeInfo, IntPtr.Zero) != 0) return null;
-        return HasExternalPath(pathInfo, (int)paths);
+        pathInfo = modeInfo = [];
+        count = 0;
+        if (GetDisplayConfigBufferSizes(OnlyActivePaths, out uint paths, out uint modes) != 0) return false;
+        pathInfo = new byte[paths * PathSize];
+        modeInfo = new byte[modes * ModeSize];
+        if (QueryDisplayConfig(OnlyActivePaths, ref paths, pathInfo, ref modes, modeInfo, IntPtr.Zero) != 0) return false;
+        count = (int)paths;
+        return true;
+    }
+
+    /// <summary>The primary display starts at 0,0. A duplicated one is the panel's too, so any own panel there decides.</summary>
+    internal static bool? IsPrimaryExternal(ReadOnlySpan<byte> pathInfo, int count, ReadOnlySpan<byte> modeInfo)
+    {
+        bool? external = null;
+        for (int i = 0; i < count; i++)
+        {
+            var path = pathInfo.Slice(i * PathSize, PathSize);
+            uint mode = BinaryPrimitives.ReadUInt32LittleEndian(path[SourceModeIndexOffset..]);
+            if (mode >= modeInfo.Length / ModeSize) continue;
+            var position = modeInfo.Slice((int)mode * ModeSize + SourcePositionOffset, 8);
+            if (BinaryPrimitives.ReadInt64LittleEndian(position) != 0) continue;
+            if (!IsExternal(BinaryPrimitives.ReadUInt32LittleEndian(path[OutputTechnologyOffset..]))) return false;
+            external = true;
+        }
+        return external;
     }
 
     internal static bool HasExternalPath(ReadOnlySpan<byte> pathInfo, int count)

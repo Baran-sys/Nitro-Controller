@@ -42,6 +42,34 @@ public class MonitorRefreshTests
         Assert.AreEqual(240, vm.CurrentRefreshRate);
     }
 
+    [TestMethod]
+    public async Task AutoRefresh_ChangesThePanel_WhenAnotherMonitorIsSelected()
+    {
+        var vm = Create(() => [Panel, External]);
+        await vm.RefreshDisplayAndDdsStateAsync();
+        vm.SelectedMonitor = External;
+        vm.PrimaryDisplayExternalProvider = () => false;
+
+        await vm.ApplyAutoRefreshAsync(onExternalPower: false);
+        Assert.AreEqual(60, Hardware(vm).GetDisplayRefreshRate());
+        Assert.AreEqual(75, vm.CurrentRefreshRate, "The window shows the selected monitor.");
+
+        await vm.ApplyAutoRefreshAsync(onExternalPower: true);
+        Assert.AreEqual(240, Hardware(vm).GetDisplayRefreshRate());
+    }
+
+    [TestMethod]
+    public async Task AutoRefresh_LeavesAMonitorAlone_WhenItIsTheMainDisplay()
+    {
+        var vm = Create(() => [Panel]);
+        vm.PrimaryDisplayExternalProvider = () => true;
+        await vm.ApplyAutoRefreshAsync(onExternalPower: false);
+        Assert.AreEqual(240, Hardware(vm).GetDisplayRefreshRate());
+    }
+
+    private static MockHardwareService Hardware(MainViewModel vm) => (MockHardwareService)typeof(MainViewModel)
+        .GetField("_hw", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(vm)!;
+
     private static MainViewModel Create(Func<List<AttachedMonitorInfo>> monitors)
     {
         var vm = (MainViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainViewModel));

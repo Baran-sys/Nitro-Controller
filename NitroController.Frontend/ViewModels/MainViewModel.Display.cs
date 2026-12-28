@@ -482,11 +482,11 @@ namespace NitroController.Frontend.ViewModels
                 _ => 0
             };
             if (hz <= 0) return;
+            var selectedMon = SelectedMonitor; // The one the request was made for, also when it has to wait.
             try
             {
                 using var hardwareLease = await NitroController.Core.Services.HardwareOperationGate.EnterDisplaySwitchAsync();
-                if (hz == CurrentRefreshRate) { UpdateLiveRefreshRate(CurrentRefreshRate); return; }
-                var selectedMon = SelectedMonitor;
+                if (hz == CurrentRefreshRate && selectedMon?.DeviceName == SelectedMonitor?.DeviceName) { UpdateLiveRefreshRate(CurrentRefreshRate); return; }
                 var result = await Task.Run(() =>
                 {
                     if (selectedMon is { IsPrimary: false } extMon)
@@ -499,7 +499,7 @@ namespace NitroController.Frontend.ViewModels
                     int actual = _hw.GetDisplayRefreshRate();
                     return (applied, actual);
                 });
-                if (_disposed) return;
+                if (_disposed || selectedMon?.DeviceName != SelectedMonitor?.DeviceName) return;
                 UpdateLiveRefreshRate(result.actual > 0 ? result.actual : CurrentRefreshRate);
                 DiagnosticMessage = !result.applied
                     ? $"Display rejected {hz}Hz. Still at {CurrentRefreshRate}Hz."
@@ -529,20 +529,40 @@ namespace NitroController.Frontend.ViewModels
             if (!IsAutoRefreshRateEnabled)
                 return;
 
-            // Only auto-adjust refresh rate on the built-in laptop panel; never override an external desktop monitor.
-            if (HasMultipleMonitors && SelectedMonitor is { IsPrimary: false })
-                return;
-
-            int targetHz = onExternalPower ? HighestRefreshRate() : 60;
-            _ = SetRefreshRateAsync(targetHz);
+            _ = ApplyAutoRefreshAsync(onExternalPower);
         }
 
-        private int HighestRefreshRate()
+        internal Func<bool?>? PrimaryDisplayExternalProvider { get; set; }
+
+        private bool IsPrimaryDisplayExternal() =>
+            (PrimaryDisplayExternalProvider ?? NitroController.Helpers.ExternalDisplay.IsPrimary)() == true;
+
+        /// <summary>Only for the laptop's own panel, whichever monitor is selected in the window; a monitor keeps its rate.</summary>
+        internal async Task ApplyAutoRefreshAsync(bool onExternalPower)
         {
-            return AvailableRefreshRates
-                .Select(r => int.TryParse(r.Replace("Hz", "", StringComparison.OrdinalIgnoreCase).Trim(), out int val) ? val : 0)
-                .DefaultIfEmpty(240)
-                .Max();
+            try
+            {
+                using var hardwareLease = await NitroController.Core.Services.HardwareOperationGate.EnterDisplaySwitchAsync();
+                var result = await Task.Run(() =>
+                {
+                    if (IsPrimaryDisplayExternal()) return (hz: 0, applied: false, actual: 0);
+                    int hz = onExternalPower ? _hw.GetSupportedRefreshRates().DefaultIfEmpty(0).Max() : 60;
+                    if (hz <= 0 || hz == _hw.GetDisplayRefreshRate()) return (hz: 0, applied: true, actual: hz);
+                    return (hz, applied: _hw.SetDisplayRefreshRate(hz), actual: _hw.GetDisplayRefreshRate());
+                });
+                if (_disposed || result.hz == 0) return;
+                // Another selected monitor keeps showing its own rate.
+                if (SelectedMonitor is not { IsPrimary: false } && result.actual > 0) UpdateLiveRefreshRate(result.actual);
+                DiagnosticMessage = !result.applied
+                    ? $"Display rejected {result.hz}Hz. Still at {result.actual}Hz."
+                    : result.actual != result.hz
+                        ? $"{result.hz}Hz was not confirmed. Still at {result.actual}Hz."
+                        : $"Display: {result.hz}Hz";
+            }
+            catch (Exception ex)
+            {
+                DiagnosticMessage = $"Could not change refresh rate: {ex.Message}";
+            }
         }
 
 
