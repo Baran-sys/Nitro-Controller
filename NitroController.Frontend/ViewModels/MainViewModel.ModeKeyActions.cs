@@ -76,7 +76,7 @@ public partial class MainViewModel
 
     partial void OnSelectedModeKeyActionChanged(string value)
     {
-        if (_disposed || _isRestoringSession) return;
+        if (_disposed) return;
         string action = ModeKeyLabelToConfig(value);
         try { ConfigurationService.Instance.Update(cfg => cfg.General.ModeKeyAction = action); }
         catch (Exception ignored) { AppLogger.Ignored(ignored); }
@@ -84,7 +84,7 @@ public partial class MainViewModel
 
     partial void OnModeKeyProgramPathChanged(string value)
     {
-        if (_disposed || _isRestoringSession) return;
+        if (_disposed) return;
         try { ConfigurationService.Instance.Update(cfg => cfg.General.ModeKeyProgramPath = value); }
         catch (Exception ignored) { AppLogger.Ignored(ignored); }
     }

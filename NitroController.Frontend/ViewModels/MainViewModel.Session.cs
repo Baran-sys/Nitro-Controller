@@ -240,8 +240,13 @@ namespace NitroController.Frontend.ViewModels
 
         public void PersistSessionSettings(bool includeLighting = true)
         {
-            if (_disposed || _isRestoringSession)
+            if (_disposed)
                 return;
+            if (_isRestoringSession)
+            {
+                _persistAfterRestore = true;
+                return;
+            }
 
             try
             {
@@ -332,6 +337,26 @@ namespace NitroController.Frontend.ViewModels
             TriggerDisplayStateRefresh();
         }
 
+        private bool _persistAfterRestore;
+        private PowerSourceKind? _powerSourceDuringRestore;
+
+        /// <summary>Does what the user or the charger asked for while the saved settings were still being applied.</summary>
+        private void FinishRestoredSession()
+        {
+            if (_disposed || _isRestoringSession) return;
+            if (_persistAfterRestore)
+            {
+                _persistAfterRestore = false;
+                PersistSessionSettings();
+            }
+            FlushLightingCommits();
+            if (_powerSourceDuringRestore is not { } source) return;
+            _powerSourceDuringRestore = null;
+            // Windows repeats these events; the same source again must not undo a mode chosen meanwhile.
+            if (source == PowerSourceKind.Unknown || _lastAcState != (source == PowerSourceKind.Ac))
+                ApplyPowerSourceTransition(source);
+        }
+
         public async Task RestoreSessionSettingsAsync(string reason)
         {
             if (_disposed)
@@ -411,6 +436,7 @@ namespace NitroController.Frontend.ViewModels
                 {
                     _isRestoringSession = false;
                     ExitModeSwitchGate();
+                    _ = _dispatcher.BeginInvoke(FinishRestoredSession);
                 }
             }
         }
