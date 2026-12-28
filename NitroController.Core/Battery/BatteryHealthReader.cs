@@ -26,9 +26,9 @@ public readonly record struct BatteryHealthSnapshot(
             ? $"{HealthPercent.Value.ToString("0.0", CultureInfo.InvariantCulture)}%"
             : "N/A";
         string capText = DesignedCapacityMwh > 0 && FullChargedCapacityMwh > 0
-            ? $"{FullChargedCapacityMwh / 1000.0:0.0} / {DesignedCapacityMwh / 1000.0:0.0} Wh"
+            ? string.Create(CultureInfo.InvariantCulture, $"{FullChargedCapacityMwh / 1000.0:0.0} / {DesignedCapacityMwh / 1000.0:0.0} Wh")
             : FullChargedCapacityMwh > 0
-                ? $"{FullChargedCapacityMwh / 1000.0:0.0} Wh"
+                ? string.Create(CultureInfo.InvariantCulture, $"{FullChargedCapacityMwh / 1000.0:0.0} Wh")
                 : "N/A";
         string cycleText = CycleCount > 0 ? $" · {CycleCount} cycles" : string.Empty;
         return $"Health: {healthText} ({capText}){cycleText}";
