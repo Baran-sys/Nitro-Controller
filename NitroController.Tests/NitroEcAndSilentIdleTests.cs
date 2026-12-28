@@ -329,6 +329,8 @@ public class NitroEcAndSilentIdleTests
     private sealed class ReadWriteFakeMemory(ulong baseAddress, byte[] buffer) : IPhysicalMemoryByteAccess
     {
         public int MailboxWriteCount { get; private set; }
+        /// <summary>How many level writes the EC's own tick still overwrites.</summary>
+        public int LostLevelWrites { get; set; }
         public int BusyDurationMs { get; set; }
         private System.Diagnostics.Stopwatch? _busySw;
 
@@ -379,7 +381,9 @@ public class NitroEcAndSilentIdleTests
                     if (cmd == 0xB1) // EIDW / ERWT write byte
                     {
                         MailboxWriteCount++;
-                        if (erib is >= 0xF500 and <= 0xF5FF)
+                        if (erib is 0xF525 or 0xF54C && LostLevelWrites > 0)
+                            LostLevelWrites--;
+                        else if (erib is >= 0xF500 and <= 0xF5FF)
                             buffer[0x100 + (erib - 0xF500)] = buffer[CompalDirectEcFanController.OffsetEccdData2];
                         else
                             ExtraXram[erib] = buffer[CompalDirectEcFanController.OffsetEccdData2];
@@ -467,6 +471,30 @@ public class NitroEcAndSilentIdleTests
             Assert.AreEqual((byte)0x05, mem[0x106], "Boot low nibble 0x05 must be preserved after Auto restore.");
             Assert.AreEqual((byte)0x00, mem[0x12D]);
             Assert.AreEqual((byte)0x08, mem[0xAB], "INIT bit 3 must be restored to 1.");
+        }
+    }
+
+    [TestMethod]
+    public void DirectLevel_LostSeveralTimes_IsWrittenAgainInsteadOfReleasingTheFans()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        using var fake = new ReadWriteFakeMemory(CompalEcMmioReader.ExpectedAn51558Base, mem);
+        CompalDirectEcFanController.TryCreate(fake, "Nitro AN515-58", "Jimny_ADH", "2.12", out var ctrl, 0xFE0B0800UL, 0x1000UL);
+        Assert.IsNotNull(ctrl);
+        using (ctrl)
+        {
+            fake.LostLevelWrites = 3;
+            Assert.IsTrue(ctrl.TrySetDirectLevels(16, 16, out string? error), error);
+            Assert.AreEqual((byte)16, mem[0x125]);
+            Assert.AreEqual((byte)16, mem[0x14C]);
+            Assert.IsTrue(ctrl.IsOverrideActive);
+
+            // A level that never arrives still ends in Auto, not in fans left without control.
+            fake.LostLevelWrites = int.MaxValue;
+            Assert.IsFalse(ctrl.TrySetDirectLevels(30, 30, out error));
+            Assert.Contains("readback mismatch", error!);
+            Assert.IsFalse(ctrl.IsOverrideActive);
+            Assert.AreEqual((byte)0x08, mem[0xAB]);
         }
     }
 
@@ -636,6 +664,104 @@ public class NitroEcAndSilentIdleTests
             Assert.AreEqual((byte)0x05, fake.ExtraXram[0xF399]);
             Assert.AreEqual((byte)0x05, mem[0x106]);
         }
+    }
+
+    private static CompalDirectEcFanController CreateAn51558Controller(IPhysicalMemoryByteAccess memory)
+    {
+        var qual = CompalDirectEcFanController.TryCreate(
+            memory, "Nitro AN515-58", "Jimny_ADH", "2.12",
+            out var ctrl, dsdtBaseOverride: 0xFE0B0800UL, dsdtLengthOverride: 0x1000UL);
+        Assert.IsTrue(qual.Qualified, qual.Reason);
+        return ctrl!;
+    }
+
+    [TestMethod]
+    public void DirectEc_GivesControlBack_WhenTheEcTemperatureReadsZero()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        using var fake = new ReadWriteFakeMemory(0xFE0B0800UL, mem);
+        using var ctrl = CreateAn51558Controller(fake);
+        Assert.IsTrue(ctrl.TrySetDirectLevels(0, 0, out string? error), error);
+
+        mem[0xB0] = 0;
+        Assert.IsFalse(ctrl.TrySetDirectLevels(0, 0, out error));
+        StringAssert.Contains(error, "CTMP");
+        Assert.AreEqual((byte)0x08, (byte)(mem[0xAB] & 0x08), "EC Auto must be back.");
+        Assert.IsFalse(ctrl.IsOverrideActive);
+    }
+
+    [TestMethod]
+    public void DirectEc_DisposeWithoutARelease_IsNotReportedAsReleased()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        using var fake = new ReadWriteFakeMemory(0xFE0B0800UL, mem);
+        var ctrl = CreateAn51558Controller(fake);
+        Assert.IsTrue(ctrl.TrySetDirectLevels(20, 20, out string? error), error);
+
+        fake.BusyDurationMs = 60_000; // The EC mailbox never gets free.
+        ctrl.Dispose();
+        Assert.IsFalse(ctrl.RestoreAuto());
+
+        fake.BusyDurationMs = 0;
+        var released = CreateAn51558Controller(fake);
+        Assert.IsTrue(released.RestoreAuto());
+        released.Dispose();
+        Assert.IsTrue(released.RestoreAuto());
+    }
+
+    [TestMethod]
+    public async Task DirectEc_Verification_FailsWhenAFanDoesNotTurn()
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        mem[0x15] = mem[0x16] = 0; // GPU fan stands still
+        using var fake = new ReadWriteFakeMemory(0xFE0B0800UL, mem);
+        using var ctrl = CreateAn51558Controller(fake);
+
+        var result = await ctrl.RunQualificationAsync(delayAsync: (_, _) => Task.CompletedTask);
+        Assert.IsFalse(result.Passed);
+        StringAssert.Contains(result.Summary, "does not turn");
+        Assert.AreEqual((byte)0x08, (byte)(mem[0xAB] & 0x08));
+    }
+
+    [TestMethod]
+    public void Tests_NeverUseTheLocksOfARunningApp()
+    {
+        Assert.StartsWith(@"Local\", SharedLockNames.For("PreySense_CompalEcMailbox"));
+    }
+
+    [TestMethod]
+    [DataRow(true, false)]
+    [DataRow(false, true)]
+    public async Task DirectEc_Verification_ReportsZeroRpmOnlyWhenBothFansStop(bool gpuKeepsTurning, bool expected)
+    {
+        byte[] mem = CreateLiveLikeAn51558Mmio();
+        using var fake = new ReadWriteFakeMemory(0xFE0B0800UL, mem);
+        using var ctrl = CreateAn51558Controller(fake);
+
+        var result = await ctrl.RunQualificationAsync(delayAsync: (_, _) =>
+        {
+            if (mem[0x125] == 0 && mem[0x14C] == 0 && (mem[0xAB] & 0x08) == 0)
+            {
+                mem[0x13] = mem[0x14] = 0;
+                if (!gpuKeepsTurning) mem[0x15] = mem[0x16] = 0;
+            }
+            return Task.CompletedTask;
+        });
+        Assert.IsTrue(result.Passed, result.DetailedReport);
+        Assert.AreEqual(expected, result.ZeroRpmVerified, result.DetailedReport);
+    }
+
+    [TestMethod]
+    public void ExternalEcProfile_WithTheSameRegisterTwice_IsRejected()
+    {
+        var dto = new CompalEcProfileRegistry.JsonProfileDto
+        {
+            ProfileId = "x", ModelToken = "AN515-99", EcVersion = "1.00", ExpectedMmioBaseHex = "0xFE0B0800", MaxDirectLevel = 79,
+            CpuFlagsXramHex = "0xF506", CpuLevelXramHex = "0xF525", GpuFlagsXramHex = "0xF52D", GpuLevelXramHex = "0xF54C"
+        };
+        Assert.IsTrue(CompalEcProfileRegistry.TryValidateDto(dto, out _, out string error), error);
+        dto.GpuLevelXramHex = "0xF525";
+        Assert.IsFalse(CompalEcProfileRegistry.TryValidateDto(dto, out _, out _));
     }
 
     private sealed class DirectEcFlowTestHardware(

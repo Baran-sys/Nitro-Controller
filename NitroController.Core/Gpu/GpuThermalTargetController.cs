@@ -21,6 +21,8 @@ public static class GpuThermalTargetController
     private static readonly object PendingGate = new();
     private static bool _hasPendingTarget;
     private static int? _pendingTargetCelsius;
+    private static int _failedFlushes;
+    private const int MaxFlushAttempts = 5;
 
     public static bool HasPendingTarget
     {
@@ -42,13 +44,29 @@ public static class GpuThermalTargetController
         }
         if (!IsGpuAwake()) return null;
 
-        var result = Apply(target);
-        if (result.Success)
+        return Flush(target, Apply);
+    }
+
+    /// <summary>The driver may not answer yet right after the GPU wakes, so a failed target is tried again a few times.</summary>
+    internal static GpuThermalTargetResult Flush(int? target, Func<int?, GpuThermalTargetResult> apply)
+    {
+        var result = apply(target);
+        lock (PendingGate)
         {
-            lock (PendingGate)
+            if (result.Success)
             {
+                _failedFlushes = 0;
                 if (_hasPendingTarget && _pendingTargetCelsius == target)
                     _hasPendingTarget = false;
+            }
+            else if (++_failedFlushes >= MaxFlushAttempts)
+            {
+                _failedFlushes = 0;
+            }
+            else if (!_hasPendingTarget)
+            {
+                _hasPendingTarget = true;
+                _pendingTargetCelsius = target;
             }
         }
         return result;

@@ -21,6 +21,7 @@ namespace NitroController.Frontend.ViewModels
         [ObservableProperty] private bool _isLcdOverdriveSupported = false;
         [ObservableProperty] private bool _isLcdOverdriveEnabled = false;
         private bool _updatingLcdOverdrive;
+        private readonly Services.LatestRequest _lcdOverdriveRequests = new();
 
         // DTS:X Ultra / Acer TrueHarmony (DTS APO4)
         [ObservableProperty] private bool _isDtsInstalled = false;
@@ -107,18 +108,20 @@ namespace NitroController.Frontend.ViewModels
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Display.LcdOverdriveEnabled = value);
             }
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
-            _ = Task.Run(() =>
+            _ = SetLcdOverdriveAsync(value);
+        }
+
+        private async Task SetLcdOverdriveAsync(bool value)
+        {
+            // One at a time, so quick clicks cannot leave the panel on an older choice than the switch shows.
+            var (isNewest, ok) = await _lcdOverdriveRequests.RunAsync(() =>
             {
-                bool ok = _hw.SetLcdOverdrive(value);
-                if (!ok)
-                {
-                    _dispatcher.BeginInvoke(() =>
-                    {
-                        RefreshLcdOverdriveState();
-                        DiagnosticMessage = "Could not apply LCD Overdrive.";
-                    });
-                }
-            });
+                try { return _hw.SetLcdOverdrive(value); }
+                catch (Exception ignored) { AppLogger.Ignored(ignored); return false; }
+            }).ConfigureAwait(false);
+            if (!isNewest || ok || _disposed) return;
+            RefreshLcdOverdriveState(); // Slow firmware calls: stay off the UI thread.
+            _ = _dispatcher.BeginInvoke(() => DiagnosticMessage = "Could not apply LCD Overdrive.");
         }
 
         [RelayCommand]
@@ -198,20 +201,33 @@ namespace NitroController.Frontend.ViewModels
         {
             try
             {
-                var monitors = NitroController.Helpers.DisplayManager.GetAttachedMonitors();
-                AttachedMonitors.Clear();
-                foreach (var m in monitors)
-                    AttachedMonitors.Add(m);
-                NitroController.Helpers.DisplayManager.AttachedMonitorInfo? primary = null;
-                foreach (var m in AttachedMonitors)
-                {
-                    if (m.IsPrimary) { primary = m; break; }
-                }
-                SelectedMonitor = primary ?? (AttachedMonitors.Count > 0 ? AttachedMonitors[0] : (NitroController.Helpers.DisplayManager.AttachedMonitorInfo?)null);
-                OnPropertyChanged(nameof(HasMultipleMonitors));
-                OnPropertyChanged(nameof(ActiveMonitorEdidLabel));
+                ApplyAttachedMonitors(ReadAttachedMonitors());
             }
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+
+        internal Func<System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo>>? AttachedMonitorsProvider { get; set; }
+
+        private System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo> ReadAttachedMonitors() =>
+            AttachedMonitorsProvider?.Invoke() ?? NitroController.Helpers.DisplayManager.GetAttachedMonitors();
+
+        private void ApplyAttachedMonitors(System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo> monitors)
+        {
+            // Clearing the list also clears the bound selection, so remember it first.
+            string? selectedDevice = SelectedMonitor?.DeviceName;
+            AttachedMonitors.Clear();
+            foreach (var m in monitors)
+                AttachedMonitors.Add(m);
+
+            NitroController.Helpers.DisplayManager.AttachedMonitorInfo? next = null;
+            foreach (var m in monitors)
+            {
+                if (m.DeviceName == selectedDevice) { next = m; break; }
+                if (m.IsPrimary || next is null) next = m;
+            }
+            SelectedMonitor = next;
+            OnPropertyChanged(nameof(HasMultipleMonitors));
+            OnPropertyChanged(nameof(ActiveMonitorEdidLabel));
         }
 
         partial void OnSelectedMonitorChanged(NitroController.Helpers.DisplayManager.AttachedMonitorInfo? value)
@@ -309,24 +325,29 @@ namespace NitroController.Frontend.ViewModels
                 try { nvidiaDisabled = _hw.IsDiscreteGpuDisabled; } catch (Exception ignored) { AppLogger.Ignored(ignored); }
 
                 DdsStatus? dds = null;
-                bool ddsUnsupported = false;
-                if (nvidiaDisabled != true && !biosDiscrete)
+                // Null means no answer: a sleeping GPU is not woken for this, and a failed read proves nothing.
+                bool? ddsUnsupported = null;
+                if (nvidiaDisabled != true && !biosDiscrete && _hw.IsNvidiaGpuAwake())
                 {
-                    if (_hw.IsDdsAvailable && _hw.IsDdsSupported())
+                    try
                     {
-                        try
+                        if (_hw.IsDdsAvailable)
                         {
                             dds = _hw.GetDdsStatus();
-                            if (dds is { IsSupported: false })
-                                ddsUnsupported = true;
+                            if (dds != null)
+                                ddsUnsupported = !dds.IsSupported;
                         }
-                        catch (Exception ex) { AppLogger.Error($"GPU display status read failed: {ex.Message}"); }
+                        else
+                        {
+                            ddsUnsupported = true;
+                        }
                     }
-                    else
-                    {
-                        ddsUnsupported = true;
-                    }
+                    catch (Exception ex) { AppLogger.Error($"GPU display status read failed: {ex.Message}"); }
                 }
+                bool integratedDisplay = IsIntegratedGpuDrivingDisplay();
+
+                System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo>? monitors = null;
+                try { monitors = ReadAttachedMonitors(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
 
                 System.Collections.Generic.List<int>? supportedRates = null;
                 int currentRate = 0;
@@ -340,7 +361,7 @@ namespace NitroController.Frontend.ViewModels
                     AppLogger.Error($"Display refresh rate read failed: {ex.Message}");
                 }
 
-                return (biosDiscrete, nvidiaDisabled, dds, ddsUnsupported, supportedRates, currentRate);
+                return (biosDiscrete, nvidiaDisabled, dds, ddsUnsupported, integratedDisplay, monitors, supportedRates, currentRate);
             });
 
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -358,7 +379,7 @@ namespace NitroController.Frontend.ViewModels
         }
 
         private void ApplyDisplayAndDdsState(
-            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, bool ddsUnsupported, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
+            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, bool? ddsUnsupported, bool integratedDisplay, System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo>? monitors, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
             int revision)
         {
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -370,28 +391,25 @@ namespace NitroController.Frontend.ViewModels
                 IsGpuIgpuOnlyActive = result.nvidiaDisabled.Value && !result.biosDiscrete;
             if (IsBiosDiscreteGpuActive)
                 GpuMuxModeName = "dGPU Only";
-            if (!result.biosDiscrete && result.nvidiaDisabled != true)
-                SetDdsConfirmedUnsupported(result.ddsUnsupported);
             else if (IsGpuIgpuOnlyActive)
                 GpuMuxModeName = "iGPU Only";
+            if (result.ddsUnsupported is bool ddsUnsupported)
+                SetDdsConfirmedUnsupported(ddsUnsupported);
 
             if (result.dds != null)
-            {
                 ApplyDdsStatus(result.dds);
-            }
-            else
-            {
-            }
+            UpdateHybridWithoutDds(result.biosDiscrete, result.nvidiaDisabled, result.integratedDisplay);
             NotifyGpuSelectionsChanged();
 
-            if (result.supportedRates != null && result.supportedRates.Count > 0)
-            {
-                ApplyRefreshRateOptions(result.supportedRates, result.currentRate);
-            }
+            // Monitors can be plugged in or removed while the app runs. The list is null only
+            // in a view model that was built without its constructor.
+            if (result.monitors is { Count: > 0 } monitors && AttachedMonitors is not null)
+                ApplyAttachedMonitors(monitors);
+            // The rates shown belong to the selected monitor, which is not always the primary one.
+            if (SelectedMonitor is { IsPrimary: false } external)
+                ApplyRefreshRateOptions(external.SupportedRefreshRatesHz.ToList(), external.CurrentRefreshRateHz);
             else
-            {
                 ApplyRefreshRateOptions(result.supportedRates, result.currentRate);
-            }
         }
 
         private void UpdateLiveRefreshRate(int hz)
@@ -464,11 +482,11 @@ namespace NitroController.Frontend.ViewModels
                 _ => 0
             };
             if (hz <= 0) return;
+            var selectedMon = SelectedMonitor; // The one the request was made for, also when it has to wait.
             try
             {
                 using var hardwareLease = await NitroController.Core.Services.HardwareOperationGate.EnterDisplaySwitchAsync();
-                if (hz == CurrentRefreshRate) { UpdateLiveRefreshRate(CurrentRefreshRate); return; }
-                var selectedMon = SelectedMonitor;
+                if (hz == CurrentRefreshRate && selectedMon?.DeviceName == SelectedMonitor?.DeviceName) { UpdateLiveRefreshRate(CurrentRefreshRate); return; }
                 var result = await Task.Run(() =>
                 {
                     if (selectedMon is { IsPrimary: false } extMon)
@@ -481,7 +499,7 @@ namespace NitroController.Frontend.ViewModels
                     int actual = _hw.GetDisplayRefreshRate();
                     return (applied, actual);
                 });
-                if (_disposed) return;
+                if (_disposed || selectedMon?.DeviceName != SelectedMonitor?.DeviceName) return;
                 UpdateLiveRefreshRate(result.actual > 0 ? result.actual : CurrentRefreshRate);
                 DiagnosticMessage = !result.applied
                     ? $"Display rejected {hz}Hz. Still at {CurrentRefreshRate}Hz."
@@ -511,20 +529,40 @@ namespace NitroController.Frontend.ViewModels
             if (!IsAutoRefreshRateEnabled)
                 return;
 
-            // Only auto-adjust refresh rate on the built-in laptop panel; never override an external desktop monitor.
-            if (HasMultipleMonitors && SelectedMonitor is { IsPrimary: false })
-                return;
-
-            int targetHz = onExternalPower ? HighestRefreshRate() : 60;
-            _ = SetRefreshRateAsync(targetHz);
+            _ = ApplyAutoRefreshAsync(onExternalPower);
         }
 
-        private int HighestRefreshRate()
+        internal Func<bool?>? PrimaryDisplayExternalProvider { get; set; }
+
+        private bool IsPrimaryDisplayExternal() =>
+            (PrimaryDisplayExternalProvider ?? NitroController.Helpers.ExternalDisplay.IsPrimary)() == true;
+
+        /// <summary>Only for the laptop's own panel, whichever monitor is selected in the window; a monitor keeps its rate.</summary>
+        internal async Task ApplyAutoRefreshAsync(bool onExternalPower)
         {
-            return AvailableRefreshRates
-                .Select(r => int.TryParse(r.Replace("Hz", "", StringComparison.OrdinalIgnoreCase).Trim(), out int val) ? val : 0)
-                .DefaultIfEmpty(240)
-                .Max();
+            try
+            {
+                using var hardwareLease = await NitroController.Core.Services.HardwareOperationGate.EnterDisplaySwitchAsync();
+                var result = await Task.Run(() =>
+                {
+                    if (IsPrimaryDisplayExternal()) return (hz: 0, applied: false, actual: 0);
+                    int hz = onExternalPower ? _hw.GetSupportedRefreshRates().DefaultIfEmpty(0).Max() : 60;
+                    if (hz <= 0 || hz == _hw.GetDisplayRefreshRate()) return (hz: 0, applied: true, actual: hz);
+                    return (hz, applied: _hw.SetDisplayRefreshRate(hz), actual: _hw.GetDisplayRefreshRate());
+                });
+                if (_disposed || result.hz == 0) return;
+                // Another selected monitor keeps showing its own rate.
+                if (SelectedMonitor is not { IsPrimary: false } && result.actual > 0) UpdateLiveRefreshRate(result.actual);
+                DiagnosticMessage = !result.applied
+                    ? $"Display rejected {result.hz}Hz. Still at {result.actual}Hz."
+                    : result.actual != result.hz
+                        ? $"{result.hz}Hz was not confirmed. Still at {result.actual}Hz."
+                        : $"Display: {result.hz}Hz";
+            }
+            catch (Exception ex)
+            {
+                DiagnosticMessage = $"Could not change refresh rate: {ex.Message}";
+            }
         }
 
 

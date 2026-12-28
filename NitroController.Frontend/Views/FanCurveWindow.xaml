@@ -137,7 +137,7 @@
                             </Expander.Header>
                             <StackPanel>
                                 <controls:SettingDropdownRow x:Name="IdleBehaviorRow" Title="Idle Fan Behavior"
-                                    ToolTip="Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM."
+                                    ToolTip="Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM. Each fan follows its own curve, so the GPU fan can stop alone."
                                     DropdownWidth="175" Margin="0,0,0,2"/>
                                 <controls:AdvancedOnly>
                                     <StackPanel>
@@ -157,7 +157,7 @@
                                 <Expander.Header>
                                     <StackPanel>
                                         <TextBlock Text="Safety &amp; Sensors" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <TextBlock Text="Temperature limits, linked sensors, direct control" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
+                                        <TextBlock Text="Temperature limits, direct control" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
                                     </StackPanel>
                                 </Expander.Header>
                                 <StackPanel>
@@ -171,9 +171,6 @@
                                         Minimum="68" Maximum="95" SmallChange="1" LargeChange="1" TickFrequency="1"
                                         IsSnapToTickEnabled="True" Value="86" ValueText="86 °C"
                                         ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,6"/>
-                                    <controls:SettingSwitchRow x:Name="UseMaxCpuGpuSensorRow" Title="Link CPU &amp; GPU Temp (Max Sensor)"
-                                        ToolTip="Both CPU and GPU fan curves track Max(CPU, GPU) temperature so shared heatpipes cool together when either chip heats up."
-                                        IsChecked="False" Margin="0,0,0,4"/>
                                     <controls:SettingSwitchRow x:Name="UseDirectEcFanControlRow" Title="Direct EC Smooth Fan Control"
                                         ToolTip="Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified Compal EC laptops with smooth N-step PWM control and automatic thermal/exit safety restore."
                                         IsChecked="False" Visibility="Collapsed" Margin="0,0,0,2"/>

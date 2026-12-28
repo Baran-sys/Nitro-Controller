@@ -52,7 +52,7 @@ internal static partial class UiText
 
         AddAll(
             "Separate keyboard backlight idle timeout while running on battery (select Same as AC to inherit your main timeout).",
-            tr: "Pilde çalışırken ayrı klavye arka aydınlatma boşta kalma süresi (ana süreyi kullanmak için AC ile Aynı seçin).",
+            tr: "Pilde çalışırken klavye ışığının boşta kalınca sönmesi için ayrı süre (ana süreyi kullanmak için AC ile Aynı seçin).",
             zh: "使用电池时的独立键盘背光空闲超时（选择“与电源相同”以继承主超时设置）。",
             hi: "बैटरी पर चलते समय अलग कीबोर्ड बैकलाइट निष्क्रिय टाइमआउट (मुख्य टाइमआउट के लिए AC जैसा ही चुनें)।",
             es: "Tiempo de inactividad independiente de la retroiluminación del teclado en batería (elige Igual que CA para heredar el principal).",
@@ -69,7 +69,7 @@ internal static partial class UiText
         // Per-Mode OS Power Mode Override
         AddAll(
             "OS Power Mode",
-            tr: "OS Güç Modu",
+            tr: "Windows Güç Modu",
             zh: "系统电源模式",
             hi: "OS पावर मोड",
             es: "Modo de energía del SO",
@@ -77,7 +77,7 @@ internal static partial class UiText
 
         AddAll(
             "Override the OS power overlay (Best Power Efficiency, Balanced, or Best Performance) paired with this performance mode.",
-            tr: "Bu performans moduyla eşleştirilen işletim sistemi güç katmanını (En İyi Güç Verimliliği, Dengeli veya En İyi Performans) özelleştirin.",
+            tr: "Bu performans moduyla birlikte uygulanacak Windows güç modunu seçin (En İyi Güç Verimliliği, Dengeli veya En İyi Performans).",
             zh: "自定义与此性能模式配对的系统电源模式（最佳能效、平衡或最佳性能）。",
             hi: "इस प्रदर्शन मोड के साथ युग्मित OS पावर ओवरले (सर्वश्रेष्ठ पावर दक्षता, संतुलित या सर्वश्रेष्ठ प्रदर्शन) को ओवरराइड करें।",
             es: "Personaliza el modo de energía del SO (Mejor eficiencia, Equilibrado o Mejor rendimiento) vinculado a este perfil.",
@@ -118,7 +118,7 @@ internal static partial class UiText
 
         AddAll(
             "Muted",
-            tr: "Sessiz",
+            tr: "Sessize Alındı",
             zh: "已静音",
             hi: "म्यूट",
             es: "Silenciado",

@@ -45,13 +45,15 @@ public partial class FanCurveWindow : Window
         IsVisibleChanged += (_, _) =>
         {
             _fanTelemetryRevision++;
-            ApplyFanReadings(TelemetrySnapshot.Empty);
+            // The shared snapshot is empty when it is too old, so this never shows stale values.
+            ApplyFanReadings(IsVisible ? TelemetryCoordinator.CurrentSnapshot : TelemetrySnapshot.Empty);
             _fanTelemetry.SetVisible(IsVisible);
         };
         RowDuty.IsValueEnabled = false;
         Curve.Edited += (_, _) => OnCurveEdited();
         Curve.SelectionChanged += (_, _) => SyncSelectedStage();
         Curve.PointAddRequested += (_, pt) => OnPointAddRequested(pt.Celsius, pt.Duty);
+        Curve.PointRemoveRequested += (_, index) => OnPointRemoveRequested(index);
         UpdateEditor();
         UpdateCalibrationStatus();
         ConstrainWindowHeight();
@@ -66,6 +68,7 @@ public partial class FanCurveWindow : Window
             var currentLimits = Vm.HardwareService.GetThermalLimits();
             HardOverrideCpuRow.Value = currentLimits.EffectiveHardOverrideCpuTempC;
             HardOverrideGpuRow.Value = currentLimits.EffectiveHardOverrideGpuTempC;
+            MarkGeneralSettingsSaved();
             RefreshDirectEcControlPresentation();
             _loading = false;
             LoadProfile();
@@ -95,8 +98,6 @@ public partial class FanCurveWindow : Window
         UseDirectEcFanControlRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(UseDirectEcFanControl_Changed));
         AcousticFanBalancingRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(AcousticFanBalancing_Changed));
         AcousticFanBalancingRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(AcousticFanBalancing_Changed));
-        UseMaxCpuGpuSensorRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(UseMaxCpuGpuSensor_Changed));
-        UseMaxCpuGpuSensorRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(UseMaxCpuGpuSensor_Changed));
         SafeQuietIdleBaseRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.CheckedEvent, new RoutedEventHandler(SafeQuietIdleBase_Changed));
         SafeQuietIdleBaseRow.AddHandler(System.Windows.Controls.Primitives.ToggleButton.UncheckedEvent, new RoutedEventHandler(SafeQuietIdleBase_Changed));
     }
@@ -183,6 +184,7 @@ public partial class FanCurveWindow : Window
                 "Direct EC {0}-Step Fan Control",
                 profile.StepCount);
         }
+        SyncIdleStepDownRow();
     }
 
     private string FormatZeroRpmRoutingText(FanCalibrationData? cal)
@@ -275,7 +277,7 @@ public partial class FanCurveWindow : Window
 
         if (!string.IsNullOrEmpty(liveStatus))
         {
-            CalibrationStatusText.Text = liveStatus;
+            CalibrationStatusText.Text = LocalizationService.Translate(liveStatus);
             return;
         }
 
@@ -306,6 +308,13 @@ public partial class FanCurveWindow : Window
         if (Vm == null || _applying)
             return;
 
+        // The end of a running curve test would restore its fan settings in the middle of the calibration.
+        if (_testCurveActive)
+            await StopTestCurveAndRevertAsync();
+        // A second click can start the calibration while the test is being ended.
+        if (_applying || _calibrationCts != null)
+            return;
+
         _calibrationCts = new CancellationTokenSource();
         SetApplying(true);
         bool keepResultMessage = false;
@@ -332,7 +341,7 @@ public partial class FanCurveWindow : Window
 
             // Reload profiles from storage so auto-activated Direct-EC or WMI best settings appear immediately.
             _drafts.Clear();
-        _beforePreset.Clear();
+            _beforePreset.Clear();
             RefreshDirectEcControlPresentation();
             LoadProfile();
             var cal = GetActiveCalibration();
@@ -372,7 +381,6 @@ public partial class FanCurveWindow : Window
         _profile.SafeQuietIdleBase = SafeQuietIdleBaseRow.IsChecked == true;
         _profile.UseDirectEcFanControl = UseDirectEcFanControlRow.IsChecked == true;
         _profile.AcousticFanBalancing = AcousticFanBalancingRow.IsChecked == true;
-        _profile.UseMaxCpuGpuSensor = UseMaxCpuGpuSensorRow.IsChecked == true;
         _drafts[_mode] = _profile;
     }
 
@@ -390,10 +398,9 @@ public partial class FanCurveWindow : Window
             ? 2
             : (_profile.AllowZeroRpmSilentIdle ? 0 : 1);
         SafeQuietIdleBaseRow.IsChecked = _profile.SafeQuietIdleBase;
-        SafeQuietIdleBaseRow.Visibility = _profile.UseEcAutoBelowMin ? Visibility.Visible : Visibility.Collapsed;
         UseDirectEcFanControlRow.IsChecked = _profile.UseDirectEcFanControl;
+        SyncIdleStepDownRow();
         AcousticFanBalancingRow.IsChecked = _profile.AcousticFanBalancing;
-        UseMaxCpuGpuSensorRow.IsChecked = _profile.UseMaxCpuGpuSensor;
         SyncSliderValueTexts();
         Curve.SelectedIndex = -1;
         _loading = false;
@@ -433,7 +440,7 @@ public partial class FanCurveWindow : Window
     private void IdleBehavior_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (_loading) return;
-        SafeQuietIdleBaseRow.Visibility = IdleBehaviorRow.SelectedIndex is 0 or 1 ? Visibility.Visible : Visibility.Collapsed;
+        SyncIdleStepDownRow();
         if (CustomOption.IsChecked == true)
             SaveDraft();
         SyncSelectedStage();
@@ -446,22 +453,23 @@ public partial class FanCurveWindow : Window
             SaveDraft();
     }
 
+    // With direct control the app sets the fans itself at idle, so the firmware mode is never stepped down.
+    private void SyncIdleStepDownRow()
+    {
+        bool direct = UseDirectEcFanControlRow.IsChecked == true && Vm?.IsDirectEcFanControlSupported == true;
+        SafeQuietIdleBaseRow.Visibility = IdleBehaviorRow.SelectedIndex is 0 or 1 && !direct ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void UseDirectEcFanControl_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
+        SyncIdleStepDownRow();
         if (CustomOption.IsChecked == true)
             SaveDraft();
         SyncSelectedStage();
     }
 
     private void AcousticFanBalancing_Changed(object sender, RoutedEventArgs e)
-    {
-        if (_loading) return;
-        if (CustomOption.IsChecked == true)
-            SaveDraft();
-    }
-
-    private void UseMaxCpuGpuSensor_Changed(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         if (CustomOption.IsChecked == true)
@@ -624,6 +632,20 @@ public partial class FanCurveWindow : Window
         SyncCurve();
         Curve.SelectedIndex = insertedVisible;
         SaveDraft();
+    }
+
+    private void OnPointRemoveRequested(int index)
+    {
+        if (_loading || _applying || CustomOption.IsChecked != true) return;
+
+        var cal = GetActiveCalibration();
+        EnsureActivePointsInitialized(cal);
+        if (!_profile.TryRemovePoint(_gpu, index, cal)) return;
+
+        Curve.SelectedIndex = -1;
+        SyncCurve();
+        SaveDraft();
+        SyncPresetSelection();
     }
 
     private FanStage? SelectedStage
@@ -950,6 +972,7 @@ public partial class FanCurveWindow : Window
         });
         _drafts.Clear();
         _beforePreset.Clear();
+        MarkGeneralSettingsSaved();
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e)
@@ -1096,8 +1119,8 @@ public partial class FanCurveWindow : Window
         try
         {
             await SaveProfileAsync(Vm, mode, previous);
-            if (await EnsureModeActiveAsync(Vm))
-                await Vm.ApplyFanProfileAsync();
+            // Follows the active mode. It may have been changed with the mode key during the test; do not switch it back.
+            await Vm.ApplyFanProfileAsync();
         }
         catch (Exception ex)
         {

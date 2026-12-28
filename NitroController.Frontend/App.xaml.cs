@@ -58,11 +58,10 @@ namespace NitroController.Frontend
                     }
                     else
                     {
-                        if (host.IsRunning)
-                        {
-                            host.Stop();
+                        bool wasRunning = host.IsRunning;
+                        host.Stop(); // Also cancels a scheduled respawn.
+                        if (wasRunning)
                             AppLogger.Log("[FanGuard] Stopped watchdog child (fans returned to Auto).");
-                        }
                     }
                 }
             });
@@ -110,6 +109,7 @@ namespace NitroController.Frontend
                 return;
 
             var vm = _mainViewModel;
+            bool fansReleased = true;
             if (vm is not null)
             {
                 if (persistSession)
@@ -117,7 +117,9 @@ namespace NitroController.Frontend
                     try { vm.PersistSessionSettings(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 }
                 // Release custom fans FIRST while CpuDriverRuntime / Direct-EC MMIO & WMI are still alive.
-                try { vm.ReleaseCustomFans(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                // This also ends fan control for good, so no later tick can take the fans back.
+                try { fansReleased = vm.ReleaseFansForExit(); }
+                catch (Exception ex) { fansReleased = false; AppLogger.Error($"Fan release at exit failed: {ex.Message}"); }
                 try { vm.SmartBoost?.Reset(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             }
 
@@ -134,13 +136,22 @@ namespace NitroController.Frontend
             _cliIpcServer = null;
 
             try { NitroController.Battery.KeepAwakeController.ReleaseAll(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-            try { _fanGuardHost?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            // FanGuard is only dismissed when the fans are verified back in Auto.
+            var fanGuard = _fanGuardHost;
             _fanGuardHost = null;
+            if (fansReleased)
+            {
+                try { fanGuard?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            }
             try { NitroController.Gpu.NvidiaGpuControl.Shared.ResetClocks(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             try { NitroController.Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             try { NitroController.Gpu.NvmlHelper.Shutdown(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             // Dispose CpuDriverRuntime LAST so Direct-EC restoration above never loses MMIO access.
             try { NitroController.Core.Hardware.CpuDriverRuntime.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            if (!fansReleased)
+            {
+                try { fanGuard?.Abandon(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            }
         }
 
         private static void OnAnyWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
@@ -324,6 +335,28 @@ namespace NitroController.Frontend
             catch { /* Logging must still work when Windows cannot display a dialog. */ }
         }
 
+        /// <summary>Without this a damaged settings file keeps the app from ever starting again. "No" leaves the file alone.</summary>
+        private static void OfferToReplaceDamagedSettings()
+        {
+            try { _ = NitroController.Core.Configuration.ConfigurationService.Instance; }
+            catch (Exception ex) when (NitroController.Core.Configuration.ConfigurationService.IsDamaged(ex))
+            {
+                AppLogger.Error($"[Settings] {ex.Message}");
+                string language = Services.LocalizationService.Normalize(System.Globalization.CultureInfo.CurrentUICulture.Name);
+                string Text(string english) => Services.UiText.For(language) is { } table && table.TryGetValue(english, out string? own) ? own : english;
+                if (MessageBox.Show(Text(DamagedSettingsQuestion), "Nitro-Controller", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    return; // The start then ends with the usual error message.
+
+                string kept = NitroController.Core.Configuration.ConfigurationService.StartOver();
+                AppLogger.Log($"[Settings] Started over with default settings; the damaged file is kept as '{kept}'.");
+                NitroController.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode(
+                    NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AntiCheatSafeMode);
+            }
+        }
+
+        internal const string DamagedSettingsQuestion =
+            "The settings file is damaged, so Nitro-Controller cannot start with it.\n\nStart with default settings? The damaged file is kept next to it. Check Anti-Cheat Safe Mode afterwards: it may have been turned on.";
+
         private void StartApplication(StartupEventArgs e)
         {
             base.OnStartup(e);
@@ -344,14 +377,15 @@ namespace NitroController.Frontend
             // Enforce Anti-Cheat Safe Mode (pure userspace) BEFORE any hardware or driver initialization.
             try
             {
-                if (NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AntiCheatSafeMode)
-                    NitroController.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode(true);
+                NitroController.Core.Hardware.CpuDriverRuntime.ApplyStoredSafeMode(
+                    () => NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AntiCheatSafeMode);
             }
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
 
             if (e.Args.Any(a => string.Equals(a, "--apply-lighting", StringComparison.OrdinalIgnoreCase)))
             {
                 ApplyBootLightingHeadless();
+                Services.BootRuntimeCache.RemoveOlderVersions(Environment.ProcessPath, AppContext.BaseDirectory);
                 Shutdown(0);
                 return;
             }
@@ -422,10 +456,6 @@ namespace NitroController.Frontend
             }
 
             bool isUpdatedRestart = e.Args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
-            if (isUpdatedRestart)
-            {
-                Services.UpdateCheckService.CleanupPreviousBackupExecutable();
-            }
 
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Deactivated += (_, _) =>
@@ -449,6 +479,7 @@ namespace NitroController.Frontend
                 return;
             }
 
+            OfferToReplaceDamagedSettings();
             Services.LocalizationService.Initialize();
             Services.ThemeManager.LoadAndApply();
             _ = Task.Run(NitroController.Overlay.WinRing0Cleanup.RemoveInstalledDriver);
@@ -514,6 +545,7 @@ namespace NitroController.Frontend
             {
                 try
                 {
+                    _mainViewModel.ExitRequested = mainWindow.QuitApplication;
                     _cliIpcServer = new NitroController.Core.Services.CliIpcService();
                     _cliIpcServer.StartServer(cmd => _mainViewModel.ExecuteCliCommandAsync(cmd));
                 }
@@ -526,7 +558,10 @@ namespace NitroController.Frontend
             // Prepare out-of-process FanGuard watchdog (started on-demand only when custom/manual fan override is active).
             _fanGuardHost = new NitroController.Core.Services.FanGuardHost();
             if (_mainViewModel is not null)
+            {
+                _fanGuardHost.IsFanLoopAlive = _mainViewModel.IsFanLoopProgressing;
                 _mainViewModel.FanGuardDemandHandler = SyncFanGuardState;
+            }
 
             // Hidden launches must initialize without waiting for WPF Loaded.
             _mainViewModel?.NotifyApplicationReady();
@@ -595,6 +630,8 @@ namespace NitroController.Frontend
             }
 
             _startupCompleted = true;
+            // Only now: a version that fails to start must leave the previous exe in place.
+            _ = Task.Run(() => Services.UpdateInstaller.CleanUpLeftoversAsync(Environment.ProcessPath, TimeSpan.FromSeconds(2)));
         }
 
         private static bool TryAcquireSingleInstanceMutex(int maxWaitMs)
@@ -678,10 +715,12 @@ namespace NitroController.Frontend
                     continue;
                 int parentPid = i + 1 < args.Length && int.TryParse(args[i + 1], out int p) ? p : 0;
                 string pipeName = i + 2 < args.Length ? args[i + 2] : $"{NitroController.Core.Services.FanGuardHost.PipePrefix}{parentPid}";
+                NitroController.Core.Hardware.PreySenseDriverService.CanAdoptRunningService = false;
                 NitroController.Core.Services.FanGuardClient.Run(
                     parentPid,
                     pipeName,
-                    NitroController.Core.Services.FanGuardClient.RestoreSystemFansToAuto);
+                    NitroController.Core.Services.FanGuardClient.RestoreSystemFansToAuto,
+                    applySafeMode: NitroController.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode);
                 return true;
             }
             return false;

@@ -42,8 +42,10 @@ public partial class MainWindow
         if (_isExplicitExit || !_visibilitySession.IsHidden || IsVisible || _toolWindows.Count == 0)
             return;
 
-        Window[] hiddenTools = _toolWindows.Values.ToArray();
-        _visibilitySession.ClearHiddenWindows();
+        // Closing a hidden window frees memory, but must not throw away what the user typed there.
+        Window[] hiddenTools = _toolWindows.Values
+            .Where(tool => tool is not Services.IUnsavedEdits { HasUnsavedEdits: true }).ToArray();
+        _visibilitySession.Forget(hiddenTools);
         bool closedAny = false;
         foreach (Window tool in hiddenTools)
         {
@@ -81,6 +83,7 @@ public partial class MainWindow
                     Services.FluentWindowAnimator.PrepareWindowEnter(this, fromOffsetYDips: 14.0, fromScale: 0.975);
                     Services.WindowSystemShadow.SuppressBorderNow(this);
                     Show();
+                    Services.WindowPlacement.BringBackIfUnreachable(this);
                     Services.WindowSystemShadow.SuppressBorderNow(this);
                     Services.FluentWindowAnimator.AnimateWindowEnter(this, fromOffsetYDips: 14.0, fromScale: 0.975, durationMs: 205);
                     _ = Services.UpdateCheckService.TryPromptPendingUpdateAsync();
@@ -101,6 +104,7 @@ public partial class MainWindow
                             Services.FluentWindowAnimator.PrepareWindowEnter(window, fromOffsetYDips: 12.0, fromScale: 0.98);
                             Services.WindowSystemShadow.SuppressBorderNow(window);
                             window.Show();
+                            Services.WindowPlacement.BringBackIfUnreachable(window);
                             Services.WindowSystemShadow.SuppressBorderNow(window);
                             Services.FluentWindowAnimator.AnimateWindowEnter(window, fromOffsetYDips: 12.0, fromScale: 0.98, durationMs: 195);
                         }
@@ -158,10 +162,23 @@ public partial class MainWindow
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (_isExplicitExit || !IsVisible || !_visibilitySession.CanAutoHide(revision)) return;
-            if (_visibilitySession.ShouldAutoHide(revision, IsApplicationForeground(GetForegroundWindow())))
-                HideApplicationWindowsForAutoHide();
+            switch (_visibilitySession.OnForegroundChanged(revision, IsApplicationForeground(GetForegroundWindow()), IsDialogOpen))
+            {
+                case Services.AutoHideAction.Hide:
+                    HideApplicationWindowsForAutoHide();
+                    break;
+                case Services.AutoHideAction.SendBehind:
+                    SetApplicationTopmost(false);
+                    break;
+            }
         });
     }
+
+    /// <summary>
+    /// True while a modal window or a file picker is open. WPF ends ShowDialog when its window is hidden, so
+    /// the dialog would count as cancelled and come back later with buttons that do nothing.
+    /// </summary>
+    private static bool IsDialogOpen => App.SuppressAutoHide || ComponentDispatcher.IsThreadModal;
 
     private static void SetApplicationTopmost(bool topmost)
     {
@@ -174,6 +191,7 @@ public partial class MainWindow
     {
         RunOnUi(() =>
         {
+            if (IsDialogOpen) return;
             var visibleWindows = Application.Current.Windows.Cast<Window>()
                 .Where(window => window is not Views.ModeToastWindow and not Views.MediaFlyoutWindow && window.IsVisible).ToArray();
             Window? activeWindow = visibleWindows.LastOrDefault(window => window.IsActive)
@@ -223,7 +241,7 @@ public partial class MainWindow
         RunOnUi(() =>
         {
             if (_isExplicitExit) return;
-            if (IsVisible && !App.SuppressAutoHide && IsApplicationForeground(GetForegroundWindow()) == true)
+            if (IsVisible && !IsDialogOpen && IsApplicationForeground(GetForegroundWindow()) == true)
                 HideApplicationWindowsForAutoHide();
             else ShowAndRestore();
         });

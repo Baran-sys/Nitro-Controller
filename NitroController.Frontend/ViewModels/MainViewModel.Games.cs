@@ -28,19 +28,39 @@ public partial class MainViewModel
     private bool _gameModeReady;
     private bool _gameModeStopping;
     private readonly SemaphoreSlim _gameWatcherGate = new(1, 1);
+    internal GameProfileEdits GameEdits { get; } = new();
+    internal bool HasUnsavedGameEdits => GameProfiles.Any(GameEdits.IsEdited);
 
-    private void InitializeGameMode()
+    internal void DiscardGameEdits()
+    {
+        int selected = SelectedGameProfile is { } game ? GameProfiles.IndexOf(game) : -1;
+        for (int i = 0; i < GameProfiles.Count; i++)
+            if (GameEdits.IsEdited(GameProfiles[i])) GameProfiles[i] = GameEdits.Restore(GameProfiles[i]);
+        if (selected >= 0) SelectedGameProfile = GameProfiles[selected];
+    }
+
+    internal void InitializeGameMode()
     {
         if (_disposed || _gameModeReady) return;
         var saved = ConfigurationService.Instance.GetCurrent().Games ?? new();
         IsGameModeEnabled = saved.Enabled;
         foreach (var profile in saved.Profiles ?? [])
             if (profile != null && ProfileManager.IsSupportedMode(profile.PowerMode)) GameProfiles.Add(profile.Copy());
+        GameEdits.MarkSaved(GameProfiles);
         SelectedGameProfile = GameProfiles.FirstOrDefault();
         OnPropertyChanged(nameof(GameListHeight));
         OnPropertyChanged(nameof(IsGameModeEnabled));
         _gameModeReady = true;
         _ = UpdateGameWatcherAsync();
+    }
+
+    private void ReloadGameProfiles()
+    {
+        if (!_gameModeReady) return; // Start-up has yet to read them.
+        _gameModeReady = false;
+        SelectedGameProfile = null;
+        GameProfiles.Clear();
+        InitializeGameMode();
     }
 
     partial void OnIsGameModeEnabledChanged(bool value)
@@ -72,6 +92,7 @@ public partial class MainViewModel
                 if (_disposed || _gameModeStopping || !IsGameModeEnabled || revision != _gameWatcherRevision) return;
                 bool applied = await ApplyGameProfileWithOverridesAsync(profile);
                 if (applied && !_disposed && !_gameModeStopping && revision == _gameWatcherRevision) GameModeStatus = profile.DisplayName;
+                if (!applied) AppLogger.Log($"Game profile was not applied: {GameModeStatus}");
             }).Task.Unwrap(),
             () => _dispatcher.InvokeAsync(async () =>
             {
@@ -158,11 +179,15 @@ public partial class MainViewModel
         if (!_loadingGameProfile && SelectedGameProfile != null) SelectedGameProfile.Enabled = value;
     }
 
-    private void SaveGameProfiles() => ConfigurationService.Instance.Update(config => config.Games = new()
+    private void SaveGameProfiles()
     {
-        Enabled = IsGameModeEnabled,
-        Profiles = GameProfiles.Select(profile => profile.Copy()).ToList()
-    });
+        ConfigurationService.Instance.Update(config => config.Games = new()
+        {
+            Enabled = IsGameModeEnabled,
+            Profiles = GameProfiles.Select(profile => profile.Copy()).ToList()
+        });
+        GameEdits.MarkSaved(GameProfiles);
+    }
 
     [RelayCommand]
     public void AddGameProfile()

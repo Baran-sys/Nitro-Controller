@@ -47,10 +47,7 @@ namespace NitroController.Frontend.ViewModels
                 if (_isAntiCheatSafeModeEnabled)
                     CpuDriverRuntime.ApplyAntiCheatSafeMode(true);
 
-                HidModeKeyWatcher.CustomModeKeyHidHex = general.CustomModeKeyHidHex;
-                KeyboardHook.CustomModeKeyScanCode = general.CustomModeKeyScanCode;
-                KeyboardHook.CustomModeKeyVkCode = general.CustomModeKeyVkCode;
-                RefreshModeKeyBindingSummary(general.CustomModeKeyHidHex, general.CustomModeKeyScanCode, general.CustomModeKeyVkCode);
+                LoadModeKeyBinding(general);
 
                 _isAutomationEnabled = general.AutomationEnabled;
                 RefreshAutomationStatusSummary(general.AutomationRules?.Count ?? 0);
@@ -62,6 +59,14 @@ namespace NitroController.Frontend.ViewModels
             {
                 AppLogger.Log($"[CompetitiveFeatures] Init warning: {ex.Message}");
             }
+        }
+
+        private void LoadModeKeyBinding(GeneralConfig general)
+        {
+            HidModeKeyWatcher.CustomModeKeyHidHex = general.CustomModeKeyHidHex;
+            KeyboardHook.CustomModeKeyScanCode = general.CustomModeKeyScanCode;
+            KeyboardHook.CustomModeKeyVkCode = general.CustomModeKeyVkCode;
+            RefreshModeKeyBindingSummary(general.CustomModeKeyHidHex, general.CustomModeKeyScanCode, general.CustomModeKeyVkCode);
         }
 
         private void DisposeCompetitiveFeatures()
@@ -104,9 +109,42 @@ namespace NitroController.Frontend.ViewModels
             }
         }
 
+        /// <summary>Returns false when the fans could not be released; the file then keeps the setting really in use.</summary>
+        internal bool ApplyImportedSafeMode()
+        {
+            bool wanted = ConfigurationService.Instance.GetCurrent().General.AntiCheatSafeMode;
+            IsAntiCheatSafeModeEnabled = wanted;
+            bool active = IsAntiCheatSafeModeEnabled;
+            if (active == wanted) return true;
+            ConfigurationService.Instance.Update(cfg => cfg.General.AntiCheatSafeMode = active);
+            return false;
+        }
+
         #endregion
 
         #region CLI IPC Execution
+
+        /// <summary>Closes the app the same way as Exit in the menu, so the fans go back to the firmware.</summary>
+        internal Action? ExitRequested { get; set; }
+
+        /// <summary>One line with fixed English names, for scripts. A value that is not being measured is null, never 0.</summary>
+        private string StatusJson(HardwareTelemetry fanLoop)
+        {
+            static int? Known(int value, int smallest) => value >= smallest ? value : null;
+            return System.Text.Json.JsonSerializer.Serialize(new
+            {
+                mode = NitroController.Mode.ProfileManager.ModeToProfileName((byte)ActivePowerMode),
+                fan = GetActiveFanControlModeLabel(),
+                cpuTempC = Known(fanLoop.CpuTemp, 1),
+                gpuTempC = Known(fanLoop.GpuTemp, 1),
+                cpuFanRpm = Known(fanLoop.CpuRpm, 0),
+                gpuFanRpm = Known(fanLoop.GpuRpm, 0),
+                safeMode = IsAntiCheatSafeModeEnabled,
+                pluggedIn = PluggedInForLog,
+                keyboardLight = !IsKeyboardLightingOff,
+                brightness = RgbBrightness
+            });
+        }
 
         public async Task<string> ExecuteCliCommandAsync(CliCommand cmd)
         {
@@ -125,7 +163,12 @@ namespace NitroController.Frontend.ViewModels
                     switch (cmd.Kind)
                     {
                         case CliCommandKind.Status:
-                            return $"Mode={PowerModeName} Fan={GetActiveFanControlModeLabel()} CPU={CpuTemperatureText} GPU={GpuTemperatureText} RGB={(IsKeyboardLightingOff ? "Off" : "On")} Brightness={RgbBrightness}%";
+                            // The window's own texts are empty while it is hidden, which is when scripts ask.
+                            var temperatures = TelemetryCoordinator.GetFanTemperaturesSnapshot();
+                            if (cmd.Value == CliCommandParser.JsonFormat) return StatusJson(temperatures);
+                            string cpuText = temperatures.CpuTemp > 0 ? $"{temperatures.CpuTemp}°C" : CpuTemperatureText;
+                            string gpuText = temperatures.GpuTemp > 0 ? $"{temperatures.GpuTemp}°C" : GpuTemperatureText;
+                            return $"Mode={PowerModeName} Fan={GetActiveFanControlModeLabel()} CPU={cpuText} GPU={gpuText} RGB={(IsKeyboardLightingOff ? "Off" : "On")} Brightness={RgbBrightness}%";
 
                         case CliCommandKind.SetMode:
                         {
@@ -153,7 +196,7 @@ namespace NitroController.Frontend.ViewModels
                             string fanMode = string.IsNullOrWhiteSpace(cmd.Value) ? "Auto" : cmd.Value.Trim();
                             return await ApplyQuickFanModeAsync(fanMode)
                                 ? $"OK: Fan={fanMode}"
-                                : $"ERROR: Fan={fanMode} was saved but could not be applied.";
+                                : $"ERROR: Fan={fanMode} could not be set.";
                         }
 
                         case CliCommandKind.SetRgb:
@@ -184,6 +227,22 @@ namespace NitroController.Frontend.ViewModels
                                 ? $"OK: BatteryLimit={cmd.Value}%"
                                 : $"ERROR: Firmware did not accept BatteryLimit={cmd.Value}%.";
                         }
+
+                        case CliCommandKind.SetSafeMode:
+                        {
+                            bool on = cmd.Value == "on";
+                            IsAntiCheatSafeModeEnabled = on;
+                            return IsAntiCheatSafeModeEnabled == on
+                                ? $"OK: SafeMode={cmd.Value}"
+                                : $"ERROR: SafeMode={cmd.Value} was not applied. {DiagnosticMessage}";
+                        }
+
+                        case CliCommandKind.Exit:
+                            if (ExitRequested is not { } exit)
+                                return "ERROR: The app cannot exit now.";
+                            // The answer has to reach the caller before the pipe closes.
+                            _ = Task.Delay(500).ContinueWith(_ => exit(), TaskScheduler.Default);
+                            return "OK: Exiting";
 
                         case CliCommandKind.Help:
                             return CliCommandParser.GetHelpText();
@@ -334,6 +393,13 @@ namespace NitroController.Frontend.ViewModels
             }
         }
 
+        /// <summary>These two lines are built once as a whole, so a new language needs them built again.</summary>
+        private void RefreshLocalizedSummaries()
+        {
+            if (!HasCustomModeKeyBinding) RefreshModeKeyBindingSummary(null, null, null);
+            RefreshAutomationStatusSummary(NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AutomationRules?.Count ?? 0);
+        }
+
         private void RefreshModeKeyBindingSummary(string? hidHex, int? scanCode, int? vkCode)
         {
             if (!string.IsNullOrWhiteSpace(hidHex))
@@ -371,10 +437,11 @@ namespace NitroController.Frontend.ViewModels
             {
                 _modeKeyLearnCts?.Cancel();
                 _modeKeyLearnCts?.Dispose();
-                cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                cts = new CancellationTokenSource();
                 _modeKeyLearnCts = cts;
             }
 
+            CancellationToken stopped = cts.Token;
             int captured = 0;
             IsLearningModeKey = true;
 
@@ -439,7 +506,7 @@ namespace NitroController.Frontend.ViewModels
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(10), cts.Token).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromSeconds(10), stopped).ConfigureAwait(false);
                     if (Interlocked.Exchange(ref captured, 1) == 0)
                     {
                         CancelModeKeyLearnListenersOnly();
@@ -532,6 +599,12 @@ namespace NitroController.Frontend.ViewModels
             }
         }
 
+        internal AutomationRulesViewModel CreateAutomationRules() => new(
+            AvailableSourceProfileNames,
+            AvailableRefreshRates.Where(rate => rate.EndsWith(" Hz", StringComparison.Ordinal)).ToArray(),
+            () => RefreshAutomationStatusSummary(
+                ConfigurationService.Instance.GetCurrent().General.AutomationRules?.Count ?? 0));
+
         private void SyncAutomationTimerState()
         {
             if (_disposed || !_isAutomationEnabled)
@@ -574,6 +647,10 @@ namespace NitroController.Frontend.ViewModels
             AutomationStatusSummary = $"{state} ({ruleCount})";
         }
 
+        internal Func<bool?> ExternalDisplayProvider { get; set; } = NitroController.Helpers.ExternalDisplay.IsConnected;
+
+        internal bool IsExternalDisplayConnected() => ExternalDisplayProvider() ?? HasMultipleMonitors;
+
         public void EvaluateAutomationRules(bool forceReevaluate = false)
         {
             if (_disposed || !IsAutomationEnabled)
@@ -598,7 +675,8 @@ namespace NitroController.Frontend.ViewModels
                 runningProcesses = SnapshotRunningProcesses();
             }
 
-            bool hasExternalMonitor = HasMultipleMonitors;
+            bool hasExternalMonitor = rules.Any(r => r is { Enabled: true, Trigger: AutomationTriggerType.ExternalMonitorConnected })
+                && IsExternalDisplayConnected();
 
             var context = new AutomationContext(
                 IsOnAcPower: IsAcConnected,
@@ -606,7 +684,8 @@ namespace NitroController.Frontend.ViewModels
                 LocalTime: TimeOnly.FromDateTime(DateTime.Now),
                 RunningProcesses: runningProcesses);
 
-            var triggered = _automationEngine.Evaluate(rules, context, forceReevaluate);
+            var triggered = AutomationRuleEngine.WithoutOverruled(
+                _automationEngine.Evaluate(rules, context, forceReevaluate), rules, context);
             if (triggered.Count == 0)
                 return;
 

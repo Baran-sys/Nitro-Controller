@@ -68,7 +68,8 @@ public class SmartBoostAndAmdCompatibilityTests
         // Rapid climb (76 -> 85 -> 86 in 1s steps): median confirms 85°C with positive slope -> Teff >= 88°C Moderate
         controller.ProcessTelemetry(85, timestampMs: 2000);
         controller.ProcessTelemetry(86, timestampMs: 3000);
-        Assert.IsGreaterThanOrEqualTo(2, controller.CurrentTier, "Predictive lookahead should escalate past Tier 1 on fast heat spikes.");
+        controller.ProcessTelemetry(86, timestampMs: 4000);
+        Assert.IsGreaterThanOrEqualTo(2, controller.CurrentTier, "The lookahead should go past the first step while the heat rises fast.");
         Assert.IsNotEmpty(appliedModes);
     }
 
@@ -85,8 +86,8 @@ public class SmartBoostAndAmdCompatibilityTests
             EmergencyRecoverySamples = 2
         };
 
-        // Enter Tier 3
-        controller.ProcessTelemetry(94, timestampMs: 1000);
+        // Enter Tier 3, one step per sample
+        for (int i = 0; i < 3; i++) controller.ProcessTelemetry(94, timestampMs: 700 + i * 100);
         Assert.AreEqual(3, controller.CurrentTier);
 
         // Stabilize <= 85°C (median confirms 84°C on 2nd sample, 2 consecutive confirmed samples -> Tier 2)
@@ -128,7 +129,8 @@ public class SmartBoostAndAmdCompatibilityTests
         var appliedModes = new List<int>();
         var controller = new SmartBoostController(mode => appliedModes.Add(mode))
         {
-            BasePerfBoostMode = 2
+            BasePerfBoostMode = 2,
+            EscalationSustainSeconds = 0
         };
 
         controller.ProcessTelemetry(95, timestampMs: 1000);
@@ -148,7 +150,8 @@ public class SmartBoostAndAmdCompatibilityTests
         var appliedModes = new List<int>();
         var controller = new SmartBoostController(mode => appliedModes.Add(mode))
         {
-            BasePerfBoostMode = 2
+            BasePerfBoostMode = 2,
+            EscalationSustainSeconds = 0
         };
 
         controller.ProcessTelemetry(95, timestampMs: 1000);
@@ -161,6 +164,68 @@ public class SmartBoostAndAmdCompatibilityTests
         Assert.IsFalse(controller.IsThrottlingMitigated);
         Assert.HasCount(2, appliedModes);
         Assert.AreEqual(2, appliedModes[1]);
+    }
+
+    [TestMethod]
+    public void SmartBoost_ShortPeaksAtTheLimitChangeNothing()
+    {
+        var applied = new List<int>();
+        var controller = new SmartBoostController(applied.Add);
+        controller.SetBaseMode(2);
+        long now = 0;
+        void Tick(int temp) => controller.ProcessTelemetry(temp, now += 1000, cpuThrottleLimitC: 100);
+
+        // A 12th gen Core i7 does this whenever a program opens.
+        for (int round = 0; round < 10; round++)
+        {
+            for (int i = 0; i < 3; i++) Tick(100);
+            for (int i = 0; i < 4; i++) Tick(80);
+        }
+
+        Assert.IsEmpty(applied);
+    }
+
+    [TestMethod]
+    public void SmartBoost_StopsAtTheMildestStepThatIsEnough()
+    {
+        var applied = new List<int>();
+        var controller = new SmartBoostController(applied.Add);
+        controller.SetBaseMode(2);
+        long now = 0;
+        void Tick(int temp) => controller.ProcessTelemetry(temp, now += 1000, cpuThrottleLimitC: 100);
+
+        for (int i = 0; i < 7; i++) Tick(100);
+        CollectionAssert.AreEqual(new[] { 4 }, applied, "One step first, even at the limit.");
+        for (int i = 0; i < 60; i++) Tick(92); // The first step was enough.
+        CollectionAssert.AreEqual(new[] { 4 }, applied);
+
+        for (int i = 0; i < 20; i++) Tick(100); // Still too hot after every step.
+        CollectionAssert.AreEqual(new[] { 4, 3, 0 }, applied);
+    }
+
+    [TestMethod]
+    public void SmartBoost_SwingsLessAndLessUnderASteadyLoad()
+    {
+        var applied = new List<int>();
+        var controller = new SmartBoostController(applied.Add);
+        controller.SetBaseMode(2);
+        long now = 0;
+        void Run(int seconds)
+        {
+            // Too hot with full boost, cool enough to step back as soon as boost is reduced.
+            for (int i = 0; i < seconds; i++)
+                controller.ProcessTelemetry(controller.CurrentTier == 0 ? 95 : 84, now += 1000, cpuThrottleLimitC: 100);
+        }
+
+        Run(120);
+        int early = applied.Count;
+        Run(120);
+        int late = applied.Count - early;
+        Assert.IsLessThan(early, late, $"{early} changes in the first two minutes, {late} in the next two.");
+
+        // Once the load is gone the full boost is back at once and the waiting time is forgotten.
+        for (int i = 0; i < 6; i++) controller.ProcessTelemetry(55, now += 1000, cpuThrottleLimitC: 100);
+        Assert.AreEqual(0, controller.CurrentTier);
     }
 
     [TestMethod]
@@ -185,13 +250,6 @@ public class SmartBoostAndAmdCompatibilityTests
         bool isAmd = CpuVendorHelper.IsAmd;
         bool isIntel = CpuVendorHelper.IsIntel;
         Assert.IsTrue(isAmd || isIntel || vendor == "Unknown");
-    }
-
-    [TestMethod]
-    public void DeviceHelper_TriggerPnpReenumeration_ExecutesSafely()
-    {
-        // Must never throw an unhandled exception even in test sandbox
-        DeviceHelper.TriggerPnpReenumeration();
     }
 
     [TestMethod]

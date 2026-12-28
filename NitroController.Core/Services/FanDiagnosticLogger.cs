@@ -197,10 +197,11 @@ namespace NitroController.Core.Services
             if (info.Length < _maxFileSizeBytes)
                 return;
 
-            if (File.Exists(PreviousLogFilePath))
-                File.Delete(PreviousLogFilePath);
-
-            File.Move(LogFilePath, PreviousLogFilePath);
+            try { File.Move(LogFilePath, PreviousLogFilePath, overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The previous log is open elsewhere, for example in Excel. Keep appending; the next write tries again.
+            }
         }
 
         public static string FormatCsvLine(in FanDiagnosticEntry entry)

@@ -64,7 +64,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsKeyboardLightingOffChanged(bool value)
         {
-            if (_disposed || _isRestoringSession || _suppressKeyboardOffChanged) return;
+            if (_disposed || _suppressKeyboardOffChanged) return;
             if (!value) _isBatteryLightingSuppressed = false;
             try
             {
@@ -103,7 +103,10 @@ namespace NitroController.Frontend.ViewModels
                     mode,
                     new NitroController.Core.Configuration.DeviceLightingConfig { PowerModeColors = cfg.Lighting.PowerModeColors });
                 var flashColor = System.Drawing.ColorTranslator.FromHtml(z1);
-                byte brightness = (byte)Math.Clamp(RgbBrightness > 0 ? RgbBrightness : 80, 20, 100);
+                // An effect at brightness 0 is stopped, so it must not flash either.
+                if (RgbBrightness == 0 && _lightingEffectTag.StartsWith("DYN:", StringComparison.Ordinal)) return;
+                int level = IsModeLightingEnabled ? ModeLightingBrightness : RgbBrightness;
+                byte brightness = (byte)Math.Clamp(level > 0 ? level : 80, 20, 100);
                 prod.LightingEngine.TriggerModeFlash(flashColor, brightness, 500, restoreAfterStatic: () =>
                 {
                     if (!_disposed && !IsKeyboardLightingOff)
@@ -786,17 +789,19 @@ namespace NitroController.Frontend.ViewModels
 
         private void ScheduleKeyboardLightingCommit()
         {
-            if (_disposed || _isRestoringSession || _isLoadingLighting || _isApplyingLighting)
+            if (_disposed || _isLoadingLighting || _isApplyingLighting)
                 return;
             _pendingKeyboardLighting = true;
+            if (_isRestoringSession) return; // FinishRestoredSession sends it.
             _lightingDebouncer.Debounce(FlushLightingCommits);
         }
 
         private void ScheduleCoverLightingCommit()
         {
-            if (_disposed || _isRestoringSession || _isLoadingLighting || _isApplyingLighting)
+            if (_disposed || _isLoadingLighting || _isApplyingLighting)
                 return;
             _pendingCoverLighting = true;
+            if (_isRestoringSession) return;
             _lightingDebouncer.Debounce(FlushLightingCommits);
         }
 
@@ -1061,7 +1066,7 @@ namespace NitroController.Frontend.ViewModels
         {
             if (int.TryParse(modeStr, out int m))
             {
-                CoverLightingMode = Math.Clamp(m, 1, 3);
+                CoverLightingMode = Math.Clamp(m, 1, 4); // 4 follows the operating mode.
             }
         }
 
@@ -1107,6 +1112,7 @@ namespace NitroController.Frontend.ViewModels
                 IsCoverSyncWithKeyboard = cover.SyncWithKeyboard;
                 CoverModeName = CoverLightingMode switch
                 {
+                    4 => "Mode",
                     2 => "Breathing",
                     3 => "Neon Wave",
                     _ => "Static"

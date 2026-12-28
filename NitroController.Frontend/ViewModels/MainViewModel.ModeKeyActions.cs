@@ -76,7 +76,7 @@ public partial class MainViewModel
 
     partial void OnSelectedModeKeyActionChanged(string value)
     {
-        if (_disposed || _isRestoringSession) return;
+        if (_disposed) return;
         string action = ModeKeyLabelToConfig(value);
         try { ConfigurationService.Instance.Update(cfg => cfg.General.ModeKeyAction = action); }
         catch (Exception ignored) { AppLogger.Ignored(ignored); }
@@ -84,7 +84,7 @@ public partial class MainViewModel
 
     partial void OnModeKeyProgramPathChanged(string value)
     {
-        if (_disposed || _isRestoringSession) return;
+        if (_disposed) return;
         try { ConfigurationService.Instance.Update(cfg => cfg.General.ModeKeyProgramPath = value); }
         catch (Exception ignored) { AppLogger.Ignored(ignored); }
     }
@@ -142,7 +142,8 @@ public partial class MainViewModel
 
     private async Task SwitchModeFromKeyAsync(string action)
     {
-        if ((DateTime.UtcNow - _lastPhysicalModeKeyUtc).TotalMilliseconds < ModeKeySwitchDebounceMs)
+        // Below zero means Windows set the clock back since the last press; that must not block the key.
+        if ((DateTime.UtcNow - _lastPhysicalModeKeyUtc).TotalMilliseconds is >= 0 and < ModeKeySwitchDebounceMs)
             return;
         _lastPhysicalModeKeyUtc = DateTime.UtcNow;
         byte current = PeekPendingOrActiveMode();

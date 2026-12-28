@@ -24,6 +24,10 @@ public class SettingValueRowBindingTests
                 text.Text = "65";
                 row.CommitText();
                 Assert.AreEqual(65d, row.Value);
+                text.Text = "45w";
+                row.CommitText();
+                Assert.AreEqual(65d, row.Value, "A typo must not clear the limit.");
+                Assert.AreEqual("65", text.Text);
                 text.Text = string.Empty;
                 row.CommitText();
                 Assert.IsTrue(double.IsNaN(row.Value));

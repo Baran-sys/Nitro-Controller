@@ -10,11 +10,14 @@ public partial class MainViewModel
     internal readonly record struct GameTuningPlan(DriverTuningRequest Apply, DriverTuningRequest Restore, int? CpuBoost);
     internal readonly record struct GameGpuProfile(byte Mode, byte Delta, byte Boost, byte Platform);
     internal readonly record struct GameExtrasSnapshot(
-        string? PreviousFanMode,
+        GameFanOverride? Fans,
         bool? PreviousKeyboardOff,
         bool? PreviousLcdOverdrive,
         string? PreviousDtsPresetKey,
         bool AppliedGpuThermalTarget);
+
+    /// <summary>The game's fan mode is saved in the profile of the game's own power mode, so that profile has to get its mode back.</summary>
+    internal readonly record struct GameFanOverride(byte PowerMode, FanControlMode Applied, FanControlMode Previous);
 
     private GameTuningPlan? _activeGameTuning;
     private GameGpuProfile? _gameGpuBefore;
@@ -27,17 +30,24 @@ public partial class MainViewModel
     internal Func<GameGpuProfile, DriverTuningResult>? GameGpuProfileRestorer { get; set; }
     internal Func<byte, Task<bool>>? GameModeSwitcher { get; set; }
 
+    // The game window hides the sections that are switched off here, since a game would ignore them.
+    public bool EnableCpuPowerLimitControl => IsHardwareTuningEnabled && CurrentTuningConfig.EnableCpuPowerLimitControl;
+    public bool EnableGpuPowerLimitControl => IsHardwareTuningEnabled && CurrentTuningConfig.EnableGpuPowerLimitControl;
+    public bool EnableCpuBoostTuningControl => IsHardwareTuningEnabled && CurrentTuningConfig.EnableCpuBoostTuningControl;
+    private TuningConfig CurrentTuningConfig => (TuningConfigurationReader?.Invoke() ?? TuningStore.GetCurrent()).Tuning;
+
     internal bool TryCreateGameTuningPlan(GameProfile game, out GameTuningPlan plan, out string status)
     {
         plan = default;
         status = "";
         if (!ProfileManager.IsSupportedMode(game.PowerMode)) { status = "Invalid power mode."; return false; }
         var tuning = (TuningConfigurationReader?.Invoke() ?? TuningStore.GetCurrent()).Tuning;
-        bool applyCpu = tuning.EnableCpuPowerLimitControl && game.ApplyCpuLimits;
-        bool applyGpu = tuning.EnableGpuPowerLimitControl && game.ApplyGpuLimits;
-        bool applyBoost = tuning.EnableCpuBoostTuningControl;
+        // With tuning off a game still gets its mode, fans and keyboard light; only the limits are left out.
+        bool applyCpu = IsHardwareTuningEnabled && tuning.EnableCpuPowerLimitControl && game.ApplyCpuLimits;
+        bool applyGpu = IsHardwareTuningEnabled && tuning.EnableGpuPowerLimitControl && game.ApplyGpuLimits;
+        bool applyBoost = IsHardwareTuningEnabled && tuning.EnableCpuBoostTuningControl;
         tuning.FactoryDefaults.TryGetValue(ProfileManager.ModeToProfileName(game.PowerMode), out var factory);
-        if (!IsHardwareTuningEnabled || ((applyCpu || applyGpu) && (!tuning.HasFactoryDefaults || factory is null)))
+        if ((applyCpu || applyGpu) && (!tuning.HasFactoryDefaults || factory is null))
         { status = "Tuning is unavailable until factory defaults are ready."; return false; }
         factory ??= new();
         var saved = ProfileForMode(tuning, game.PowerMode);
@@ -69,7 +79,8 @@ public partial class MainViewModel
         { status = "The saved CPU profile cannot be restored."; return false; }
         plan = new(new(game.PowerMode, game.CpuPl1Watts ?? 0, game.CpuPl2Watts ?? 0, game.TauSeconds ?? 0,
                 applyGpu && gpuOffsets is null ? game.GpuPowerWatts : null, ApplyCpuLimits: applyCpu, GpuOffsets: gpuOffsets),
-            new(game.PowerMode, pl1, pl2, tau, ApplyCpuLimits: restoreCpu),
+            new(game.PowerMode, pl1, pl2, tau, ApplyCpuLimits: restoreCpu,
+                RestoreMsrToStaticFloor: !saved.ApplyCpuLimits),
             applyBoost ? game.CpuBoostMode ?? CpuBoostModeForMode(game.PowerMode) : null);
         return true;
     }
@@ -201,7 +212,9 @@ public partial class MainViewModel
     private GameExtrasSnapshot CaptureGameExtrasSnapshot(GameProfile game)
     {
         return new GameExtrasSnapshot(
-            PreviousFanMode: !string.IsNullOrWhiteSpace(game.FanControlModeOverride) ? GetActiveFanControlModeLabel() : null,
+            Fans: Enum.TryParse(game.FanControlModeOverride, ignoreCase: true, out FanControlMode wanted)
+                ? new GameFanOverride(game.PowerMode, wanted, FanCurveStorage.Load(game.PowerMode).ControlMode)
+                : null,
             PreviousKeyboardOff: game.KeyboardLightingOff.HasValue ? IsKeyboardLightingOff : null,
             PreviousLcdOverdrive: game.LcdOverdriveOverride.HasValue && IsLcdOverdriveSupported ? IsLcdOverdriveEnabled : null,
             PreviousDtsPresetKey: !string.IsNullOrWhiteSpace(game.DtsPresetKey) && IsDtsAvailable ? SelectedDtsPreset?.Key : null,
@@ -215,7 +228,7 @@ public partial class MainViewModel
             if (!string.IsNullOrWhiteSpace(game.FanControlModeOverride)
                 && !string.Equals(game.FanControlModeOverride, "Default", StringComparison.OrdinalIgnoreCase))
             {
-                await ApplyQuickFanModeAsync(game.FanControlModeOverride);
+                await ApplyFanModeToActiveModeAsync(game.FanControlModeOverride);
             }
             if (game.KeyboardLightingOff is bool kbdOff && _hw.IsRgbAvailable)
                 IsKeyboardLightingOff = kbdOff;
@@ -232,14 +245,28 @@ public partial class MainViewModel
         catch (Exception ex) { AppLogger.Log($"[GameExtras] Apply failed: {ex.Message}"); }
     }
 
+    private async Task RestoreGameFanModeAsync(GameFanOverride fans)
+    {
+        var profile = FanCurveStorage.Load(fans.PowerMode);
+        // Changed by hand during the game: that choice stays.
+        if (profile.ControlMode != fans.Applied || fans.Applied == fans.Previous) return;
+        profile.ControlMode = fans.Previous;
+        if (!FanCurveStorage.Save(fans.PowerMode, profile))
+        {
+            AppLogger.Error("[GameExtras] The fan mode from before the game could not be saved.");
+            return;
+        }
+        if (ActivePowerMode == fans.PowerMode) await ApplyFanProfileAsync();
+    }
+
     private async Task RestoreGameExtrasAsync()
     {
         if (_gameExtrasBefore is not { } snap) return;
         _gameExtrasBefore = null;
         try
         {
-            if (!string.IsNullOrWhiteSpace(snap.PreviousFanMode))
-                await ApplyQuickFanModeAsync(snap.PreviousFanMode);
+            if (snap.Fans is { } fans)
+                await RestoreGameFanModeAsync(fans);
             if (snap.PreviousKeyboardOff is bool prevKbdOff && _hw.IsRgbAvailable)
                 IsKeyboardLightingOff = prevKbdOff;
             if (snap.PreviousLcdOverdrive is bool prevOd && IsLcdOverdriveSupported)

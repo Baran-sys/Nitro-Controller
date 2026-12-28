@@ -5,6 +5,12 @@ using System.Runtime.InteropServices;
 
 namespace NitroController.Rgb;
 
+internal interface IAmbientZoneSource : IDisposable
+{
+    double TransitionTauMs { get; set; }
+    bool TrySampleZones(Color[] destination, out bool changedSignificantly);
+}
+
 /// <summary>
 /// Ultra-lightweight cinematic ambient screen color sampler for both 4-zone and per-key keyboards.
 /// - Captures the primary display downscaled to 24x8 at a low cadence (~6 FPS, &lt;0.15% CPU, zero dGPU wake)
@@ -15,7 +21,7 @@ namespace NitroController.Rgb;
 /// - Sub-frame exponential RGB interpolation produces silky-smooth transitions between low-rate captures
 ///   and emits zero EC/HID writes once the keyboard settles on a static screen.
 /// </summary>
-public sealed class ScreenAmbientSampler : IDisposable
+public sealed class ScreenAmbientSampler : IAmbientZoneSource
 {
     private const int SampleWidth = 24;
     private const int SampleHeight = 8;
@@ -71,11 +77,9 @@ public sealed class ScreenAmbientSampler : IDisposable
     private bool _hasTarget;
     private bool _hasCurrent;
     private bool _hasEmitted;
-    private long _lastCaptureTicks;
+    private long _lastCaptureTicks; // 0 until the first attempt.
     private long _lastStepTicks;
-    private IntPtr _memDc;
     private IntPtr _dibBitmap;
-    private IntPtr _oldBitmap;
     private IntPtr _dibBits;
     private bool _disposed;
 
@@ -97,22 +101,20 @@ public sealed class ScreenAmbientSampler : IDisposable
         if (_disposed || destination is not { Length: >= 4 }) return false;
 
         long now = Stopwatch.GetTimestamp();
-        bool needCapture = !_hasTarget
+        // Failed attempts (lock screen, UAC prompt) keep the same pace as good ones.
+        bool needCapture = _lastCaptureTicks == 0
             || Stopwatch.GetElapsedTime(_lastCaptureTicks, now).TotalMilliseconds >= Math.Max(60, CaptureIntervalMs);
 
         if (needCapture)
         {
+            _lastCaptureTicks = now;
             if (CaptureScreenToBuffer())
             {
                 ComputeOverlappingZoneColorsFromBgra(_pixelBuffer, SampleWidth, SampleHeight, _targetZones, SaturationBoost);
                 _hasTarget = true;
-                _lastCaptureTicks = now;
-            }
-            else if (!_hasTarget)
-            {
-                return false;
             }
         }
+        if (!_hasTarget) return false;
 
         double dtMs = _lastStepTicks > 0
             ? Math.Clamp(Stopwatch.GetElapsedTime(_lastStepTicks, now).TotalMilliseconds, 8.0, 400.0)
@@ -151,7 +153,8 @@ public sealed class ScreenAmbientSampler : IDisposable
             }
         }
 
-        changedSignificantly = !_hasEmitted || ExceedsThreshold(_lastEmitted, destination, MinChangeThreshold);
+        changedSignificantly = !_hasEmitted || ExceedsThreshold(_lastEmitted, destination, MinChangeThreshold)
+            || (IsBlack(destination) && !IsBlack(_lastEmitted)); // Fade fully out instead of leaving a faint glow.
         if (changedSignificantly)
         {
             Array.Copy(destination, _lastEmitted, 4);
@@ -166,7 +169,7 @@ public sealed class ScreenAmbientSampler : IDisposable
         int screenW = GetSystemMetrics(SM_CXSCREEN);
         int screenH = GetSystemMetrics(SM_CYSCREEN);
         if (screenW <= 0 || screenH <= 0) return false;
-        if (!EnsureSurface()) return false;
+        if (!EnsureBitmap()) return false;
 
         // Crop 12% top and bottom to ignore black letterbox bars / taskbar / title bars.
         int cropY = (int)(screenH * 0.12);
@@ -174,13 +177,26 @@ public sealed class ScreenAmbientSampler : IDisposable
 
         IntPtr screenDc = GetDC(IntPtr.Zero);
         if (screenDc == IntPtr.Zero) return false;
+        // Windows destroys a memory DC with the thread that created it, and the effect loop moves between
+        // pool threads. So the DC lives for one capture only; the bitmap does not belong to a thread.
+        IntPtr memDc = CreateCompatibleDC(screenDc);
+        IntPtr oldBitmap = IntPtr.Zero;
         try
         {
-            if (!StretchBlt(_memDc, 0, 0, SampleWidth, SampleHeight, screenDc, 0, cropY, screenW, cropH, SRCCOPY))
+            if (memDc == IntPtr.Zero) return false;
+            oldBitmap = SelectObject(memDc, _dibBitmap);
+            if (oldBitmap == IntPtr.Zero) return false;
+            SetStretchBltMode(memDc, HALFTONE);
+            if (!StretchBlt(memDc, 0, 0, SampleWidth, SampleHeight, screenDc, 0, cropY, screenW, cropH, SRCCOPY))
                 return false;
         }
         finally
         {
+            if (memDc != IntPtr.Zero)
+            {
+                if (oldBitmap != IntPtr.Zero) SelectObject(memDc, oldBitmap);
+                DeleteDC(memDc);
+            }
             ReleaseDC(IntPtr.Zero, screenDc);
         }
 
@@ -318,6 +334,13 @@ public sealed class ScreenAmbientSampler : IDisposable
             Math.Clamp((int)Math.Round(b), 0, 255));
     }
 
+    private static bool IsBlack(ReadOnlySpan<Color> colors)
+    {
+        for (int i = 0; i < 4; i++)
+            if ((colors[i].R | colors[i].G | colors[i].B) != 0) return false;
+        return true;
+    }
+
     internal static bool ExceedsThreshold(ReadOnlySpan<Color> previous, ReadOnlySpan<Color> current, int threshold)
     {
         for (int i = 0; i < 4; i++)
@@ -331,14 +354,10 @@ public sealed class ScreenAmbientSampler : IDisposable
         return false;
     }
 
-    private bool EnsureSurface()
+    private bool EnsureBitmap()
     {
-        if (_memDc != IntPtr.Zero && _dibBitmap != IntPtr.Zero && _dibBits != IntPtr.Zero)
+        if (_dibBitmap != IntPtr.Zero && _dibBits != IntPtr.Zero)
             return true;
-
-        _memDc = CreateCompatibleDC(IntPtr.Zero);
-        if (_memDc == IntPtr.Zero) return false;
-        SetStretchBltMode(_memDc, HALFTONE);
 
         var bmi = new BITMAPINFO
         {
@@ -352,7 +371,7 @@ public sealed class ScreenAmbientSampler : IDisposable
             }
         };
 
-        _dibBitmap = CreateDIBSection(_memDc, ref bmi, DIB_RGB_COLORS, out _dibBits, IntPtr.Zero, 0);
+        _dibBitmap = CreateDIBSection(IntPtr.Zero, ref bmi, DIB_RGB_COLORS, out _dibBits, IntPtr.Zero, 0);
         if (_dibBitmap == IntPtr.Zero || _dibBits == IntPtr.Zero)
         {
             if (_dibBitmap != IntPtr.Zero)
@@ -361,12 +380,9 @@ public sealed class ScreenAmbientSampler : IDisposable
                 _dibBitmap = IntPtr.Zero;
             }
             _dibBits = IntPtr.Zero;
-            DeleteDC(_memDc);
-            _memDc = IntPtr.Zero;
             return false;
         }
 
-        _oldBitmap = SelectObject(_memDc, _dibBitmap);
         return true;
     }
 
@@ -382,17 +398,7 @@ public sealed class ScreenAmbientSampler : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        if (_memDc != IntPtr.Zero)
-        {
-            if (_oldBitmap != IntPtr.Zero) SelectObject(_memDc, _oldBitmap);
-            if (_dibBitmap != IntPtr.Zero) DeleteObject(_dibBitmap);
-            DeleteDC(_memDc);
-            _memDc = IntPtr.Zero;
-            _dibBitmap = IntPtr.Zero;
-            _oldBitmap = IntPtr.Zero;
-            _dibBits = IntPtr.Zero;
-        }
-        else if (_dibBitmap != IntPtr.Zero)
+        if (_dibBitmap != IntPtr.Zero)
         {
             DeleteObject(_dibBitmap);
             _dibBitmap = IntPtr.Zero;

@@ -64,12 +64,19 @@ public static class DtsHelperProcess
         return true;
     }
 
+    /// <summary>
+    /// Only the app itself understands --dts; under "dotnet test" there is nothing to start. The file may have any
+    /// name, such as the "NitroController (1).exe" a browser makes of a second download.
+    /// </summary>
+    internal static bool IsApp([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? exe, string? entryAssembly) =>
+        exe is not null
+        && entryAssembly == "NitroController"
+        && !Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+
     private static ProcessStartInfo? SelfStartInfo(params string[] request)
     {
         string? exe = Environment.ProcessPath;
-        // Only the app itself understands --dts; under "dotnet test" there is nothing to start.
-        if (exe is null || !Path.GetFileName(exe).Equals("NitroController.exe", StringComparison.OrdinalIgnoreCase)
-            && !Path.GetFileName(exe).Equals("PreySense.exe", StringComparison.OrdinalIgnoreCase))
+        if (!IsApp(exe, System.Reflection.Assembly.GetEntryAssembly()?.GetName().Name))
             return null;
 
         var info = new ProcessStartInfo(exe);
@@ -105,7 +112,7 @@ public static class DtsHelperProcess
                 process.BeginOutputReadLine();
 
                 bool inTime = finished.Wait(timeout) && process.WaitForExit(2000);
-                if (!inTime) process.Kill(entireProcessTree: true);
+                if (!inTime) StopQuietly(process);
                 if (reply is null)
                     AppLogger.Error($"[DTS] Helper {(inTime ? $"ended with 0x{process.ExitCode:X8}" : "timed out")} and gave no answer.");
                 return reply;
@@ -116,6 +123,13 @@ public static class DtsHelperProcess
                 return null;
             }
         }
+    }
+
+    /// <summary>A helper that ends by itself at this moment must not cost the answer it already gave.</summary>
+    private static void StopQuietly(Process process)
+    {
+        try { process.Kill(entireProcessTree: true); }
+        catch (Exception ignored) { AppLogger.Ignored(ignored); }
     }
 
     private static void SetQuietly(ManualResetEventSlim signal)

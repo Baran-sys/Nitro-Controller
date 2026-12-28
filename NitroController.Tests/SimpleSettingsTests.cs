@@ -4,6 +4,7 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using NitroController.Core.Services;
 using NitroController.Frontend.Controls;
 using NitroController.Frontend.Services;
 using NitroController.Frontend.Views;
@@ -92,6 +93,7 @@ public sealed class SimpleSettingsTests
                     ? File.ReadAllText(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath) : "";
                 int[] own = [.. curve.Temperatures];
                 Assert.IsTrue(auto.IsChecked);
+                Assert.IsFalse(((IUnsavedEdits)window).HasUnsavedEdits);
 
                 cool.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 window.UpdateLayout();
@@ -100,14 +102,41 @@ public sealed class SimpleSettingsTests
                 string after = File.Exists(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath)
                     ? File.ReadAllText(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath) : "";
                 Assert.AreEqual(saved, after, "Picking a preset must not save anything.");
+                Assert.IsTrue(((IUnsavedEdits)window).HasUnsavedEdits, "A hidden window with an unapplied preset must not be closed.");
                 Snapshot(window, "fan-preset");
 
                 auto.IsChecked = true;
                 CollectionAssert.AreEqual(own, curve.Temperatures.ToArray(), "The user's own curve must come back.");
                 Assert.IsFalse(cool.IsChecked);
+
+                custom.IsChecked = true;
+                curve.SelectedIndex = 1;
+                curve.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(window)!, 0, System.Windows.Input.Key.Delete) { RoutedEvent = UIElement.KeyDownEvent });
+                CollectionAssert.AreEqual(own.Where((_, i) => i != 1).ToArray(), curve.Temperatures.ToArray(), "Delete removes the selected point.");
+                Assert.AreEqual(-1, curve.SelectedIndex);
             }
             finally { window.Close(); }
         });
+
+    [TestMethod]
+    public void FanWindow_ShowsTheLastReadingsAsSoonAsItOpens() => RunIsolated(nameof(FanWindow_ShowsTheLastReadingsAsSoonAsItOpens), () =>
+    {
+        TelemetryCoordinator.Reset();
+        long now = Stopwatch.Frequency;
+        TelemetryCoordinator.ConfigureMetricSampler((_, _) => TelemetrySnapshot.Empty with
+            { TimestampTicks = now, IsValid = true, CpuTemp = 65, GpuTemp = 50, CpuRpm = 3000, GpuRpm = 2100 }, () => now);
+        TelemetryCoordinator.SetDemand(TelemetryDemand.FanController, true);
+        TelemetryCoordinator.Poll();
+        var window = new FanCurveWindow { Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            Assert.AreEqual("65°C", ((TextBlock)window.FindName("CpuTemperatureReading")).Text);
+            Assert.AreEqual("2100 RPM", ((TextBlock)window.FindName("GpuFanReading")).Text);
+        }
+        finally { window.Close(); TelemetryCoordinator.Reset(); }
+    });
 
     private static ExpandoObject SupportedLaptop()
     {
@@ -128,7 +157,7 @@ public sealed class SimpleSettingsTests
         saved.ControlMode = NitroController.Mode.FanControlMode.Custom;
         saved.RampUpSeconds = 7; saved.RampDownSeconds = 9; saved.HysteresisCelsius = 4;
         saved.UseEcAutoBelowMin = false; saved.AllowZeroRpmSilentIdle = false;
-        saved.AcousticFanBalancing = true; saved.UseMaxCpuGpuSensor = true; saved.SafeQuietIdleBase = false;
+        saved.AcousticFanBalancing = true; saved.SafeQuietIdleBase = false;
         AdvancedSettings.Current.Show = false;
         var window = new FanCurveWindow { Left = -3000, Top = -3000, ShowInTaskbar = false };
         try
@@ -144,7 +173,7 @@ public sealed class SimpleSettingsTests
             Expander[] folders = [.. new[] { "TimingFolder", "IdleFolder", "SafetyFolder", "CalibrationFolder" }.Select(n => (Expander)window.FindName(n))];
             var profile = typeof(FanCurveWindow).GetField("_profile", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
             string State() => System.Text.Json.JsonSerializer.Serialize(profile.GetValue(window)) + "|" + ramp.Value + "|" + idle.SelectedIndex + "|"
-                + ((SettingSliderRow)window.FindName("HardOverrideCpuRow")).Value + "|" + ((SettingSwitchRow)window.FindName("UseMaxCpuGpuSensorRow")).IsChecked;
+                + ((SettingSliderRow)window.FindName("HardOverrideCpuRow")).Value;
 
             Assert.AreEqual(7, ramp.Value);
             Assert.AreEqual(2, idle.SelectedIndex);
@@ -281,6 +310,83 @@ public sealed class SimpleSettingsTests
     }
 
     // Set NITRO_SNAPSHOT_DIR to look at the windows.
+    [TestMethod]
+    public void AutomationWindow_AddsChangesAndRemovesARule() => RunIsolated(nameof(AutomationWindow_AddsChangesAndRemovesARule), () =>
+    {
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        var model = new NitroController.Frontend.ViewModels.AutomationRulesViewModel(["Quiet", "Balanced", "Turbo"], ["144 Hz", "60 Hz"], () => { });
+        var window = new AutomationWindow { DataContext = model, Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var app = (TextBox)window.FindName("AppBox");
+            Assert.IsFalse(app.IsVisible);
+            ((SettingDropdownRow)window.FindName("RowTrigger")).SelectedItem = "App running";
+            ((SettingDropdownRow)window.FindName("RowAction")).SelectedItem = "Refresh Rate";
+            window.UpdateLayout();
+            Assert.IsTrue(app.IsVisible);
+            Assert.AreEqual("144 Hz", ((SettingDropdownRow)window.FindName("RowValue")).SelectedItem, "A new kind of change needs a valid value at once.");
+
+            app.Text = "game.exe";
+            var add = (Button)window.FindName("AddButton");
+            add.Command.Execute(null);
+            model.SelectedTrigger = "Time of day";
+            model.SelectedAction = "Performance Mode";
+            add.Command.Execute(null);
+            window.UpdateLayout();
+            Assert.HasCount(2, model.Rules);
+            StringAssert.StartsWith(model.Rules[0].Text, "Uygulama çalışırken (game.exe) → ");
+            StringAssert.EndsWith(model.Rules[0].Text, ": 144 Hz");
+            Snapshot(window, "automation");
+
+            model.Rules[0].IsEnabled = false;
+            model.RemoveCommand.Execute(model.Rules[1]);
+            var saved = NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AutomationRules;
+            Assert.HasCount(1, saved);
+            Assert.IsFalse(saved[0].Enabled);
+        }
+        finally { window.Close(); }
+    });
+
+    [TestMethod]
+    public void DiagnosticsWindow_ShowsAFailedProbe_AndRunsOneReportAtATime() => RunIsolated(nameof(DiagnosticsWindow_ShowsAFailedProbe_AndRunsOneReportAtATime), () =>
+    {
+        LocalizationService.SetLanguage("en-US", persist: false);
+        var window = new DiagnosticsWindow(new FailingProbe()) { Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            var buttons = (StackPanel)window.FindName("ReportButtons");
+            var status = (TextBlock)window.FindName("StatusText");
+            Assert.IsTrue(PumpUntil(() => buttons.IsEnabled && status.Text.Contains("ready", StringComparison.Ordinal)), status.Text);
+
+            var probe = buttons.Children.OfType<Button>().Single(b => Equals(b.Content, "EC Probe"));
+            window.Dispatcher.Invoke(() => probe.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)));
+            Assert.IsFalse(buttons.IsEnabled, "No second report while one is being made.");
+            Assert.IsTrue(PumpUntil(() => buttons.IsEnabled));
+            Assert.AreEqual("Diagnostics failed: no answer", status.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    private sealed class FailingProbe : MockHardwareService, IHardwareService
+    {
+        string IHardwareService.BuildEcProbeReport() =>
+            new StackTrace().ToString().Contains("BuildSanitizedReport", StringComparison.Ordinal) ? "" : throw new InvalidOperationException("no answer");
+    }
+
+    private static bool PumpUntil(Func<bool> done)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!done() && watch.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Thread.Sleep(10);
+        }
+        return done();
+    }
+
     private static void Snapshot(Window window, string name)
     {
         if (Environment.GetEnvironmentVariable("NITRO_SNAPSHOT_DIR") is not { Length: > 0 } dir) return;

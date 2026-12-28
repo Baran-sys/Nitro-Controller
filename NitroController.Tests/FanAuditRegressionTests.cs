@@ -72,6 +72,12 @@ public class FanAuditRegressionTests
             return true;
         }
 
+        public bool SetFanSpeedsWithManualZero(byte cpuPercentage, byte gpuPercentage, bool cpuManualZero, bool gpuManualZero)
+        {
+            Calls.Add($"zero:{cpuManualZero}/{gpuManualZero}");
+            return true;
+        }
+
         public bool SetFanSpeeds(byte cpuPercentage, byte gpuPercentage)
         {
             Calls.Add($"speed:{cpuPercentage}/{gpuPercentage}");
@@ -228,6 +234,29 @@ public class FanAuditRegressionTests
 
     // 1. Finding #1: Mode-switch deadlock
     [TestMethod]
+    public async Task FanSettings_ThatCannotBeWritten_AreNotReportedAsSaved()
+    {
+        var vm = CreateVm(new FakeBridgeHardware { CurrentPowerMode = 0x04 }, CreateAn51558Calibration(), () => 1000, () => DateTime.UtcNow);
+        byte mode = (byte)vm.ActivePowerMode;
+        var original = FanCurveStorage.Load(mode);
+        Assert.IsTrue(FanCurveStorage.Save(mode, original));
+        try
+        {
+            var changed = original.Copy();
+            changed.RampUpSeconds = original.RampUpSeconds == 7 ? 6 : 7;
+            using (new System.IO.FileStream(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath,
+                System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.None))
+            {
+                vm.SaveFanProfile(mode, changed);
+                StringAssert.Contains(vm.DiagnosticMessage, "could not be saved");
+                Assert.IsFalse(await vm.ApplyQuickFanModeAsync(original.ControlMode == FanControlMode.Max ? "Auto" : "Max"));
+            }
+            Assert.AreEqual(original.RampUpSeconds, FanCurveStorage.Load(mode).RampUpSeconds);
+        }
+        finally { Assert.IsTrue(FanCurveStorage.Save(mode, original), "Later tests need the old fan settings back."); }
+    }
+
+    [TestMethod]
     public void RestoreFanMode_MaxWithRampUp_AndCustomToAutoWithRampDown_KeepTelemetryActiveAndApplyMode()
     {
         var cal = CreateAn51558Calibration();
@@ -290,7 +319,7 @@ public class FanAuditRegressionTests
         }
         finally
         {
-            FanCurveStorage.Save(0x04, original);
+            Assert.IsTrue(FanCurveStorage.Save(0x04, original), "Later tests need the old fan settings back.");
         }
     }
 
@@ -327,6 +356,9 @@ public class FanAuditRegressionTests
         // Critical GPU 91C during active backoff must also bypass backoff and immediately apply 100/100.
         hw.Calls.Clear();
         Invoke(vm, "ResetFanFollower");
+        // The reset also drops the profile; without this the test would use whatever is in the shared settings file.
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        SetField(vm, "_runningFanProfile", profile);
         SetField(vm, "_sentCpuFan", null);
         SetField(vm, "_sentGpuFan", null);
         SetField(vm, "_nextFanRetryUtc", (DateTime?)utc.AddSeconds(10));
@@ -484,6 +516,112 @@ public class FanAuditRegressionTests
         }
         Assert.IsFalse(GetField<bool>(vm, "_autoAntiThrottleActive"));
         CollectionAssert.Contains(hw.Calls, "mode:0");
+    }
+
+    [TestMethod]
+    public void AutoAntiThrottle_WithDirectEc_KeepsControlBetweenSamples_AndReleasesOnce()
+    {
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04, Limits = new ThermalLimits(92, 87), DirectEcSupported = true };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => tickMs, () => utc);
+        SetField(vm, "_smartBoost", new SmartBoostController(_ => { }, () => tickMs) { IsEnabled = true });
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Auto,
+            UseDirectEcFanControl = true,
+            RampUpSeconds = 2,
+            RampDownSeconds = 2,
+            CooldownDwellSeconds = 2
+        });
+        void Pass(int cpuTemp, int gpuTemp)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(cpuTemp, gpuTemp, 4500, 4945));
+        }
+
+        for (int i = 0; i < 10; i++) Pass(84, 55);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto", string.Join(", ", hw.Calls));
+        Assert.IsFalse(hw.Calls.Exists(c => c.StartsWith("directEc:") && (c.EndsWith("/0") || c.Contains(":0/"))),
+            "Level 0 stops a fan; it is not Auto: " + string.Join(", ", hw.Calls));
+
+        // The EC refuses the level because it is too hot: the fans must not stay at the old level.
+        hw.DirectEcThermalGuardRejected = true;
+        hw.FailDirectEcWriteCount = 1;
+        SetField(vm, "_sentDirectEcCpuLevel", (byte?)1);
+        Pass(84, 55);
+        Assert.IsFalse(GetField<bool>(vm, "_directEcOverrideActive"));
+        hw.DirectEcThermalGuardRejected = false;
+        Pass(84, 55);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+
+        // An emergency goes through WMI, which only works once Direct-EC is released.
+        hw.Calls.Clear();
+        Pass(100, 55);
+        int released = hw.Calls.IndexOf("directEc:auto");
+        Assert.IsGreaterThanOrEqualTo(0, released);
+        Assert.IsGreaterThan(released, hw.Calls.IndexOf("speed:100/100"));
+
+        for (int i = 0; i < 4; i++) Pass(84, 55);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcOverrideActive"));
+        hw.Calls.Clear();
+        for (int i = 0; i < 25; i++) Pass(60, 45);
+        Assert.IsFalse(GetField<bool>(vm, "_directEcOverrideActive"));
+        Assert.HasCount(1, hw.Calls.FindAll(c => c == "directEc:auto"));
+        Assert.IsTrue(GetField<bool>(vm, "_autoFanModeApplied"));
+    }
+
+    [TestMethod]
+    public void HotStalledFan_InMaxMode_GetsMaxAgain()
+    {
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04 };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile { ControlMode = FanControlMode.Max, RampUpSeconds = 0 });
+        void Pass(int cpuRpm)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(75, 55, cpuRpm, 7000));
+        }
+
+        Pass(7000);
+        CollectionAssert.Contains(hw.Calls, "mode:1");
+        hw.Calls.Clear();
+        for (int i = 0; i < 5; i++) Pass(0);
+        CollectionAssert.Contains(hw.Calls, "mode:0");
+        Assert.IsGreaterThan(hw.Calls.IndexOf("mode:0"), hw.Calls.LastIndexOf("mode:1"), string.Join(", ", hw.Calls));
+    }
+
+    [TestMethod]
+    public void HotStalledFan_InAutoMode_KeepsTheKickForAFewSeconds()
+    {
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04 };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        SetField(vm, "_runningFanProfile", new FanCurveProfile { ControlMode = FanControlMode.Auto, RampDownSeconds = 0 });
+        void Pass(int cpuRpm)
+        {
+            tickMs += 1000;
+            utc = utc.AddSeconds(1);
+            Invoke(vm, "ProcessFanCurves", MakeTelemetry(86, 55, cpuRpm, 3000));
+        }
+
+        Pass(3000);
+        for (int i = 0; i < 3; i++) Pass(0);
+        Assert.AreEqual("speed:90/90", hw.Calls[^1], string.Join(", ", hw.Calls));
+        Assert.IsTrue(GetRequiresFanTemperatures(vm), "The kick has to be taken back later.");
+        for (int i = 0; i < 6; i++) Pass(6000);
+        Assert.AreEqual("mode:0", hw.Calls[^1]);
+        Assert.IsTrue(GetField<bool>(vm, "_autoFanModeApplied"));
+        Assert.IsFalse(GetField<bool>(vm, "_fanOverrideActive"));
     }
 
     // 6. Finding #7: Sleeping dGPU (gpuTemp <= 0) at 84C CPU
@@ -670,17 +808,31 @@ public class FanAuditRegressionTests
         CollectionAssert.DoesNotContain(hw.Calls, "directEc:15/15");
         Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
 
-        // 3. Sustained 65C CPU (still below 68C curve knee so follower outputs 0/0) -> commands gentle floor (15/15), NOT directEc:auto.
+        // 3. 65C CPU (still below 68C curve knee so follower outputs 0/0): a few seconds change nothing...
         hw.Calls.Clear();
-        for (int i = 0; i < 3; i++)
+        void Warm(int cpu, int seconds)
         {
-            tickMs += 1000;
-            utc = utc.AddSeconds(1);
-            Invoke(vm, "ProcessFanCurves", MakeTelemetry(65, 45, 0, 0));
+            for (int i = 0; i < seconds; i++)
+            {
+                tickMs += 1000;
+                utc = utc.AddSeconds(1);
+                Invoke(vm, "ProcessFanCurves", MakeTelemetry(cpu, 45, 0, 0));
+            }
         }
+        Warm(65, 8);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:15/15");
+        Warm(55, 3); // ...and the time starts anew after a cool moment.
+        Warm(65, 8);
+        Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+
+        // Lasting CPU warmth commands the gentle floor for the CPU fan only, NOT directEc:auto.
+        Warm(65, 5);
         Assert.IsFalse(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
-        CollectionAssert.Contains(hw.Calls, "directEc:15/15");
+        CollectionAssert.Contains(hw.Calls, "directEc:15/0");
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:15/15");
         CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto");
+        Assert.AreEqual(FanOverrideReason.WarmIdle, vm.ActiveFanOverrideReason, "The window must say why the fans turn.");
 
         // 4. Drops to 63C -> inside 61..65C hysteresis band, stays at gentle floor (does not oscillate to 0/0).
         hw.Calls.Clear();
@@ -703,6 +855,64 @@ public class FanAuditRegressionTests
         }
         Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
         CollectionAssert.Contains(hw.Calls, "directEc:0/0");
+        Assert.AreEqual(FanOverrideReason.Curve, vm.ActiveFanOverrideReason);
+
+        // 6. A really hot reading does not wait.
+        Warm(86, 1);
+        Assert.IsFalse(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void GpuFan_StaysOffWhileOnlyTheCpuIsWarm(bool directEc)
+    {
+        var cal = CreateAn51558Calibration();
+        cal.ManualZeroStopsFans = true;
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04, DirectEcSupported = directEc };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseDirectEcFanControl = directEc,
+            AllowZeroRpmSilentIdle = true,
+            UseEcAutoBelowMin = true,
+            RampUpSeconds = 1,
+            RampDownSeconds = 1,
+            CpuPoints = [new(40, 5000), new(90, 6200)],
+            GpuPoints = [new(75, 0), new(80, 3000), new(87, 6200)]
+        };
+        SetField(vm, "_runningFanProfile", profile);
+
+        bool GpuOff(int cpu, int gpu)
+        {
+            for (int i = 0; i < 15; i++)
+            {
+                tickMs += 1000;
+                utc = utc.AddSeconds(1);
+                Invoke(vm, "ProcessFanCurves", MakeTelemetry(cpu, gpu, 2500, 0));
+            }
+            return directEc
+                ? GetField<byte?>(vm, "_sentDirectEcGpuLevel") == 0 && GetField<byte?>(vm, "_sentDirectEcCpuLevel") > 0
+                : GetField<bool>(vm, "_sentGpuManualZero");
+        }
+
+        Assert.IsTrue(GpuOff(50, 40), "Cool.");
+        Assert.IsTrue(GpuOff(74, 45), "Only the CPU is warm.");
+        Assert.IsTrue(GpuOff(74, 0), "The GPU sleeps.");
+        Assert.IsFalse(GpuOff(80, 45), "A hot CPU needs both fans.");
+        Assert.IsFalse(GpuOff(75, 45), "Not yet cool enough to stop again.");
+        Assert.IsTrue(GpuOff(70, 45), "Cool enough again.");
+        Assert.IsFalse(GpuOff(60, 60), "A warm GPU needs its fan.");
+        Assert.IsFalse(GpuOff(60, 0), "It fell asleep warm, so it is not cool yet.");
+        Assert.IsTrue(GpuOff(60, 0), "It has slept long enough to cool down.");
+        Assert.IsFalse(GpuOff(60, 60), "Warm again.");
+        Assert.IsTrue(GpuOff(60, 50), "The GPU has cooled down.");
+        profile.AllowZeroRpmSilentIdle = false;
+        Assert.IsFalse(GpuOff(60, 45), "0 RPM was not chosen.");
     }
 
     [TestMethod]
@@ -754,6 +964,28 @@ public class FanAuditRegressionTests
         for (int i = 0; i < 3; i++) Tick();
         Assert.IsFalse(hw.Calls.Any(c => c.StartsWith("directEc", StringComparison.Ordinal)));
         Assert.IsTrue(hw.Calls.Any(c => c.StartsWith("speed:", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public void ImportedSafeMode_IsAppliedAtOnce_AndTheFileKeepsTheRealStateWhenItCannotBe()
+    {
+        var config = NitroController.Core.Configuration.ConfigurationService.Instance;
+        bool Saved() => config.GetCurrent().General.AntiCheatSafeMode;
+        var hw = new FakeBridgeHardware { FailSafeModeSwitch = true };
+        var vm = CreateVm(hw, CreateAn51558Calibration(), () => 1000, () => DateTime.UtcNow);
+
+        config.Update(cfg => cfg.General.AntiCheatSafeMode = true);
+        Assert.IsFalse(vm.ApplyImportedSafeMode());
+        Assert.IsFalse(vm.IsAntiCheatSafeModeEnabled);
+        Assert.IsFalse(Saved());
+
+        hw.FailSafeModeSwitch = false;
+        config.Update(cfg => cfg.General.AntiCheatSafeMode = true);
+        Assert.IsTrue(vm.ApplyImportedSafeMode());
+        Assert.IsTrue(vm.IsAntiCheatSafeModeEnabled);
+        Assert.IsTrue(Saved());
+        CollectionAssert.Contains(hw.Calls, "safeMode:True");
+        config.Update(cfg => cfg.General.AntiCheatSafeMode = false);
     }
 
     [TestMethod]

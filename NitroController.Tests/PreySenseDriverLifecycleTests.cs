@@ -209,26 +209,83 @@ public class PreySenseDriverLifecycleTests
     }
 
     [TestMethod]
-    public void ServiceManager_ReusesRunningService_AsExternalAttached_NeverStopsOnDispose()
+    public void ServiceManager_SecondInstance_ReusesRunningService_AndNeverStopsIt()
     {
-        var mockOps = new MockDeviceOps
-        {
-            ServiceExistsResult = true,
-            ServiceIsRunning = true
-        };
-        var mockExt = new MockExtractor();
+        // Ownership is decided by a system-wide mutex, so use a name that a running copy of the app cannot hold.
+        string serviceName = "PreySenseDriver_Test_" + Guid.NewGuid().ToString("N");
+        var firstOps = new MockDeviceOps { ServiceExistsResult = true, ServiceIsRunning = true, ServiceBinaryPath = @"C:\TestPath\PreySenseDriver.sys" };
+        var secondOps = new MockDeviceOps { ServiceExistsResult = true, ServiceIsRunning = true, ServiceBinaryPath = @"C:\TestPath\PreySenseDriver.sys" };
+        var secondExt = new MockExtractor();
 
-        using (var svc = new PreySenseDriverService("PreySenseDriver", mockOps, mockExt))
+        using (var first = new PreySenseDriverService(serviceName, firstOps, new MockExtractor()))
         {
-            bool started = svc.EnsureServiceRunning(out string? err);
-            Assert.IsTrue(started, err);
-            Assert.AreEqual(0, mockExt.ExtractionCallCount, "Should not extract if service already running");
-            Assert.AreEqual(0, mockOps.CreateServiceCallCount);
-            Assert.AreEqual(0, mockOps.StartServiceCallCount);
-            Assert.AreEqual(DriverServiceOwnership.ExternalAttached, svc.ServiceOwnership);
+            Assert.IsTrue(first.EnsureServiceRunning(out string? firstError), firstError);
+            Assert.AreEqual(DriverServiceOwnership.NitroControllerOwned, first.ServiceOwnership);
+
+            using (var second = new PreySenseDriverService(serviceName, secondOps, secondExt))
+            {
+                Assert.IsTrue(second.EnsureServiceRunning(out string? secondError), secondError);
+                Assert.AreEqual(0, secondExt.ExtractionCallCount, "Should not extract if service already running");
+                Assert.AreEqual(0, secondOps.CreateServiceCallCount);
+                Assert.AreEqual(0, secondOps.StartServiceCallCount);
+                Assert.AreEqual(DriverServiceOwnership.ExternalAttached, second.ServiceOwnership);
+            }
+
+            Assert.AreEqual(0, secondOps.StopServiceCallCount, "The second instance must leave the service running.");
+            Assert.AreEqual(0, firstOps.StopServiceCallCount);
         }
 
-        Assert.AreEqual(0, mockOps.StopServiceCallCount);
+        Assert.AreEqual(1, firstOps.StopServiceCallCount, "The owning instance stops the service when it closes.");
+    }
+
+    [TestMethod]
+    [DataRow(@"C:\TestPath\PreySenseDriver.sys", true, true, DisplayName = "Left behind by a killed Nitro-Controller")]
+    [DataRow(@"C:\Other\PreySenseDriver.sys", true, false, DisplayName = "Another program's copy")]
+    [DataRow(@"C:\TestPath\PreySenseDriver.sys", false, false, DisplayName = "FanGuard helper")]
+    public void RunningService_IsStoppedOnDispose_OnlyWhenItIsOurLeftover(string registeredPath, bool canAdopt, bool expectStop)
+    {
+        // A name of its own, because the installed app may hold the real one while the tests run.
+        string name = "NitroTest" + Guid.NewGuid().ToString("N");
+        var ops = new MockDeviceOps { ServiceExistsResult = true, ServiceIsRunning = true, ServiceBinaryPath = registeredPath };
+        try
+        {
+            PreySenseDriverService.CanAdoptRunningService = canAdopt;
+            using var service = new PreySenseDriverService(name, ops, new MockExtractor());
+            using (var backend = new PreySenseDriverBackend(name, ops, service))
+                Assert.IsTrue(backend.Initialize(out string? error), error);
+        }
+        finally { PreySenseDriverService.CanAdoptRunningService = true; }
+
+        Assert.AreEqual(expectStop, ops.StopServiceCallCount > 0);
+    }
+
+    [TestMethod]
+    public void RunningService_StaysLoaded_WhileAnotherInstanceUsesIt()
+    {
+        string name = "NitroTest" + Guid.NewGuid().ToString("N");
+        var ops = new MockDeviceOps { ServiceExistsResult = true, ServiceIsRunning = true, ServiceBinaryPath = @"C:\TestPath\PreySenseDriver.sys" };
+        using var first = new PreySenseDriverService(name, ops, new MockExtractor());
+        using var second = new PreySenseDriverService(name, ops, new MockExtractor());
+
+        Assert.IsTrue(first.TryAdoptRunningService());
+        Assert.IsFalse(second.TryAdoptRunningService());
+    }
+
+    [TestMethod]
+    public void SafeMode_LetsNothingOpenPawnIo()
+    {
+        bool before = HardwareSecurityPolicy.IsAntiCheatSafeMode;
+        try
+        {
+            HardwareSecurityPolicy.IsAntiCheatSafeMode = true;
+            Assert.IsNull(PawnIoModule.TryOpen("IntelMSR", out string? error));
+            StringAssert.Contains(error, "Safe Mode");
+
+            using var temperature = new HybridCpuTemperatureProvider();
+            Assert.IsNull(temperature.ReadPackageTemperature());
+            Assert.AreEqual("EC WMI Fallback", temperature.ActiveSourceName);
+        }
+        finally { HardwareSecurityPolicy.IsAntiCheatSafeMode = before; }
     }
 
     [TestMethod]

@@ -5,7 +5,7 @@ using NitroController.Frontend.ViewModels;
 
 namespace NitroController.Frontend.Views;
 
-public partial class GamesWindow : Window
+public partial class GamesWindow : Window, Services.ILocalizedLabels
 {
     private bool _updatingEditor;
     private MainViewModel? _viewModel;
@@ -13,8 +13,8 @@ public partial class GamesWindow : Window
     public GamesWindow()
     {
         InitializeComponent();
-        MaxHeight = Math.Max(400, SystemParameters.WorkArea.Height - 48);
-        UpdateScrollLimit();
+        LimitHeight(SystemParameters.WorkArea.Height);
+        Services.WindowPlacement.TrackWorkAreaHeight(this, LimitHeight);
         Loaded += (_, _) => UpdateScrollLimit();
         DataContextChanged += (_, _) =>
         {
@@ -24,6 +24,12 @@ public partial class GamesWindow : Window
             LoadGameControls();
         };
         Closed += (_, _) => { if (_viewModel is not null) _viewModel.PropertyChanged -= ViewModelChanged; };
+    }
+
+    private void LimitHeight(double workAreaHeight)
+    {
+        MaxHeight = Math.Max(400, workAreaHeight - 48);
+        UpdateScrollLimit();
     }
 
     private void UpdateScrollLimit()
@@ -48,6 +54,7 @@ public partial class GamesWindow : Window
             var game = _viewModel?.SelectedGameProfile;
             if (game is not null && _viewModel is not null)
             {
+                bool edited = _viewModel.GameEdits.IsEdited(game);
                 game.CpuBoostMode ??= _viewModel.CpuBoostModeForMode(game.PowerMode);
                 if (!game.HasGpuOffsets && game.GpuPowerWatts is int watts
                     && _viewModel.TryResolveGpuTarget(game.PowerMode, watts, out var offsets, out _))
@@ -56,6 +63,8 @@ public partial class GamesWindow : Window
                     game.GpuDynamicBoostWatts = offsets.DynamicBoostWatts;
                     game.PlatformPowerOffsetWatts = offsets.PlatformOffsetWatts;
                 }
+                // Values filled in here to show the game are not edits of the user.
+                if (!edited) _viewModel.GameEdits.MarkSaved(game);
             }
             GameTauSlider.Maximum = CpuPowerLimitConfiguration.TauSliderMaximum;
             GameTauSlider.Value = CpuPowerLimitConfiguration.TauStepIndex(game?.TauSeconds ?? 0);
@@ -66,6 +75,8 @@ public partial class GamesWindow : Window
         }
         finally { _updatingEditor = false; }
     }
+
+    void Services.ILocalizedLabels.UpdateLabels() => UpdateLabels();
 
     private void UpdateLabels()
     {
@@ -97,12 +108,17 @@ public partial class GamesWindow : Window
 
     private void SaveGame_Click(object sender, RoutedEventArgs e)
     {
+        CommitPowerLimits();
+        _viewModel?.SaveSelectedGameProfile();
+    }
+
+    private void CommitPowerLimits()
+    {
         GamePl1.CommitText(); GamePl2.CommitText();
         if (_viewModel?.SelectedGameProfile is { } game)
         {
             game.CpuPl1Watts = double.IsFinite(GamePl1.Value) ? (int)Math.Round(GamePl1.Value) : null;
             game.CpuPl2Watts = double.IsFinite(GamePl2.Value) ? (int)Math.Round(GamePl2.Value) : null;
         }
-        _viewModel?.SaveSelectedGameProfile();
     }
 }

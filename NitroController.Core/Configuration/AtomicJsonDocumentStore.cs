@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading;
 
 namespace NitroController.Core.Configuration;
 
@@ -32,10 +33,14 @@ internal static class AtomicJsonDocumentStore
                 stream.Flush(flushToDisk: true);
             }
 
-            if (File.Exists(targetPath))
-                File.Replace(tempFile, targetPath, destinationBackupFileName: null);
-            else
-                File.Move(tempFile, targetPath);
+            RetryWhileInUse(() =>
+            {
+                if (File.Exists(targetPath))
+                    File.Replace(tempFile, targetPath, destinationBackupFileName: null);
+                else
+                    File.Move(tempFile, targetPath);
+                return true;
+            });
         }
         catch
         {
@@ -45,6 +50,20 @@ internal static class AtomicJsonDocumentStore
         finally
         {
             try { if (File.Exists(tempFile)) File.Delete(tempFile); } catch { /* best-effort */ }
+        }
+    }
+
+    public static string ReadAllText(string path) => RetryWhileInUse(() => File.ReadAllText(path));
+
+    /// <summary>Virus scanners, indexers and backup tools hold a freshly written file open for a moment.</summary>
+    private static T RetryWhileInUse<T>(Func<T> action)
+    {
+        const int maxAttempts = 5;
+        for (int attempt = 1; ; attempt++)
+        {
+            try { return action(); }
+            // Windows reports the same short lock as either of the two.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < maxAttempts) { Thread.Sleep(25 << (attempt - 1)); }
         }
     }
 

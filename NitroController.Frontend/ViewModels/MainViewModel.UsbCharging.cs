@@ -10,6 +10,7 @@ public partial class MainViewModel
     private int _usbChargingCutoffPercent;
     private bool _usbChargingBusy;
     private bool _isUsbChargingSupported = true;
+    private volatile bool _usbChargingHasWorked;
     private string _usbChargingStatus = string.Empty;
     public string UsbChargingStatus => LocalizationService.Translate(_usbChargingStatus);
     public bool IsUsbChargingSupported => _isUsbChargingSupported;
@@ -48,12 +49,14 @@ public partial class MainViewModel
             _hw.SetUsbChargingLevel(percent);
             if (_hw.GetUsbChargingLevel() != percent)
                 throw new InvalidOperationException("USB power-off charging readback failed.");
+            _usbChargingHasWorked = true;
             SetUsbChargingSupported(true);
             SetUsbChargingStatus(string.Empty);
         }
         catch
         {
-            SetUsbChargingSupported(false);
+            // One refused write on a laptop that has the feature must not lock the setting until the next start.
+            SetUsbChargingSupported(_usbChargingHasWorked);
             SetUsbChargingStatus("USB charging: N/A.");
             throw;
         }

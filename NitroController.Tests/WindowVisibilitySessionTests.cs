@@ -68,6 +68,28 @@ public class WindowVisibilitySessionTests
     }
 
     [TestMethod]
+    public void ClickAwayWithADialogOpen_KeepsTheDialogInsteadOfHidingIt()
+    {
+        var session = new WindowVisibilitySession<string>();
+        long revision = session.BeginRestore();
+        session.CompleteRestore(revision);
+        Assert.AreEqual(AutoHideAction.None, session.OnForegroundChanged(revision, true, dialogOpen: true));
+        Assert.AreEqual(AutoHideAction.SendBehind, session.OnForegroundChanged(revision, false, dialogOpen: true));
+        Assert.IsFalse(session.IsHidden);
+        Assert.AreEqual(AutoHideAction.Hide, session.OnForegroundChanged(revision, false, dialogOpen: false));
+    }
+
+    [TestMethod]
+    public void ReleasingHiddenWindows_StillRestoresTheOneWithUnsavedEdits()
+    {
+        var session = new WindowVisibilitySession<string>();
+        session.BeginHide(new[] { "settings", "tuning" }, "settings");
+        session.Forget(new[] { "settings" });
+        CollectionAssert.AreEqual(new[] { "tuning" }, session.HiddenWindows.ToArray());
+        Assert.IsNull(session.PreferredWindow);
+    }
+
+    [TestMethod]
     public void ReopeningRequiresNewForegroundOwnershipBeforeAutoHide()
     {
         var session = new WindowVisibilitySession<string>();

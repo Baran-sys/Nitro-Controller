@@ -75,6 +75,23 @@ public sealed class AutomationRuleEngine
         return result;
     }
 
+    /// <summary>
+    /// Leaves out rules that a rule of higher priority overrules: one that applies right now and changes the same thing.
+    /// Without this the rule applied last would win, which is the one with the lowest priority.
+    /// Power modes come first, because the fan mode of another rule is saved for the mode that is active then.
+    /// </summary>
+    public static IReadOnlyList<AutomationRule> WithoutOverruled(
+        IReadOnlyList<AutomationRule> triggered, IEnumerable<AutomationRule> rules, AutomationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(triggered);
+        ArgumentNullException.ThrowIfNull(rules);
+        if (triggered.Count == 0) return triggered;
+
+        var applying = rules.Where(r => r is { Enabled: true } && MatchesTrigger(r, context)).ToList();
+        return triggered.Where(t => !applying.Any(r => r.Action == t.Action && r.Priority > t.Priority))
+            .OrderBy(t => t.Action == AutomationActionType.SetPowerMode ? 0 : 1).ToList();
+    }
+
     public void ResetState()
     {
         lock (_sync)

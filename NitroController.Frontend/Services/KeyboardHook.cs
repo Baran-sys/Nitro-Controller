@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace NitroController.Frontend.Services
 {
@@ -34,6 +35,9 @@ namespace NitroController.Frontend.Services
         private const uint VK_MEDIA_STOP = 0xB2;
         private const uint VK_MEDIA_PLAY_PAUSE = 0xB3;
 
+        /// <summary>A Predator key held longer than this without a repeat or a combo was released unseen.</summary>
+        internal const int PredatorHoldLimitMs = 5000;
+
         public static volatile bool WinKeyLocked;
         public static volatile bool GlobalToggleShortcutEnabled = true;
         public static volatile bool GlobalModeCycleHotkeyEnabled = true;
@@ -56,12 +60,17 @@ namespace NitroController.Frontend.Services
         }
 
         private Action<int, int>? _keyLearnCallback;
-        private bool _globalToggleDown;
-        private bool _globalModeCycleDown;
-        private bool _capsLockDown;
-        private bool _numLockDown;
-        private bool _scrollLockDown;
-        private bool _insertKeyDown;
+        private NitroController.Core.Input.HeldKey _globalToggleKey;
+        private NitroController.Core.Input.HeldKey _globalModeCycleKey;
+        private NitroController.Core.Input.HeldKey _capsLockKey;
+        private NitroController.Core.Input.HeldKey _numLockKey;
+        private NitroController.Core.Input.HeldKey _scrollLockKey;
+        private NitroController.Core.Input.HeldKey _insertKey;
+        private NitroController.Core.Input.HeldKey _learnedKey;
+        private uint _learnedVkCode;
+        private uint _learnedScanCode;
+        private bool _leftWinPassedOn;
+        private bool _rightWinPassedOn;
 
         [DllImport("user32.dll")]
         private static extern short GetAsyncKeyState(int vKey);
@@ -82,8 +91,8 @@ namespace NitroController.Frontend.Services
         private readonly ManualResetEventSlim _hookReady = new(false);
         private bool _isDisposed;
 
-        private bool _isPredatorKeyPressed;
-        private bool _modeKeyDown;
+        private NitroController.Core.Input.HeldKey _predatorKey;
+        private NitroController.Core.Input.HeldKey _modeKey;
         private long _lastBrightnessKeyTicks;
         private bool _predatorUsedInCombo;
         private bool _predatorRComboDown;
@@ -136,10 +145,70 @@ namespace NitroController.Frontend.Services
             _hookThread = new Thread(HookThreadMain)
             {
                 IsBackground = true,
-                Name = "NitroControllerKeyboardHook"
+                Name = "NitroControllerKeyboardHook",
+                // Every key press on the PC waits for this thread, also while a game uses all cores.
+                Priority = ThreadPriority.Highest
             };
             _hookThread.Start();
             _hookReady.Wait(TimeSpan.FromSeconds(2));
+            try
+            {
+                SystemEvents.PowerModeChanged += OnPowerModeChanged;
+                SystemEvents.SessionSwitch += OnSessionSwitch;
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+
+        private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode == PowerModes.Resume) RequestReinstall();
+        }
+
+        private void OnSessionSwitch(object sender, SessionSwitchEventArgs e)
+        {
+            if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.ConsoleConnect)
+                RequestReinstall();
+        }
+
+        /// <summary>
+        /// Windows silently drops a hook that answered too slowly, which is likeliest around sleep, and gives no
+        /// way to ask whether it is still there. Keys released on the lock screen never reach it either.
+        /// </summary>
+        private void RequestReinstall()
+        {
+            if (!_isDisposed && _hookThreadId != 0)
+                PostThreadMessage(_hookThreadId, WM_REINSTALL_HOOK, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        private void ReinstallHook()
+        {
+            try
+            {
+                IntPtr replacement = SetHook(_proc);
+                if (replacement != IntPtr.Zero)
+                {
+                    if (_hookId != IntPtr.Zero) UnhookWindowsHookEx(_hookId);
+                    _hookId = replacement;
+                }
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            ForgetHeldKeys();
+        }
+
+        internal void ForgetHeldKeys()
+        {
+            _globalToggleKey = _globalModeCycleKey = _capsLockKey = _numLockKey = _scrollLockKey = _insertKey = default;
+            _learnedKey = _predatorKey = _modeKey = default;
+            _leftWinPassedOn = _rightWinPassedOn = false;
+            ResetPredatorCombo();
+        }
+
+        private void ResetPredatorCombo()
+        {
+            _predatorUsedInCombo = false;
+            _predatorRComboDown = false;
+            _suppressPredatorReleaseAction = false;
+            _activePredatorNumber = null;
         }
 
         private void HookThreadMain()
@@ -154,6 +223,11 @@ namespace NitroController.Frontend.Services
             _hookReady.Set();
             while (GetMessage(out MSG msg, IntPtr.Zero, 0, 0) > 0)
             {
+                if (msg.hwnd == IntPtr.Zero && msg.message == WM_REINSTALL_HOOK)
+                {
+                    ReinstallHook();
+                    continue;
+                }
                 TranslateMessage(ref msg);
                 DispatchMessage(ref msg);
             }
@@ -205,23 +279,20 @@ namespace NitroController.Frontend.Services
             return TryGetBrightnessDelta(vkCode, scanCode, out _);
         }
 
-        public static bool IsChassisModeKey(uint vkCode, uint scanCode)
+        /// <summary>True for the key the user taught the app as their Mode key.</summary>
+        internal static bool IsLearnedModeKey(uint vkCode, uint scanCode)
         {
             int customSc = _customModeKeyScanCode;
             int customVk = _customModeKeyVkCode;
-            if (customSc >= 0 && customVk >= 0)
-            {
-                if (scanCode == (uint)customSc && vkCode == (uint)customVk)
-                    return true;
-            }
-            else if (customSc >= 0 && scanCode == (uint)customSc)
-            {
+            if (customSc < 0 && customVk < 0)
+                return false;
+            return (customSc < 0 || scanCode == (uint)customSc) && (customVk < 0 || vkCode == (uint)customVk);
+        }
+
+        public static bool IsChassisModeKey(uint vkCode, uint scanCode)
+        {
+            if (IsLearnedModeKey(vkCode, scanCode))
                 return true;
-            }
-            else if (customVk >= 0 && vkCode == (uint)customVk)
-            {
-                return true;
-            }
 
             // Acer Copilot firmware may expose this as the unknown 0x6E
             // keyboard usage. It is not the chassis/Turbo key.
@@ -273,8 +344,12 @@ namespace NitroController.Frontend.Services
                 if (isKeyDown || isKeyUp)
                 {
                     var hookStruct = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
+                    long nowMs = Environment.TickCount64;
                     if (isKeyDown)
-                        NitroController.Helpers.KeyboardActivity.NoteKeyDown((int)hookStruct.vkCode);
+                    {
+                        try { NitroController.Helpers.KeyboardActivity.NoteKeyDown((int)hookStruct.vkCode); }
+                        catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                    }
 
                     // Key Learn capture: ignore standard typing/navigation keys (Enter, Escape, Space, Tab, Backspace).
                     if (isKeyDown && Volatile.Read(ref _keyLearnCallback) != null &&
@@ -285,20 +360,37 @@ namespace NitroController.Frontend.Services
                         {
                             int sc = (int)hookStruct.scanCode;
                             int vk = (int)hookStruct.vkCode;
-                            NitroController.AppLogger.Log($"TurboKey: Key Learn captured keyboard key sc=0x{sc:X2} vk=0x{vk:X2}.");
-                            SafeInvoke(() => callback(sc, vk));
+                            LogInBackground($"TurboKey: Key Learn captured keyboard key sc=0x{sc:X2} vk=0x{vk:X2}.");
+                            _learnedVkCode = hookStruct.vkCode;
+                            _learnedScanCode = hookStruct.scanCode;
+                            _learnedKey.Press(nowMs);
+                            // The callback saves the settings file; Windows drops hooks that wait for a disk.
+                            ThreadPool.QueueUserWorkItem(_ => SafeInvoke(() => callback(sc, vk)));
                             return (IntPtr)1;
                         }
                     }
 
-                    if (WinKeyLocked && (hookStruct.vkCode == VK_LWIN || hookStruct.vkCode == VK_RWIN))
+                    // The press that taught the key must not also run it: swallow its repeats and its release.
+                    if (_learnedKey.IsDown && hookStruct.vkCode == _learnedVkCode && hookStruct.scanCode == _learnedScanCode)
+                    {
+                        if (isKeyUp)
+                        {
+                            _learnedKey.Release();
+                            return (IntPtr)1;
+                        }
+                        if (!_learnedKey.Press(nowMs))
+                            return (IntPtr)1;
+                        _learnedKey.Release();
+                    }
+
+                    if (hookStruct.vkCode is VK_LWIN or VK_RWIN && ShouldSwallowWinKey(hookStruct.vkCode, isKeyDown))
                         return (IntPtr)1;
 
                     // Lock-key OSD (Caps Lock, Num Lock, Scroll Lock, Insert) — never swallows keys.
                     if (LockKeyOsdEnabled && _onLockKeyToggled != null &&
                         hookStruct.vkCode is VK_CAPITAL or VK_NUMLOCK or VK_SCROLL or VK_INSERT)
                     {
-                        HandleLockKeyEvent(hookStruct.vkCode, isKeyDown, isKeyUp);
+                        HandleLockKeyEvent(hookStruct.vkCode, isKeyUp, nowMs);
                     }
 
                     // Media keys (Next/Prev/Stop/Play-Pause) — never swallows keys, wakes SMTC media flyout immediately.
@@ -335,16 +427,13 @@ namespace NitroController.Frontend.Services
                         bool alt = (GetAsyncKeyState((int)VK_MENU) & 0x8000) != 0;
                         if (isKeyDown && ctrl && alt)
                         {
-                            if (!_globalToggleDown)
-                            {
-                                _globalToggleDown = true;
+                            if (_globalToggleKey.Press(nowMs))
                                 SafeInvoke(_onPredatorSensePressed);
-                            }
                             return (IntPtr)1;
                         }
-                        if (isKeyUp && _globalToggleDown)
+                        if (isKeyUp && _globalToggleKey.IsDown)
                         {
-                            _globalToggleDown = false;
+                            _globalToggleKey.Release();
                             return (IntPtr)1;
                         }
                     }
@@ -356,34 +445,30 @@ namespace NitroController.Frontend.Services
                         bool shift = (GetAsyncKeyState((int)VK_SHIFT) & 0x8000) != 0;
                         if (isKeyDown && ctrl && shift)
                         {
-                            if (!_globalModeCycleDown)
-                            {
-                                _globalModeCycleDown = true;
-                                if (_onModeCycleHotkey != null)
-                                    SafeInvoke(_onModeCycleHotkey);
-                            }
+                            if (_globalModeCycleKey.Press(nowMs))
+                                SafeInvoke(_onModeCycleHotkey);
                             return (IntPtr)1;
                         }
-                        if (isKeyUp && _globalModeCycleDown)
+                        if (isKeyUp && _globalModeCycleKey.IsDown)
                         {
-                            _globalModeCycleDown = false;
+                            _globalModeCycleKey.Release();
                             return (IntPtr)1;
                         }
                     }
 
-                    if (IsBrightnessKey(hookStruct.vkCode, hookStruct.scanCode))
+                    if (IsBrightnessKey(hookStruct.vkCode, hookStruct.scanCode) &&
+                        !IsLearnedModeKey(hookStruct.vkCode, hookStruct.scanCode))
                     {
                         if (TryGetBrightnessDelta(hookStruct.vkCode, hookStruct.scanCode, out int brightnessDelta) &&
                             _onBrightnessDelta != null)
                         {
                             if (isKeyDown)
                             {
-                                long now = Environment.TickCount64;
-                                if (now - _lastBrightnessKeyTicks >= 90)
+                                if (nowMs - _lastBrightnessKeyTicks >= 90)
                                 {
-                                    _lastBrightnessKeyTicks = now;
-                                    NitroController.AppLogger.Log($"TurboKey: Fn brightness vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} delta={brightnessDelta}");
-                                    _onBrightnessDelta(brightnessDelta);
+                                    _lastBrightnessKeyTicks = nowMs;
+                                    LogInBackground($"TurboKey: Fn brightness vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} delta={brightnessDelta}");
+                                    SafeInvoke(() => _onBrightnessDelta(brightnessDelta));
                                 }
                             }
                             return (IntPtr)1;
@@ -393,15 +478,14 @@ namespace NitroController.Frontend.Services
 
                     if (IsChassisModeKey(hookStruct) && _onModeKeyPressed != null)
                     {
-                        if (isKeyDown && !_modeKeyDown)
+                        if (isKeyDown && _modeKey.Press(nowMs))
                         {
-                            _modeKeyDown = true;
-                            NitroController.AppLogger.Log($"TurboKey: keyboard Mode/Turbo vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} flags=0x{hookStruct.flags:X2}");
-                            _onModeKeyPressed();
+                            LogInBackground($"TurboKey: keyboard Mode/Turbo vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} flags=0x{hookStruct.flags:X2}");
+                            SafeInvoke(_onModeKeyPressed);
                         }
                         else if (isKeyUp)
                         {
-                            _modeKeyDown = false;
+                            _modeKey.Release();
                         }
                         return (IntPtr)1;
                     }
@@ -411,27 +495,22 @@ namespace NitroController.Frontend.Services
                     {
                         if (isKeyDown)
                         {
-                            if (!_isPredatorKeyPressed)
-                            {
-                                _isPredatorKeyPressed = true;
-                                _predatorUsedInCombo = false;
-                            }
+                            if (_predatorKey.Press(nowMs))
+                                ResetPredatorCombo();
                         }
                         else if (isKeyUp)
                         {
                             if (!_predatorUsedInCombo && !_suppressPredatorReleaseAction)
                                 SafeInvoke(_onPredatorSensePressed);
-                            _isPredatorKeyPressed = false;
-                            _predatorUsedInCombo = false;
-                            _predatorRComboDown = false;
-                            _suppressPredatorReleaseAction = false;
-                            _activePredatorNumber = null;
+                            _predatorKey.Release();
+                            ResetPredatorCombo();
                         }
                         return (IntPtr)1;
                     }
 
                     // Predator key + number row (1-5) selects a performance mode directly
-                    if (_isPredatorKeyPressed && _onPredatorNumberPressed != null &&
+                    bool predatorHeld = _predatorKey.IsDownWithin(PredatorHoldLimitMs, nowMs);
+                    if (predatorHeld && _onPredatorNumberPressed != null &&
                         ((hookStruct.vkCode >= 0x31 && hookStruct.vkCode <= 0x35) ||   // top-row 1-5
                          (hookStruct.vkCode >= 0x61 && hookStruct.vkCode <= 0x65)))    // numpad 1-5
                     {
@@ -446,30 +525,35 @@ namespace NitroController.Frontend.Services
                                 _predatorUsedInCombo = true;
                                 _suppressPredatorReleaseAction = true;
                                 _activePredatorNumber = number;
-                                _onPredatorNumberPressed(number);
+                                SafeInvoke(() => _onPredatorNumberPressed(number));
                             }
+                            _predatorKey.Press(nowMs); // Only the last key held repeats, so this one keeps the combo alive.
+                            return (IntPtr)1;
                         }
-                        else if (isKeyUp && _activePredatorNumber == number)
+                        if (_activePredatorNumber == number)
                         {
                             _activePredatorNumber = null;
+                            return (IntPtr)1;
                         }
-                        return (IntPtr)1;
+                        // Pressed before the Predator key: other apps saw it go down and must see it released.
+                        return CallNextHookEx(_hookId, nCode, wParam, lParam);
                     }
 
                     // Predator key + R: triggers refresh rate cycle or overlay
-                    if (_isPredatorKeyPressed && hookStruct.vkCode == 0x52)
+                    if (predatorHeld && hookStruct.vkCode == 0x52 && (isKeyDown || _predatorRComboDown))
                     {
-                        if (isKeyDown && _onPredatorRPressed != null && !_predatorRComboDown)
+                        if (isKeyUp)
+                        {
+                            _predatorRComboDown = false;
+                        }
+                        else if (_onPredatorRPressed != null && !_predatorRComboDown)
                         {
                             _predatorRComboDown = true;
                             _predatorUsedInCombo = true;
                             _suppressPredatorReleaseAction = true;
-                            _onPredatorRPressed();
+                            SafeInvoke(_onPredatorRPressed);
                         }
-                        else if (isKeyUp)
-                        {
-                            _predatorRComboDown = false;
-                        }
+                        if (isKeyDown) _predatorKey.Press(nowMs);
                         return (IntPtr)1;
                     }
 
@@ -477,7 +561,7 @@ namespace NitroController.Frontend.Services
                     {
                         ulong sig = ((ulong)hookStruct.vkCode << 32) | ((ulong)hookStruct.scanCode << 16) | hookStruct.flags;
                         if (_seenUnknownOemKeys.Add(sig))
-                            NitroController.AppLogger.Log($"TurboKey: unrecognized OEM key vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} flags=0x{hookStruct.flags:X2}");
+                            LogInBackground($"TurboKey: unrecognized OEM key vk=0x{hookStruct.vkCode:X2} sc=0x{hookStruct.scanCode:X2} flags=0x{hookStruct.flags:X2}");
                     }
 
                     return CallNextHookEx(_hookId, nCode, wParam, lParam);
@@ -486,28 +570,41 @@ namespace NitroController.Frontend.Services
             return CallNextHookEx(_hookId, nCode, wParam, lParam);
         }
 
-        private void HandleLockKeyEvent(uint vkCode, bool isKeyDown, bool isKeyUp)
+        /// <summary>
+        /// A Win press and its release are treated alike, so switching the lock while Win is held
+        /// never leaves other apps believing it is still down.
+        /// </summary>
+        private bool ShouldSwallowWinKey(uint vkCode, bool isKeyDown)
         {
-            ref bool isDown = ref _capsLockDown;
+            ref bool passedOn = ref _leftWinPassedOn;
+            if (vkCode == VK_RWIN) passedOn = ref _rightWinPassedOn;
+
+            bool swallow = WinKeyLocked && !passedOn;
+            passedOn = isKeyDown && !swallow;
+            return swallow;
+        }
+
+        private void HandleLockKeyEvent(uint vkCode, bool isKeyUp, long nowMs)
+        {
+            ref NitroController.Core.Input.HeldKey key = ref _capsLockKey;
             switch (vkCode)
             {
-                case VK_CAPITAL: isDown = ref _capsLockDown; break;
-                case VK_NUMLOCK: isDown = ref _numLockDown; break;
-                case VK_SCROLL: isDown = ref _scrollLockDown; break;
-                case VK_INSERT: isDown = ref _insertKeyDown; break;
+                case VK_CAPITAL: break;
+                case VK_NUMLOCK: key = ref _numLockKey; break;
+                case VK_SCROLL: key = ref _scrollLockKey; break;
+                case VK_INSERT: key = ref _insertKey; break;
                 default: return;
             }
 
             if (isKeyUp)
             {
-                isDown = false;
+                key.Release();
                 return;
             }
 
-            if (!isKeyDown || isDown)
+            if (!key.Press(nowMs))
                 return;
 
-            isDown = true;
             bool ctrl = (GetAsyncKeyState((int)VK_CONTROL) & 0x8000) != 0;
             bool alt = (GetAsyncKeyState((int)VK_MENU) & 0x8000) != 0;
             bool shift = (GetAsyncKeyState((int)VK_SHIFT) & 0x8000) != 0;
@@ -517,6 +614,10 @@ namespace NitroController.Frontend.Services
             int code = (int)vkCode;
             SafeInvoke(() => _onLockKeyToggled?.Invoke(code));
         }
+
+        /// <summary>Writing the log can wait for the disk, and while the hook waits no key reaches any app.</summary>
+        private static void LogInBackground(string message) =>
+            ThreadPool.QueueUserWorkItem(static text => NitroController.AppLogger.Log(text), message, preferLocal: false);
 
         private static void SafeInvoke(Action? action)
         {
@@ -565,6 +666,7 @@ namespace NitroController.Frontend.Services
         private static extern IntPtr DispatchMessage(ref MSG lpMsg);
 
         private const uint WM_QUIT = 0x0012;
+        private const uint WM_REINSTALL_HOOK = 0x8001; // WM_APP + 1
 
         [StructLayout(LayoutKind.Sequential)]
         private struct MSG
@@ -584,6 +686,8 @@ namespace NitroController.Frontend.Services
         {
             if (_isDisposed) return;
             _isDisposed = true;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+            SystemEvents.SessionSwitch -= OnSessionSwitch;
             Interlocked.Exchange(ref _keyLearnCallback, null);
 
             if (_hookThreadId != 0)

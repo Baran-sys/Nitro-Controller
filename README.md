@@ -39,12 +39,16 @@
 
 ---
 
-## What's New in v3.7.1
+## What's New in v3.7.2
 
 > [!TIP]
 > **Upgrading from PreySense?** Your settings (`preysense.json`), fan curves, startup task, and auto-updates carry over automatically.
 
-- **New logo**, also in the title bar of every window (new in 3.7.1).
+- **Fan fixes (new in 3.7.2)**: fan control no longer stops after saving a curve, and the fan level stays steady at a steady temperature.
+- **More translated texts, keyboard and screen reader support (new in 3.7.2)** in the app's windows.
+- **Automation rules in the app (new in 3.7.2)**: change the mode, fans, refresh rate, or keyboard light by power source, external display, time, or running app. Switch on **Show Advanced Settings** to see them.
+- **New commands (new in 3.7.2)**: `--safe-mode`, `--exit`, and `--status --json` for scripts.
+- **New logo**, also in the title bar of every window.
 - **Simpler settings**: search, and advanced settings that stay hidden until you switch on **Show Advanced Settings**.
 - **Ready-made fan curves**: Quiet, Balanced, and Cool.
 - **Mode/Turbo key actions**: max fans, microphone, overlay, keyboard light, show or hide the app, or open a program.
@@ -64,7 +68,7 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 
 - **Compal Direct-EC PWM Control**: Unlocks smooth N-step PWM fan control, sub-2000 RPM quiet profiles, and true **0 RPM Silent Idle** on supported Compal ENE 8051 Acer ECs (e.g., Nitro 5 AN515-58), protected by thermal fail-safes and an on-demand out-of-process `FanGuard` watchdog.
 - **Bi-Directional Calibration & Cubic Splines**: Maps real physical RPM response from 0% to 100% duty (`FanCalibrationService`) and drives smooth, hunt-free curves via monotone cubic spline interpolation (`30°C–100°C`), slew-rate limiting, and PI anti-hunt tracking.
-- **Acoustic Fan Balancing (Cross-Cooling)**: Assists cooling across shared heatpipes with a 200 RPM anti-beat offset to eliminate harmonic fan hum.
+- **Acoustic Fan Balancing (Cross-Cooling)**: Speeds up the slower fan and eases off the louder one across the shared heatpipes: more airflow at about the same noise.
 
 ### 2. Universal Hardware Tuning & SmartBoost
 <p align="center">
@@ -109,8 +113,8 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 
 | Series | Recognized Models |
 | :--- | :--- |
-| **Acer Nitro** | Nitro 5 (`AN515`), Nitro 16 (`AN16`), Nitro 17 (`AN17`), Nitro V 15 (`ANV15`), Nitro V 16 (`ANV16`, `ANV16S`) |
-| **Acer Predator** | Predator Helios (`PH16`, `PH18`, `PHN16`, `PHN16S`) |
+| **Acer Nitro** | Nitro 5 (`AN515`, `AN517`), Nitro 16 (`AN16`), Nitro 17 (`AN17`), Nitro V 15 (`ANV15`), Nitro V 16 (`ANV16`, `ANV16S`) |
+| **Acer Predator** | Predator Helios (`PH315`, `PH317`, `PH717`, `PH16`, `PH18`, `PHN16`, `PHN16S`) |
 | **CPUs** | Intel Core 10th–14th Gen & Core Ultra · AMD Ryzen Mobile |
 | **GPUs** | NVIDIA GeForce GTX / RTX Laptop GPUs + Intel / AMD iGPUs |
 | **Languages** | English (`en-US`), Türkçe (`tr-TR`), 简体中文 (`zh-CN`), हिन्दी (`hi-IN`), Español (`es-ES`), Français (`fr-FR`) |
@@ -179,14 +183,17 @@ No. It is an independent project, not affiliated with Acer. Acer, Nitro, Predato
 | **Nitro / Predator + `R`** | Toggle in-game HUD overlay |
 | `NitroController.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Switch mode (works with or without the app running) |
 | `NitroController.exe --fan <auto\|max>` | Switch fan mode (works with or without the app running) |
+| `NitroController.exe --rgb <on\|off>` / `--brightness <0..100>` | Keyboard light and brightness of the running app |
 | `NitroController.exe --battery-limit <80\|100>` | Set battery charge cap (options can be combined) |
+| `NitroController.exe --safe-mode <on\|off>` / `--exit` | Switch Anti-Cheat Safe Mode / close the running app and return the fans to the firmware |
+| `NitroController.exe --status` / `--status --json` | Show the mode, fans, and temperatures of the running app / the same as one line of JSON for scripts |
 | `NitroController.exe --minimized` / `--apply-lighting` | Start in tray / apply saved RGB |
 
 ---
 
 ## Architecture
 
-Built with **.NET 10** and **C# 13**:
+Built with **.NET 10** and **C# 14**:
 - **`NitroController.Core`** — Hardware abstraction layer, Acer WMI & Compal Direct-EC PWM controllers, NVML/NVAPI GPU control, PawnIO MSR/SMU telemetry, SmartBoost engine, `DisplayPowerWatcher`, `FanGuardWatchdog`, fan calibration, and cubic spline solvers.
 - **`NitroController.Frontend`** — Modern WPF UI (CommunityToolkit MVVM), Windows 11 DWM Acrylic/Mica/Aero blur & WinUI 3 solid fallback, native OSD toasts & SMTC Media Flyout, and 6-language localization.
 - **`NitroController.Overlay`** — Injection-free Win32/DWM borderless HUD with ETW FPS and frametime graph.

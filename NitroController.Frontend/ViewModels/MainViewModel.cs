@@ -197,8 +197,13 @@ namespace NitroController.Frontend.ViewModels
 
         private byte? _prePowerLossAcMode;
 
-        private void ApplyPowerSourceTransition(PowerSourceKind source)
+        internal void ApplyPowerSourceTransition(PowerSourceKind source)
         {
+            if (_isRestoringSession)
+            {
+                _powerSourceDuringRestore = source;
+                return;
+            }
             bool? previousAcState = _lastAcState;
             bool onAc = UpdatePowerSourceState(source);
             if (source == PowerSourceKind.Unknown)
@@ -338,7 +343,7 @@ namespace NitroController.Frontend.ViewModels
                     {
                         try { AcerServiceDebloater.StopAndDisableAll(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                     }
-                    bool acerDisabled = AcerServiceDebloater.AreAllServicesDisabled();
+                    bool acerDisabled = AcerServiceDebloater.IsShownAsDisabled(cfg.General.AcerServicesDebloated);
                     _dispatcher.InvokeAsync(() =>
                     {
                         if (_disposed)
@@ -456,19 +461,9 @@ namespace NitroController.Frontend.ViewModels
                 bool? usbChargingSupported = null;
                 try
                 {
-                    if (_hw.IsDdsAvailable && _hw.IsDdsSupported())
-                    {
-                        var status = _hw.GetDdsStatus();
-                        liveDdsStatus = status;
-                        if (status is { IsSupported: true })
-                            liveDdsMode = status.IsAutomatic ? 1 : status.ActiveMux == DdsActiveMux.dGPU ? 2 : 0;
-                        else if (status is { IsSupported: false })
-                            ddsUnsupported = true;
-                    }
-                    else
-                    {
-                        ddsUnsupported = true;
-                    }
+                    (liveDdsStatus, ddsUnsupported) = DdsStartupProbe.Read(_hw);
+                    if (liveDdsStatus is { IsSupported: true } status)
+                        liveDdsMode = status.IsAutomatic ? 1 : status.ActiveMux == DdsActiveMux.dGPU ? 2 : 0;
                 }
                 catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { biosDiscrete = _hw.IsBiosDiscreteGpuActive; } catch (Exception ignored) { AppLogger.Ignored(ignored); }
@@ -482,7 +477,7 @@ namespace NitroController.Frontend.ViewModels
                 catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { bootSoundEnabled = _hw.GetBootSound(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { usbChargingSupported = _hw.GetUsbChargingLevel() >= 0; } catch { usbChargingSupported = false; }
-                return (liveDdsMode, liveDdsStatus, ddsUnsupported, biosDiscrete, firmwareMuxSupported, igpuOnly, rates, refreshRate, bootSoundEnabled, usbChargingSupported);
+                return (liveDdsMode, liveDdsStatus, ddsUnsupported, biosDiscrete, firmwareMuxSupported, igpuOnly, rates, refreshRate, bootSoundEnabled, usbChargingSupported, integratedDisplay: IsIntegratedGpuDrivingDisplay());
             });
 
             if (_disposed) return;
@@ -499,14 +494,7 @@ namespace NitroController.Frontend.ViewModels
                     IsBiosDiscreteGpuActive = result.biosDiscrete.Value;
                 if (result.firmwareMuxSupported.HasValue)
                     IsFirmwareGpuMuxSupported = result.firmwareMuxSupported.Value;
-                IsGpuIgpuOnlyActive = result.igpuOnly == true && !IsBiosDiscreteGpuActive;
-                if (IsGpuIgpuOnlyActive)
-                {
-                    GpuMuxModeName = "iGPU Only";
-                    NotifyGpuSelectionsChanged();
-                }
-                SetDdsConfirmedUnsupported(result.ddsUnsupported && !IsGpuIgpuOnlyActive && !IsBiosDiscreteGpuActive);
-                ApplyDdsStatus(result.liveDdsStatus);
+                ApplyStartupGpuState(result.biosDiscrete, result.igpuOnly, result.liveDdsStatus, result.ddsUnsupported, result.integratedDisplay);
                 ApplyRefreshRateOptions(result.rates, result.refreshRate);
                 IsBootSoundSupported = result.bootSoundEnabled.HasValue;
                 if (result.bootSoundEnabled.HasValue)
@@ -522,6 +510,21 @@ namespace NitroController.Frontend.ViewModels
             _ = RunStartupDeviceVerificationAsync();
             if (IsGpuModeUnknown && !_isDdsConfirmedUnsupported)
                 _startupGpuModeSearch ??= SearchGpuModeAtStartupAsync(TimeSpan.FromSeconds(3), maxChecks: 6);
+        }
+
+        internal void ApplyStartupGpuState(bool? biosDiscrete, bool? igpuOnly, DdsStatus? dds, bool ddsUnsupported, bool integratedDisplay)
+        {
+            IsGpuIgpuOnlyActive = igpuOnly == true && !IsBiosDiscreteGpuActive;
+            if (IsGpuIgpuOnlyActive)
+            {
+                GpuMuxModeName = "iGPU Only";
+                NotifyGpuSelectionsChanged();
+            }
+            SetDdsConfirmedUnsupported(ddsUnsupported && !IsGpuIgpuOnlyActive && !IsBiosDiscreteGpuActive);
+            ApplyDdsStatus(dds);
+            // Later checks need a display change or an awake NVIDIA GPU, so with a sleeping one this is the only chance.
+            UpdateHybridWithoutDds(biosDiscrete != false, igpuOnly, integratedDisplay);
+            NotifyGpuSelectionsChanged();
         }
 
         internal Func<bool>? IsKeyboardHookInstalledProvider { get; set; }
@@ -648,7 +651,7 @@ namespace NitroController.Frontend.ViewModels
             TelemetryCoordinator.SetDemand(TelemetryDemand.SmartBoost, false);
             SmartBoost.Reset();
             DisposeFanTelemetry();
-            ReleaseCustomFans();
+            ReleaseFansForExit();
             NitroController.Core.Hardware.CpuDriverRuntime.Dispose();
             DetachSessionLifecycleHooks();
             _hw.PowerModeChanged -= OnPowerModeChanged;

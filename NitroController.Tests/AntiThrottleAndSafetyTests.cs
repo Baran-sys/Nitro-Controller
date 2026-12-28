@@ -182,6 +182,8 @@ public class AntiThrottleAndSafetyTests
         sb.ProcessTelemetry(90, nowMs, cpuThrottleLimitC: 92);
         nowMs += 1000;
         sb.ProcessTelemetry(90, nowMs, cpuThrottleLimitC: 92);
+        nowMs += 1000;
+        sb.ProcessTelemetry(90, nowMs, cpuThrottleLimitC: 92);
         Assert.AreEqual(3, sb.CurrentTier);
         Assert.AreEqual(0, applied[^1]);
     }

@@ -12,12 +12,21 @@ public interface IPreySenseDriverService : IDisposable
     bool IsRunning { get; }
     bool EnsureServiceRunning(out string? errorMessage);
     bool StopServiceIfOwned(out string? errorMessage);
+
+    /// <summary>
+    /// Takes over a running service that a killed Nitro-Controller left behind, so it is stopped again later.
+    /// Returns false when it belongs to another program or another instance still uses it.
+    /// </summary>
+    bool TryAdoptRunningService() => false;
 }
 
 public class PreySenseDriverService : IPreySenseDriverService
 {
     public const string DefaultServiceName = "PreySenseDriver";
     public const string DefaultDisplayName = "PreySense Driver";
+    /// <summary>Off in the FanGuard helper: it only borrows the driver, and a restarted app may already use it.</summary>
+    public static bool CanAdoptRunningService { get; set; } = true;
+
     private readonly string _serviceName;
     private readonly string _devicePath;
     private readonly IPreySenseDriverDeviceOperations _deviceOps;
@@ -62,7 +71,7 @@ public class PreySenseDriverService : IPreySenseDriverService
 
         try
         {
-            string mutexName = @"Global\PreySense_DriverService_" + _serviceName;
+            string mutexName = SharedLockNames.For("PreySense_DriverService_") + _serviceName;
             _instanceMutex = new Mutex(initiallyOwned: false, name: mutexName, out bool createdNew);
             _hasInstanceOwnership = createdNew;
         }
@@ -81,6 +90,33 @@ public class PreySenseDriverService : IPreySenseDriverService
         }
     }
 
+    public bool TryAdoptRunningService()
+    {
+        lock (_lock)
+        {
+            if (_disposed)
+                return false;
+
+            EnsureInstanceRegistration();
+            return AdoptRunningServiceLocked();
+        }
+    }
+
+    private bool AdoptRunningServiceLocked()
+    {
+        if (_serviceOwnership != DriverServiceOwnership.Unknown)
+            return _serviceOwnership == DriverServiceOwnership.NitroControllerOwned;
+
+        // Another program may ship the same driver under the same name; only our own file is ours to stop.
+        bool ours = CanAdoptRunningService
+            && _hasInstanceOwnership
+            && _deviceOps.IsServiceRunning(_serviceName, out _)
+            && _extractor.DriverFilePath is { Length: > 0 } ownPath
+            && string.Equals(_deviceOps.QueryServiceBinaryPath(_serviceName), ownPath, StringComparison.OrdinalIgnoreCase);
+        _serviceOwnership = ours ? DriverServiceOwnership.NitroControllerOwned : DriverServiceOwnership.ExternalAttached;
+        return ours;
+    }
+
     public bool EnsureServiceRunning(out string? errorMessage)
     {
         errorMessage = null;
@@ -94,12 +130,7 @@ public class PreySenseDriverService : IPreySenseDriverService
 
             if (_deviceOps.IsServiceRunning(_serviceName, out _))
             {
-                if (_serviceOwnership == DriverServiceOwnership.Unknown)
-                {
-                    _serviceOwnership = _hasInstanceOwnership
-                        ? DriverServiceOwnership.NitroControllerOwned
-                        : DriverServiceOwnership.ExternalAttached;
-                }
+                AdoptRunningServiceLocked();
                 return true;
             }
 

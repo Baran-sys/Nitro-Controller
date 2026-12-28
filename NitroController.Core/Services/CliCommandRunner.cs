@@ -73,6 +73,8 @@ public static class CliCommandRunner
         CliCommandKind.SetFan => $"--fan {command.Value?.ToLowerInvariant()}",
         CliCommandKind.SetRgb => "--rgb",
         CliCommandKind.SetBrightness => "--brightness",
+        CliCommandKind.SetSafeMode => "--safe-mode",
+        CliCommandKind.Exit => "--exit",
         _ => command.Kind.ToString()
     };
 }

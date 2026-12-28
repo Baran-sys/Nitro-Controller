@@ -25,6 +25,9 @@ public sealed class CpuProchotController(ICpuDriverBackend backend)
         }
     }
 
+    /// <summary>False when the active driver can read the PROCHOT offset but refuses to change it.</summary>
+    public bool IsWritable => backend.CanWriteMsr(TemperatureTargetMsr);
+
     public bool CanSetOffset(int offset, out string status)
     {
         lock (Gate) return Prepare(offset, out _, out status);
@@ -44,6 +47,8 @@ public sealed class CpuProchotController(ICpuDriverBackend backend)
         { status = "PROCHOT offset is too high for this CPU."; return false; }
         if ((raw & LockBit) != 0 && (int)((raw & OffsetMask) >> 24) != offset)
         { status = "PROCHOT is locked in BIOS."; return false; }
+        if ((int)((raw & OffsetMask) >> 24) != offset && !IsWritable)
+        { status = "The PawnIO driver can read the PROCHOT offset but cannot change it."; return false; }
         return true;
     }
 

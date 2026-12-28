@@ -278,8 +278,8 @@ namespace NitroController.Tests
             Assert.Contains("if (IsBatteryLimitEnabled && !IsBatteryCalibrationRunning && !IsOneTimeFullChargeActive)", sessionCs);
             // Flag must be raised before calling SetBatteryChargeLimit(0) to avoid racing with PowerModes.StatusChange
             int flagSetIndex = servicesCs.IndexOf("IsOneTimeFullChargeActive = enable;", StringComparison.Ordinal);
-            int hwCallIndex = servicesCs.IndexOf("_hw.SetBatteryChargeLimit(enable ? 0 :", StringComparison.Ordinal);
-            Assert.IsTrue(flagSetIndex > 0 && hwCallIndex > flagSetIndex, "IsOneTimeFullChargeActive must be set before invoking SetBatteryChargeLimit.");
+            int hwCallIndex = servicesCs.IndexOf("WriteBatteryLimit(!enable && IsBatteryLimitEnabled)", StringComparison.Ordinal);
+            Assert.IsTrue(flagSetIndex > 0 && hwCallIndex > flagSetIndex, "IsOneTimeFullChargeActive must be set before the limit is written.");
         }
 
         [TestMethod]

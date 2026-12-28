@@ -26,13 +26,13 @@
                                     Style="{StaticResource WindowFooterButtonStyle}"/>
                             <Button Grid.Column="3" Height="28" VerticalAlignment="Center" Content="Remove" Command="{Binding RemoveSelectedGameProfileCommand}"
                                     IsEnabled="{Binding HasSelectedGameProfile}" Style="{StaticResource WindowFooterButtonStyle}"/>
-                            <controls:RectangularSwitch Grid.Column="4" VerticalAlignment="Center"
+                            <controls:RectangularSwitch AutomationProperties.Name="Game Mode" Grid.Column="4" VerticalAlignment="Center"
                                 IsChecked="{Binding IsGameModeEnabled, Mode=TwoWay}"/>
                         </Grid>
                     </Border>
                     <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}">
                         <StackPanel>
-                            <ListBox Background="{DynamicResource ControlTrackBrush}" ItemsSource="{Binding GameProfiles}" SelectedItem="{Binding SelectedGameProfile, Mode=TwoWay}"
+                            <ListBox AutomationProperties.Name="Games" Background="{DynamicResource ControlTrackBrush}" ItemsSource="{Binding GameProfiles}" SelectedItem="{Binding SelectedGameProfile, Mode=TwoWay}"
                                      Height="{Binding GameListHeight}" MaxHeight="162" Padding="0" BorderThickness="1" DisplayMemberPath="DisplayName"
                                      ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                      ScrollViewer.CanContentScroll="False">
@@ -140,7 +140,7 @@
                                                 <TextBlock Text="Turbo Time Limit [Tau]" Style="{DynamicResource SettingLabelStyle}"/>
                                                 <TextBlock x:Name="GameTauLabel" Style="{DynamicResource SettingValueStyle}"/>
                                             </Grid>
-                                            <Slider x:Name="GameTauSlider" Minimum="0" Maximum="11" SmallChange="1" LargeChange="1" TickFrequency="1" IsSnapToTickEnabled="True"
+                                            <Slider x:Name="GameTauSlider" AutomationProperties.Name="Turbo Time Limit [Tau]" Minimum="0" Maximum="11" SmallChange="1" LargeChange="1" TickFrequency="1" IsSnapToTickEnabled="True"
                                                 Margin="0,4,0,0" ValueChanged="GameTau_ValueChanged"/>
                                         </StackPanel>
                                     </StackPanel>
@@ -155,22 +155,22 @@
                                     <StackPanel IsEnabled="{Binding IsChecked, ElementName=GameGpuLimits}">
                                         <StackPanel Margin="{StaticResource StandardRowMargin}">
                                             <Grid><TextBlock Text="Delta" Style="{DynamicResource SettingLabelStyle}"/><TextBlock x:Name="GameDeltaLabel" Style="{DynamicResource SettingValueStyle}"/></Grid>
-                                            <Slider x:Name="GameDeltaSlider" Minimum="0" Maximum="255" SmallChange="5" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,4,0,0" ValueChanged="GameGpuOffsets_ValueChanged"/>
+                                            <Slider x:Name="GameDeltaSlider" AutomationProperties.Name="GPU Delta" Minimum="0" Maximum="255" SmallChange="5" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,4,0,0" ValueChanged="GameGpuOffsets_ValueChanged"/>
                                         </StackPanel>
                                         <StackPanel Margin="{StaticResource StandardRowMargin}">
                                             <Grid><TextBlock Text="Dynamic Boost" Style="{DynamicResource SettingLabelStyle}"/><TextBlock x:Name="GameDynamicBoostLabel" Style="{DynamicResource SettingValueStyle}"/></Grid>
-                                            <Slider x:Name="GameDynamicBoostSlider" Minimum="0" Maximum="25" SmallChange="5" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,4,0,0" ValueChanged="GameGpuOffsets_ValueChanged"/>
+                                            <Slider x:Name="GameDynamicBoostSlider" AutomationProperties.Name="GPU Dynamic Boost" Minimum="0" Maximum="25" SmallChange="5" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,4,0,0" ValueChanged="GameGpuOffsets_ValueChanged"/>
                                         </StackPanel>
                                         <StackPanel Margin="{StaticResource StandardRowMargin}">
                                             <Grid><TextBlock Text="Platform Power Limit Offset" Style="{DynamicResource SettingLabelStyle}"/><TextBlock x:Name="GamePlatformLabel" Style="{DynamicResource SettingValueStyle}"/></Grid>
-                                            <Slider x:Name="GamePlatformSlider" Minimum="0" Maximum="255" SmallChange="5" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,4,0,0" ValueChanged="GameGpuOffsets_ValueChanged"/>
+                                            <Slider x:Name="GamePlatformSlider" AutomationProperties.Name="Platform Power Limit Offset" Minimum="0" Maximum="255" SmallChange="5" LargeChange="5" TickFrequency="5" IsSnapToTickEnabled="True" Margin="0,4,0,0" ValueChanged="GameGpuOffsets_ValueChanged"/>
                                         </StackPanel>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
                         </controls:AdvancedOnly>
                     </StackPanel>
-                    <TextBlock Text="{Binding GameModeStatus}" TextWrapping="Wrap" Margin="4,4">
+                    <TextBlock Text="{Binding GameModeStatus, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="4,4">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>

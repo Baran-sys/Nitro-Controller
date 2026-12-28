@@ -316,7 +316,10 @@ public class V35ThermalAndBugFixTests
 
         Assert.AreEqual("S-1-5-18", doc.Root!.Element(ns + "Principals")!.Element(ns + "Principal")!.Element(ns + "UserId")!.Value);
         Assert.IsNotNull(doc.Root.Element(ns + "Triggers")!.Element(ns + "BootTrigger"));
-        Assert.AreEqual("--apply-lighting", doc.Root.Element(ns + "Actions")!.Element(ns + "Exec")!.Element(ns + "Arguments")!.Value);
+        var exec = doc.Root.Element(ns + "Actions")!.Element(ns + "Exec")!;
+        Assert.AreEqual(Path.Combine(Environment.SystemDirectory, "cmd.exe"), exec.Element(ns + "Command")!.Value);
+        Assert.AreEqual(BootRuntimeCache.BuildCommandLine(@"C:\Program Files\NitroController\NitroController.exe", "--apply-lighting"),
+            exec.Element(ns + "Arguments")!.Value);
     }
 
     [TestMethod]

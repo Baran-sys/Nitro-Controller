@@ -215,8 +215,8 @@ namespace NitroController.Frontend.ViewModels
                 bool applied = await ApplyModeSwitchCoreAsync(toApply);
                 lock (ModeSwitchSync)
                 {
-                    if (applied)
-                        _lastAppliedHardwareMode = toApply;
+                    // After a failed switch the mode the laptop is in is not known, so the next one is never skipped.
+                    _lastAppliedHardwareMode = applied ? toApply : (byte)0xFF;
                     if (_pendingHardwareMode == toApply)
                         _pendingHardwareMode = 0xFF;
                 }
@@ -297,8 +297,7 @@ namespace NitroController.Frontend.ViewModels
                     bool morePending;
                     lock (ModeSwitchSync)
                     {
-                        if (applied)
-                            _lastAppliedHardwareMode = toApply;
+                        _lastAppliedHardwareMode = applied ? toApply : (byte)0xFF;
                         if (_pendingHardwareMode == toApply)
                         {
                             _pendingHardwareMode = 0xFF;
@@ -341,10 +340,16 @@ namespace NitroController.Frontend.ViewModels
                 return _pendingHardwareMode != 0xFF || _modeSwitchCooldownActive;
         }
 
+        // The mode ApplyModeSwitchAsync is applying; the displayed mode only follows when the laptop accepted it.
+        private byte? _directSwitchMode;
+
         internal byte PeekPendingOrActiveMode()
         {
             lock (ModeSwitchSync)
-                return _pendingHardwareMode != 0xFF ? _pendingHardwareMode : ActivePowerMode;
+            {
+                if (_pendingHardwareMode != 0xFF) return _pendingHardwareMode;
+                return _directSwitchMode ?? ActivePowerMode;
+            }
         }
 
         private byte? _modeBeforeTurboToggle;
@@ -401,21 +406,23 @@ namespace NitroController.Frontend.ViewModels
         /// <summary>Applies a mode immediately. Returns false when the hardware did not accept it.</summary>
         internal async Task<bool> ApplyModeSwitchAsync(byte mode, bool applyCustomLimits = true)
         {
+            lock (ModeSwitchSync) _directSwitchMode = mode;
             CancelPendingModeSwitch();
             if (!await TryEnterModeSwitchGateAsync()) return false;
             try
             {
                 bool applied = await ApplyModeSwitchCoreAsync(mode, applyCustomLimits);
+                // A mode chosen in the meantime stays pending: it is newer and waits for the gate.
                 lock (ModeSwitchSync)
-                {
-                    if (applied)
-                        _lastAppliedHardwareMode = mode;
-                    _pendingHardwareMode = 0xFF;
-                    _modeSwitchCooldownActive = false;
-                }
+                    _lastAppliedHardwareMode = applied ? mode : (byte)0xFF;
                 return applied;
             }
-            finally { ExitModeSwitchGate(); }
+            finally
+            {
+                lock (ModeSwitchSync)
+                    if (_directSwitchMode == mode) _directSwitchMode = null;
+                ExitModeSwitchGate();
+            }
         }
 
         private void CancelPendingModeSwitch()
@@ -524,14 +531,20 @@ namespace NitroController.Frontend.ViewModels
             NotifyConfirmedPowerMode(mode);
             if (!await ApplyCpuBoostForModeAsync(mode))
                 DiagnosticMessage = "Mode selected, but CPU boost failed.";
-            ForgetFanStateAfterFirmwareReset();
-            await Task.Run(RestoreFanMode).ConfigureAwait(true);
+            await Task.Run(ReloadFansAfterModeSwitch).ConfigureAwait(true);
             PersistSessionSettings();
             TriggerKeyboardModeFlash(mode);
             ApplyGpuThermalTargetForMode(mode);
             if (mode == 0x05)
                 SchedulePowerModeReadbackVerification(mode);
             return true;
+        }
+
+        // Runs off the UI thread: the fan gate stays taken while a failing fan write is retried.
+        private void ReloadFansAfterModeSwitch()
+        {
+            ForgetFanStateAfterFirmwareReset();
+            RestoreFanMode();
         }
 
         private bool _hasCustomGpuThermalTargetApplied;
@@ -606,8 +619,7 @@ namespace NitroController.Frontend.ViewModels
                     ActivePowerMode = actual.Value;
                     UpdateModeName(actual.Value);
                     NotifyModeSelectionsChanged();
-                    ForgetFanStateAfterFirmwareReset();
-                    _ = Task.Run(RestoreFanMode);
+                    _ = Task.Run(ReloadFansAfterModeSwitch);
                     DiagnosticMessage = requestedMode == 0x05
                         ? $"Turbo mode was reverted to {actName} by EC firmware (requires AC power, sufficient battery/adapter capacity, and model support)."
                         : $"{reqName} mode was reverted to {actName} by EC firmware.";
@@ -631,6 +643,10 @@ namespace NitroController.Frontend.ViewModels
             if (source == PowerSourceKind.Unknown || _suppressPowerProfile || _isRestoringSession || _disposed)
                 return;
 
+            // Windows repeats battery events while unplugged. They must not undo the power-loss downgrade.
+            if (source == PowerSourceKind.Battery && _prePowerLossAcMode.HasValue && PeekPendingOrActiveMode() == 0x01)
+                return;
+
             byte rawMode = ProfileManager.SourceProfileMode(ProfileIndexFor(source));
             byte mode = ResolveSupportedPowerMode(rawMode, preferLowest: source == PowerSourceKind.Battery);
             if (PeekPendingOrActiveMode() == mode)
@@ -652,6 +668,9 @@ namespace NitroController.Frontend.ViewModels
         private void RememberSourceProfile(byte mode)
         {
             if (_suppressPowerProfile)
+                return;
+            // Power-loss protection picked this mode, not the user: keep their own battery profile.
+            if (mode == 0x01 && _prePowerLossAcMode.HasValue && _currentPowerSource == PowerSourceKind.Battery)
                 return;
 
             int index = ProfileManager.SourceProfileIndex(mode);

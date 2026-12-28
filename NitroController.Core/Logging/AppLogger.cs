@@ -10,8 +10,20 @@ namespace NitroController
     {
         public const long DefaultMaxFileSizeBytes = 5L * 1024L * 1024L;
 
-        public static readonly string LogPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.log");
-        public static string PreviousLogPath { get; } = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "debug.prev.log");
+        public static readonly string LogPath = Path.Combine(LogDirectory(AppDomain.CurrentDomain.BaseDirectory, Environment.ProcessPath), "debug.log");
+        public static string PreviousLogPath { get; } = Path.Combine(Path.GetDirectoryName(LogPath)!, "debug.prev.log");
+
+        /// <summary>
+        /// The released single file unpacks itself to %TEMP%\.net\name\hash and runs from there. A log in that folder
+        /// is hard to find, changes place with every version and disappears when Windows cleans up.
+        /// </summary>
+        internal static string LogDirectory(string baseDirectory, string? processPath)
+        {
+            bool unpacked = baseDirectory.Contains(@"\.net\", StringComparison.OrdinalIgnoreCase);
+            return unpacked && Path.GetDirectoryName(processPath) is { Length: > 0 } exeDirectory
+                ? exeDirectory
+                : baseDirectory;
+        }
 
         private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
         private static readonly object LockObj = new();
@@ -121,6 +133,8 @@ namespace NitroController
                     {
                         AutoFlush = true
                     };
+                    // The DTS helper and CLI runs append to the same file; without this their lines get overwritten.
+                    _writer.BaseStream.Seek(0, SeekOrigin.End);
                     _writer.WriteLine(logLine);
                     System.Diagnostics.Debug.Write(logLine);
                 }
@@ -208,7 +222,11 @@ namespace NitroController
             if (!string.IsNullOrEmpty(prevDir) && !Directory.Exists(prevDir))
                 Directory.CreateDirectory(prevDir);
 
-            File.Move(logPath, previousLogPath, overwrite: true);
+            try { File.Move(logPath, previousLogPath, overwrite: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The previous log is open elsewhere. Keep appending; the next write tries again.
+            }
         }
 
         public static void Clear()

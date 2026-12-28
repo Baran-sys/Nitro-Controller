@@ -182,6 +182,44 @@ public class AutomaticDriverTuningTests
     }
 
     [TestMethod]
+    public async Task TuningTurnedOffDuringAnApply_KeepsNoLimit()
+    {
+        var vm = Create(new());
+        var steps = new List<string>();
+        vm.StaticCpuLimitsRestorer = _ => { lock (steps) steps.Add("own limits"); return new(true, ""); };
+        vm.DriverTuningExecutor = _ =>
+        {
+            typeof(MainViewModel).GetField("_isHardwareTuningEnabled", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(vm, false);
+            lock (steps) steps.Add("limits");
+            return new(true, "ok");
+        };
+        string directory = Directory.CreateTempSubdirectory("nitro-off").FullName;
+        try
+        {
+            vm.TuningConfigurationStore = new ConfigurationService(Path.Combine(directory, "s.json"));
+            await vm.ApplyTuningProfileAsync(5, 70, 110, 56, new(30, 15), persist: true);
+            Assert.IsFalse(vm.TuningConfigurationStore.GetCurrent().Tuning.Turbo.ApplyCpuLimits);
+            Assert.AreEqual("own limits", steps[^1]);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ManualApply_SaysWhenTheLaptopsOwnCpuLimitWasNotChanged(bool untouched)
+    {
+        var vm = Create(new());
+        vm.DriverTuningExecutor = _ => new(true, "ok", untouched);
+
+        await vm.ApplyTuningProfileAsync(5, 70, 110, 56, new(30, 15), persist: false);
+
+        Assert.AreEqual(untouched, vm.OwnCpuLimitUntouched);
+        if (untouched) Assert.AreEqual(MainViewModel.OwnCpuLimitNote, vm.DiagnosticMessage);
+        else Assert.AreNotEqual(MainViewModel.OwnCpuLimitNote, vm.DiagnosticMessage);
+    }
+
+    [TestMethod]
     public void ModeChange_AppliesSavedCpuWhenGpuLimitsAreOff()
     {
         var config = new NitroControllerConfig();

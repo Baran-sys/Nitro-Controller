@@ -83,6 +83,22 @@ public class GameTuningTests
     }
 
     [TestMethod]
+    public async Task WithTuningOffAGameStillGetsItsModeButNoLimits()
+    {
+        var (vm, _, _) = Create();
+        typeof(MainViewModel).GetField("_isHardwareTuningEnabled", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, false);
+        vm.GameGpuProfileReader = _ => throw new AssertFailedException("Tuning is off: no GPU reads.");
+        vm.DriverTuningExecutor = _ => throw new AssertFailedException("Tuning is off: no limit writes.");
+        vm.CpuBoostWriter = _ => throw new AssertFailedException("Tuning is off: no CPU boost writes.");
+
+        Assert.IsTrue(await vm.ApplyGameProfileWithOverridesAsync(Game()), vm.GameModeStatus);
+        Assert.AreEqual((byte)5, vm.ActivePowerMode);
+        Assert.IsTrue(await vm.RestoreModeAfterGameAsync());
+        Assert.AreEqual((byte)1, vm.ActivePowerMode);
+        Assert.IsFalse(vm.EnableCpuPowerLimitControl, "The game window must not offer limits that are ignored.");
+    }
+
+    [TestMethod]
     [DataRow((byte)1)]
     [DataRow((byte)5)]
     [DataRow((byte)6)]
@@ -105,6 +121,40 @@ public class GameTuningTests
         CollectionAssert.AreEqual(new[] { "apply", "boost off", "gpu restore", "cpu restore", "boost restore" }, writes);
         Assert.AreEqual(finalMode == 5 ? (byte)1 : finalMode, vm.ActivePowerMode);
         Assert.AreEqual(saved, JsonSerializer.Serialize(config.Tuning));
+    }
+
+    [TestMethod]
+    [DoNotParallelize]
+    [DataRow(FanControlMode.Max, FanControlMode.Custom, DisplayName = "The game mode gets its own fan mode back")]
+    [DataRow(FanControlMode.Auto, FanControlMode.Auto, DisplayName = "A choice made during the game stays")]
+    public async Task GameFanMode_DoesNotStayInTheGamesPowerMode(FanControlMode duringGame, FanControlMode expected)
+    {
+        var (before, turbo) = (FanCurveStorage.Load(1), FanCurveStorage.Load(5));
+        void Save(byte mode, FanControlMode fans)
+        {
+            var profile = FanCurveStorage.Load(mode);
+            profile.ControlMode = fans;
+            Assert.IsTrue(FanCurveStorage.Save(mode, profile));
+        }
+        try
+        {
+            Save(1, FanControlMode.Auto);
+            Save(5, FanControlMode.Custom);
+            var (vm, _, _) = Create();
+            vm.GameBoostPolicyReader = () => new(Guid.NewGuid(), 3, 1);
+            vm.GameBoostPolicyRestorer = _ => true;
+            vm.CpuBoostWriter = _ => true;
+            var game = new GameProfile { PowerMode = 5, CpuBoostMode = 0, FanControlModeOverride = "Max" };
+
+            Assert.IsTrue(await vm.ApplyGameProfileWithOverridesAsync(game), vm.GameModeStatus);
+            Assert.AreEqual(FanControlMode.Max, FanCurveStorage.Load(5).ControlMode);
+            Save(5, duringGame);
+            await vm.RestoreModeAfterGameAsync();
+
+            Assert.AreEqual(expected, FanCurveStorage.Load(5).ControlMode);
+            Assert.AreEqual(FanControlMode.Auto, FanCurveStorage.Load(1).ControlMode);
+        }
+        finally { FanCurveStorage.Save(1, before); FanCurveStorage.Save(5, turbo); }
     }
 
     [TestMethod]
@@ -278,6 +328,8 @@ public class GameTuningTests
         config.Tuning.EnableCpuPowerLimitControl = false;
         config.Tuning.EnableGpuPowerLimitControl = false;
         config.Tuning.EnableCpuBoostTuningControl = false;
+        Assert.IsFalse(vm.EnableCpuPowerLimitControl || vm.EnableGpuPowerLimitControl || vm.EnableCpuBoostTuningControl,
+            "The game window must hide the sections that are switched off.");
         config.Tuning.FactoryDefaults.Clear();
         var game = Game(); game.CpuPl1Watts = -1; game.GpuPowerWatts = -1; game.CpuBoostMode = 100;
         vm.GameGpuProfileReader = _ => throw new AssertFailedException("Disabled GPU section must not read hardware.");

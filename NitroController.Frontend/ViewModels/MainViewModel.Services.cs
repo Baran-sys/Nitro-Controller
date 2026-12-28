@@ -1,7 +1,9 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using NitroController.Core.Configuration;
 using NitroController.Frontend.Services;
 
 namespace NitroController.Frontend.ViewModels
@@ -27,7 +29,7 @@ namespace NitroController.Frontend.ViewModels
         [ObservableProperty] private string _batteryCalibrationStatusText = string.Empty;
         private readonly NitroController.Battery.BatteryCalibrationEtaEstimator _batteryCalibrationEta = new();
         private DateTimeOffset _lastCalibrationHardwareCheckUtc = DateTimeOffset.MinValue;
-        public string BatteryCalibrationActionText => IsBatteryCalibrationRunning ? "Stop" : "Start";
+        public string BatteryCalibrationActionText => LocalizationService.Translate(IsBatteryCalibrationRunning ? "Stop" : "Start");
 
         public async Task RefreshBatteryCalibrationStateAsync()
         {
@@ -62,7 +64,9 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public async Task ToggleBatteryCalibrationAsync()
+        public Task ToggleBatteryCalibrationAsync() => InBatteryLimitOrderAsync(ToggleBatteryCalibrationCoreAsync);
+
+        private async Task ToggleBatteryCalibrationCoreAsync()
         {
             if (_disposed || !IsBatteryCalibrationSupported) return;
             bool start = !IsBatteryCalibrationRunning;
@@ -80,7 +84,7 @@ namespace NitroController.Frontend.ViewModels
                 // the EC can complete the full 100% -> 5% -> 100% cycle (without altering saved user preference).
                 if (start && IsBatteryLimitEnabled)
                 {
-                    await Task.Run(() => _hw.SetBatteryChargeLimit(0));
+                    await Task.Run(() => _hw.SetTemporaryBatteryChargeLimit(0));
                 }
 
                 bool ok = await Task.Run(() => _hw.SetBatteryCalibration(start));
@@ -131,7 +135,8 @@ namespace NitroController.Frontend.ViewModels
 
             if (reading is { } bp)
             {
-                if (!bp.IsAcConnected)
+                // A failed reading also says "not on AC", but then it has no percentage.
+                if (!bp.IsAcConnected && bp.BatteryPercent is not null)
                 {
                     // AC adapter was disconnected mid-calibration: cleanly abort and restore limit.
                     IsBatteryCalibrationRunning = false;
@@ -189,7 +194,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsAutoDowngradeOnPowerLossEnabledChanged(bool value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Battery.AutoDowngradeOnPowerLoss = value);
@@ -297,7 +302,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsWindowPinnedChanged(bool value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.WindowPinned = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             DiagnosticMessage = LocalizationService.Translate(value ? "Window pinned open." : "Window auto-hide restored.");
         }
@@ -305,21 +310,21 @@ namespace NitroController.Frontend.ViewModels
         partial void OnIsWinKeyLockedChanged(bool value)
         {
             Services.KeyboardHook.WinKeyLocked = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             DiagnosticMessage = LocalizationService.Translate(value ? "Windows key locked." : "Windows key unlocked.");
         }
 
         partial void OnIsGlobalHotkeyEnabledChanged(bool value)
         {
             Services.KeyboardHook.GlobalToggleShortcutEnabled = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.GlobalToggleShortcutEnabled = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
         partial void OnIsLockKeyOsdEnabledChanged(bool value)
         {
             Services.KeyboardHook.LockKeyOsdEnabled = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.LockKeyOsdEnabled = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
@@ -327,7 +332,7 @@ namespace NitroController.Frontend.ViewModels
         {
             if (App.MediaSession is not null)
                 App.MediaSession.Enabled = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.MediaFlyoutEnabled = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
@@ -335,12 +340,24 @@ namespace NitroController.Frontend.ViewModels
         {
             if (App.MediaSession is not null)
                 App.MediaSession.AutoShowOnTrackChange = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.MediaFlyoutAutoShowOnTrackChange = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
+        // One at a time and in the order asked for, or the laptop may keep an older choice than the one shown.
+        private readonly SemaphoreSlim _batteryLimitGate = new(1, 1);
+
+        private async Task InBatteryLimitOrderAsync(Func<Task> change)
+        {
+            await _batteryLimitGate.WaitAsync();
+            try { await change(); }
+            finally { _batteryLimitGate.Release(); }
+        }
+
         [RelayCommand]
-        public async Task ToggleOneTimeFullChargeAsync()
+        public Task ToggleOneTimeFullChargeAsync() => InBatteryLimitOrderAsync(ToggleOneTimeFullChargeCoreAsync);
+
+        private async Task ToggleOneTimeFullChargeCoreAsync()
         {
             if (_disposed) return;
             bool enable = !IsOneTimeFullChargeActive;
@@ -356,7 +373,7 @@ namespace NitroController.Frontend.ViewModels
             IsOneTimeFullChargeActive = enable;
             try
             {
-                bool ok = await Task.Run(() => _hw.SetBatteryChargeLimit(enable ? 0 : (IsBatteryLimitEnabled ? 1 : 0)));
+                bool ok = await Task.Run(() => WriteBatteryLimit(!enable && IsBatteryLimitEnabled));
                 if (_disposed) return;
                 if (!ok)
                 {
@@ -388,6 +405,15 @@ namespace NitroController.Frontend.ViewModels
             }
         }
 
+        /// <summary>A calibration has to reach 100%, so until it ends the 80% limit is only saved.</summary>
+        private bool WriteBatteryLimit(bool enabled)
+        {
+            if (!enabled || !IsBatteryCalibrationRunning) return _hw.SetBatteryChargeLimit(enabled ? 1 : 0);
+            if (!_hw.SetTemporaryBatteryChargeLimit(0)) return false;
+            ConfigurationService.Instance.Update(cfg => cfg.Battery.ChargeLimitEnabled = true);
+            return true;
+        }
+
         internal void CompleteOneTimeFullChargeReset()
         {
             if (!IsOneTimeFullChargeActive || _disposed) return;
@@ -395,7 +421,7 @@ namespace NitroController.Frontend.ViewModels
             if (IsBatteryLimitEnabled)
             {
                 BatteryLimitPercent = 80;
-                _ = Task.Run(() => _hw.SetBatteryChargeLimit(1));
+                _ = Task.Run(() => WriteBatteryLimit(true));
                 DiagnosticMessage = LocalizationService.Translate("One-time 100% charge complete — 80% battery limit restored.");
             }
         }
@@ -425,6 +451,15 @@ namespace NitroController.Frontend.ViewModels
         /// <summary>Saves and applies a fan mode. Returns false when the hardware did not accept it.</summary>
         public async Task<bool> ApplyQuickFanModeAsync(string modeName)
         {
+            // Fan settings belong to a mode: wait for a running switch, or the mode being left would get this one.
+            if (!await TryEnterModeSwitchGateAsync()) return false;
+            ExitModeSwitchGate();
+            return await ApplyFanModeToActiveModeAsync(modeName);
+        }
+
+        /// <summary>For callers that already hold the mode switch gate.</summary>
+        private async Task<bool> ApplyFanModeToActiveModeAsync(string modeName)
+        {
             if (_disposed) return false;
             var mode = modeName switch
             {
@@ -435,7 +470,12 @@ namespace NitroController.Frontend.ViewModels
             byte active = (byte)ActivePowerMode;
             var profile = NitroController.Mode.FanCurveStorage.Load(active);
             profile.ControlMode = mode;
-            NitroController.Mode.FanCurveStorage.Save(active, profile);
+            // Applying would load the old mode again and look like success.
+            if (!NitroController.Mode.FanCurveStorage.Save(active, profile))
+            {
+                DiagnosticMessage = "Fan mode could not be changed. The settings file cannot be written.";
+                return false;
+            }
             try
             {
                 await ApplyFanProfileAsync();
@@ -493,7 +533,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnSelectedModeToastPositionChanged(string value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             string cfgVal = ModeToastLabelToConfig(value);
             try
             {
@@ -504,7 +544,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnSelectedModeToastDurationChanged(string value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             int ms = ModeToastDurationLabelToMs(value);
             try
             {
@@ -524,7 +564,7 @@ namespace NitroController.Frontend.ViewModels
         partial void OnIsAdaptiveIdlePollingEnabledChanged(bool value)
         {
             NitroController.Core.Services.TelemetryCoordinator.AdaptiveIdlePollingEnabled = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.AdaptiveIdlePolling = value);
@@ -536,7 +576,7 @@ namespace NitroController.Frontend.ViewModels
         partial void OnIsKeepAwakeEnabledChanged(bool value)
         {
             NitroController.Battery.KeepAwakeController.SetUserKeepAwake(value);
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.KeepAwakeEnabled = value);
@@ -547,7 +587,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsShowCpuTempInTrayEnabledChanged(bool value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.ShowCpuTempInTray = value);
@@ -559,7 +599,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsModeFlashEnabledChanged(bool value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.ModeFlashEnabled = value);
@@ -734,6 +774,35 @@ namespace NitroController.Frontend.ViewModels
             await Services.UpdateCheckService.CheckForUpdatesAsync(isManualCheck: true);
         }
 
+        /// <summary>
+        /// Shows everything the settings file now says. A value left as it was would be written over the imported one by
+        /// the next save, at the latest when the app closes. The tuning switch stays as it is, also after a restart: limits of another laptop are not applied unasked.
+        /// </summary>
+        internal void ReloadImportedSettings()
+        {
+            ConfigurationService.Instance.Update(cfg => cfg.General.HardwareTuningEnabled = IsHardwareTuningEnabled);
+            _lightingDebouncer.Cancel(); // An edit still waiting to be saved belongs to the old settings.
+            LoadCoverLightingSettings();
+            LoadRgbSettings();
+            LoadSelectedLightingDevice();
+            LoadTuningProfilesFromJson();
+            bool energySaverWasOn = IsBatteryEnergySaverEnabled;
+            LoadSessionPreferences();
+            // Restoring the session only turns it on.
+            if (energySaverWasOn && !IsBatteryEnergySaverEnabled) _ = _energySaverWorker.Submit(false);
+            ReloadGameProfiles();
+            var general = ConfigurationService.Instance.GetCurrent().General;
+            LocalizationService.SetLanguage(general.Language);
+            LoadModeKeyBinding(general);
+            IsAutomationEnabled = general.AutomationEnabled;
+            _automationEngine.ResetState();
+            RefreshAutomationStatusSummary(general.AutomationRules?.Count ?? 0);
+            InitializeGHelperFeatures();
+            OnPropertyChanged(nameof(IsGlobalModeCycleHotkeyEnabled));
+            OnPropertyChanged(nameof(SelectedHibernateAfterBatteryOption));
+            OnPropertyChanged(nameof(SelectedBatteryBacklightTimeoutOption));
+        }
+
         [RelayCommand]
         public async Task ImportSettingsAsync()
         {
@@ -752,9 +821,19 @@ namespace NitroController.Frontend.ViewModels
                     IsBusy = true;
                     DiagnosticMessage = "Importing settings...";
                     await Task.Run(() => NitroController.Core.Configuration.ConfigurationService.Instance.ImportFromFile(ofd.FileName));
-                    LoadSessionPreferences();
+                    bool tuningStaysOff = !IsHardwareTuningEnabled
+                        && ConfigurationService.Instance.GetCurrent().General.HardwareTuningEnabled;
+                    ReloadImportedSettings();
+                    _ = Task.Run(RefreshLcdOverdriveState);
+                    OverlayBridge.StartIfNeeded();
+                    // Before anything is restored, so an imported Safe Mode closes the drivers first.
+                    bool safeModeApplied = ApplyImportedSafeMode();
                     await RestoreSessionSettingsAsync("import");
-                    DiagnosticMessage = "Settings imported successfully.";
+                    DiagnosticMessage = safeModeApplied
+                        ? tuningStaysOff
+                            ? "Settings imported. Tuning stays off; check the limits before you turn it on."
+                            : "Settings imported successfully."
+                        : LocalizationService.Translate("Anti-Cheat Safe Mode could not be changed because the fans are still in use. Set fans to Auto and try again.");
                 }
             }
             catch (Exception ex)
@@ -771,23 +850,18 @@ namespace NitroController.Frontend.ViewModels
         public async Task ToggleAcerServicesDebloaterAsync()
         {
             IsBusy = true;
-            DiagnosticMessage = IsAcerServicesDebloated ? "Restoring Acer Services..." : "Debloating Acer OEM Services...";
+            bool disable = !IsAcerServicesDebloated;
+            DiagnosticMessage = disable ? "Debloating Acer OEM Services..." : "Restoring Acer Services...";
             try
             {
-                if (IsAcerServicesDebloated)
+                var (ok, disabled) = await Task.Run(() =>
                 {
-                    await Task.Run(() => NitroController.Core.Services.AcerServiceDebloater.EnableAndStartAll());
-                    IsAcerServicesDebloated = false;
-                    DebloaterStatusText = "Acer OEM Services: Active";
-                    DiagnosticMessage = "Acer Services Restored";
-                }
-                else
-                {
-                    await Task.Run(() => NitroController.Core.Services.AcerServiceDebloater.StopAndDisableAll());
-                    IsAcerServicesDebloated = true;
-                    DebloaterStatusText = "Acer OEM Services: Stopped & Disabled (~400MB Saved)";
-                    DiagnosticMessage = "Acer Services Debloated";
-                }
+                    bool done = disable
+                        ? NitroController.Core.Services.AcerServiceDebloater.StopAndDisableAll()
+                        : NitroController.Core.Services.AcerServiceDebloater.EnableAndStartAll();
+                    return (done, NitroController.Core.Services.AcerServiceDebloater.IsShownAsDisabled(disable));
+                });
+                ShowAcerServicesResult(disable, ok, disabled);
             }
             catch (Exception ex)
             {
@@ -798,6 +872,25 @@ namespace NitroController.Frontend.ViewModels
                 IsBusy = false;
             }
         }
+
+        /// <summary>The switch follows what the services really are, not what was asked for.</summary>
+        internal void ShowAcerServicesResult(bool disable, bool ok, bool disabled)
+        {
+            IsAcerServicesDebloated = disabled;
+            DebloaterStatusText = disabled
+                ? "Acer OEM Services: Stopped & Disabled (~400MB Saved)"
+                : "Acer OEM Services: Active";
+            DiagnosticMessage = (disable, ok && disabled == disable) switch
+            {
+                (true, true) => "Acer Services Debloated",
+                (false, true) => "Acer Services Restored",
+                (true, false) => AcerServicesNotAllStopped,
+                (false, false) => AcerServicesNotAllRestored
+            };
+        }
+
+        internal const string AcerServicesNotAllStopped = "Some Acer services could not be stopped. The log says which.";
+        internal const string AcerServicesNotAllRestored = "Some Acer services could not be restored. The log says which.";
 
         [RelayCommand]
         public async Task ToggleRunOnStartupAsync()
@@ -813,14 +906,17 @@ namespace NitroController.Frontend.ViewModels
                 {
                     bool success = StartupTaskService.SetStartupEnabled(enable);
                     // Create already verifies XML readback; a successful delete is serialized with repair.
-                    return (success, enabled: success ? enable : StartupTaskService.IsStartupEnabled());
+                    return (success, enabled: success ? enable : StartupTaskService.IsStartupEnabled(),
+                        replaceable: success && enable && StartupTaskService.IsStartupExeReplaceable());
                 });
                 if (_disposed) return;
                 IsRunOnStartupEnabled = result.enabled;
                 bool success = result.success && result.enabled == enable;
                 if (success)
                 {
-                    DiagnosticMessage = enable ? "Run on Startup: Enabled (Elevated Task)" : "Run on Startup: Disabled";
+                    DiagnosticMessage = !enable ? "Run on Startup: Disabled"
+                        : result.replaceable ? LocalizationService.Translate(UiText.StartupFromReplaceableFolderEn)
+                        : "Run on Startup: Enabled (Elevated Task)";
                 }
                 else
                 {
@@ -857,14 +953,17 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public async Task ToggleBatteryLimitAsync()
+        public Task ToggleBatteryLimitAsync() => InBatteryLimitOrderAsync(ToggleBatteryLimitCoreAsync);
+
+        private async Task ToggleBatteryLimitCoreAsync()
         {
             if (_disposed) return;
             bool enabled = !IsBatteryLimitEnabled;
             try
             {
-                await Task.Run(() => _hw.SetBatteryChargeLimit(enabled ? 1 : 0));
+                bool ok = await Task.Run(() => WriteBatteryLimit(enabled));
                 if (_disposed) return;
+                if (!ok) { await ReportBatteryLimitFailureAsync(); return; }
                 IsOneTimeFullChargeActive = false;
                 IsBatteryLimitEnabled = enabled;
                 BatteryLimitPercent = enabled ? 80 : 100;
@@ -874,7 +973,9 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public async Task SetBatteryLimitPercentAsync(object? param)
+        public Task SetBatteryLimitPercentAsync(object? param) => InBatteryLimitOrderAsync(() => SetBatteryLimitPercentCoreAsync(param));
+
+        private async Task SetBatteryLimitPercentCoreAsync(object? param)
         {
             int percent = param switch
             {
@@ -888,9 +989,11 @@ namespace NitroController.Frontend.ViewModels
             bool enable = percent <= 80;
             try
             {
-                await Task.Run(() => _hw.SetBatteryChargeLimit(enable ? 1 : 0));
+                bool ok = await Task.Run(() => WriteBatteryLimit(enable));
                 if (_disposed) return;
+                if (!ok) { await ReportBatteryLimitFailureAsync(); return; }
                 IsOneTimeFullChargeActive = false;
+                percent = enable ? 80 : 100; // The firmware knows only these two limits.
                 BatteryLimitPercent = percent;
                 IsBatteryLimitEnabled = enable;
                 DiagnosticMessage = enable ? $"Battery Care Limit: {percent}% (Preserving Health)" : "Battery Charge Limit: 100% (Full Capacity)";

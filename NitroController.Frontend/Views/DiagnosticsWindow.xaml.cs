@@ -34,23 +34,39 @@ public partial class DiagnosticsWindow : Window
         };
     }
 
-    private async Task RefreshReportAsync()
-    {
-        StatusText.Text = "Collecting hardware diagnostics...";
-        string report = await Task.Run(() =>
-            HardwareDiagnosticsReportBuilder.BuildSanitizedReport(_hardware, TelemetryCoordinator.CurrentSnapshot));
-        ReportTextBox.Text = report;
-        StatusText.Text = "Sanitized report ready (personal paths redacted).";
-    }
+    private Task RefreshReportAsync() => ShowReportAsync(
+        "Collecting hardware diagnostics...",
+        () => Task.FromResult(HardwareDiagnosticsReportBuilder.BuildSanitizedReport(_hardware, TelemetryCoordinator.CurrentSnapshot)),
+        "Sanitized report ready (personal paths redacted).");
 
     private async void BtnRefresh_Click(object sender, RoutedEventArgs e) => await RefreshReportAsync();
 
-    private async void BtnEcProbe_Click(object sender, RoutedEventArgs e)
+    private async void BtnEcProbe_Click(object sender, RoutedEventArgs e) => await ShowReportAsync(
+        "Probing EC, WMI & HID registers...",
+        () => Task.FromResult(DiagnosticReportSanitizer.Sanitize(_hardware.BuildEcProbeReport())),
+        "EC Probe report ready (personal paths redacted).");
+
+    /// <summary>Builds one report at a time: they share the EC, and a slow one must not replace the report asked for after it.</summary>
+    private async Task ShowReportAsync(string busyText, Func<Task<string>> build, string doneText,
+        string errorFormat = "Diagnostics failed: {0}", Action? onError = null)
     {
-        StatusText.Text = "Probing EC, WMI & HID registers...";
-        string report = await Task.Run(() => _hardware.BuildEcProbeReport());
-        ReportTextBox.Text = report;
-        StatusText.Text = "EC Probe report ready (personal paths redacted).";
+        ReportButtons.IsEnabled = false;
+        StatusText.Text = LocalizationService.Translate(busyText);
+        try
+        {
+            ReportTextBox.Text = await Task.Run(build);
+            StatusText.Text = LocalizationService.Translate(doneText);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"[Diagnostics] {ex}");
+            if (onError is not null) await Task.Run(onError);
+            StatusText.Text = LocalizationService.Format(errorFormat, ex.Message);
+        }
+        finally
+        {
+            ReportButtons.IsEnabled = true;
+        }
     }
 
     private async void BtnDirectEcTest_Click(object sender, RoutedEventArgs e)
@@ -78,23 +94,12 @@ public partial class DiagnosticsWindow : Window
         if (confirmDialog.ShowDialog() != true)
             return;
 
-        BtnDirectEcTest.IsEnabled = false;
-        StatusText.Text = "Running gentle Direct-EC self-test (~11 s)...";
-        try
-        {
-            string report = await Task.Run(() => _hardware.RunDirectEcSafeSelfTestAsync());
-            ReportTextBox.Text = DiagnosticReportSanitizer.Sanitize(report);
-            StatusText.Text = "Direct-EC safe self-test complete (EC Auto restored).";
-        }
-        catch (Exception ex)
-        {
-            _hardware.RestoreDirectEcFansToAuto();
-            StatusText.Text = $"Direct-EC test error (Auto restored): {ex.Message}";
-        }
-        finally
-        {
-            BtnDirectEcTest.IsEnabled = true;
-        }
+        await ShowReportAsync(
+            "Running gentle Direct-EC self-test (~11 s)...",
+            async () => DiagnosticReportSanitizer.Sanitize(await _hardware.RunDirectEcSafeSelfTestAsync()),
+            "Direct-EC safe self-test complete (EC Auto restored).",
+            "Direct-EC test error (Auto restored): {0}",
+            () => _hardware.RestoreDirectEcFansToAuto());
     }
 
     private void BtnCopy_Click(object sender, RoutedEventArgs e)
@@ -102,11 +107,11 @@ public partial class DiagnosticsWindow : Window
         try
         {
             Clipboard.SetText(ReportTextBox.Text ?? string.Empty);
-            StatusText.Text = "Copied sanitized report to clipboard.";
+            StatusText.Text = LocalizationService.Translate("Copied sanitized report to clipboard.");
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Copy failed: {ex.Message}";
+            StatusText.Text = LocalizationService.Format("Copy failed: {0}", ex.Message);
         }
     }
 
@@ -124,7 +129,8 @@ public partial class DiagnosticsWindow : Window
                     biosVersion: AcerModel.BiosVersion,
                     ecVersion: AcerModel.EcVersion,
                     verification: verification,
-                    recentAutoAdaptLines: autoAdaptLines);
+                    recentAutoAdaptLines: autoAdaptLines,
+                    fanLogSummary: FanLogSummary.FromFile(NitroController.Core.Services.FanDiagnosticLogger.Shared.LogFilePath));
             });
 
             Clipboard.SetText(markdown);
@@ -199,17 +205,17 @@ public partial class DiagnosticsWindow : Window
         {
             var dlg = new SaveFileDialog
             {
-                Title = "Export Sanitized Hardware Diagnostics",
+                Title = LocalizationService.Translate("Export Sanitized Hardware Diagnostics"),
                 Filter = "Text Report (*.txt)|*.txt",
                 FileName = $"nitro-controller-diagnostics-{DateTime.Now:yyyyMMdd-HHmm}.txt"
             };
             if (dlg.ShowDialog(this) != true) return;
             File.WriteAllText(dlg.FileName, ReportTextBox.Text ?? string.Empty);
-            StatusText.Text = "Exported report successfully.";
+            StatusText.Text = LocalizationService.Translate("Exported report successfully.");
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"Export failed: {ex.Message}";
+            StatusText.Text = LocalizationService.Format("Export failed: {0}", ex.Message);
         }
         finally { App.SuppressAutoHide = false; }
     }

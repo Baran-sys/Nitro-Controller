@@ -102,6 +102,7 @@ public partial class MainViewModel
                 cfg.Tuning.FactoryTjMaxCelsius = capture.TjMaxCelsius;
                 if (capture.ProchotOffsetCelsius is int capturedProchot &&
                     capture.ProchotOffsetLocked != true &&
+                    !IsProchotOffsetReadOnly &&
                     cfg.Tuning.ProchotOffsetCelsius is null &&
                     !cfg.Tuning.ApplyProchotOffset)
                 {
@@ -211,14 +212,22 @@ public partial class MainViewModel
         catch (Exception ex)
         {
             AppLogger.Log($"[TuningCalibration] Full factory calibration unavailable ({ex.Message}); using Intel MSR/fallback factory defaults.");
-            return BuildIntelFallbackFactoryCapture(backend, calibration, gpuBaselineWatts);
+            return BuildIntelFallbackFactoryCapture(backend, calibration, gpuBaselineWatts, ReadWindowsBoostMode());
         }
     }
 
+    private static int? ReadWindowsBoostMode() =>
+        NitroController.Mode.WindowsCpuBoostPolicy.Read() is { } policy ? (int)policy.AcMode : null;
+
+    /// <summary>
+    /// Factory profiles for when the firmware's own per-mode limits cannot be read. The static MSR limits are
+    /// measured where possible; the per-mode values are estimates from one laptop, so they never go above them.
+    /// </summary>
     internal static FactoryDefaultsCapture BuildIntelFallbackFactoryCapture(
         ICpuDriverBackend? backend,
         DriverFactoryCalibration? calibration,
-        int? gpuBaselineWatts)
+        int? gpuBaselineWatts,
+        int? windowsBoostMode = null)
     {
         bool driverReady = backend is { IsInitialized: true };
         var cpu = driverReady ? new CpuPowerLimitController(backend!) : null;
@@ -232,6 +241,7 @@ public partial class MainViewModel
 
         int? staticPl1 = calibration?.StaticCpuPl1Watts;
         int? staticPl2 = calibration?.StaticCpuPl2Watts;
+        bool staticLimitsMeasured = true;
         if (staticPl1 is not (>= 5 and <= 300) || staticPl2 is not (>= 5 and <= 300) || staticPl2 < staticPl1)
         {
             if (msrSnapshot is { } snap && snap.Pl1Watts is >= 5 and <= 300 && snap.Pl2Watts is >= 5 and <= 300 && snap.Pl2Watts >= snap.Pl1Watts)
@@ -243,6 +253,7 @@ public partial class MainViewModel
             {
                 staticPl1 = CpuPowerLimitConfiguration.FactoryBalancedPl1;
                 staticPl2 = CpuPowerLimitConfiguration.FactoryBalancedPl2;
+                staticLimitsMeasured = false;
             }
         }
 
@@ -288,10 +299,13 @@ public partial class MainViewModel
             }
         }
 
-        static ModeTuningConfig MakeProfile(int pl1, int pl2, int tauSeconds, bool? boost, int? gpuWatts) => new()
+        // The driver cannot read 0x1A0, and that bit would not tell Enabled from Aggressive anyway.
+        // Keep the mode Windows is using now instead of changing it on the first mode switch.
+        int boostMode = windowsBoostMode is >= 0 and <= 6 ? windowsBoostMode.Value : cpuBoost == false ? 0 : 1;
+        ModeTuningConfig MakeProfile(int pl1, int pl2, int tauSeconds, int? gpuWatts) => new()
         {
-            CpuBoost = boost,
-            CpuBoostMode = boost == false ? 0 : 1,
+            CpuBoost = boostMode > 0,
+            CpuBoostMode = boostMode,
             CpuPl1Watts = pl1,
             CpuPl2Watts = pl2,
             TauSeconds = tauSeconds,
@@ -303,18 +317,19 @@ public partial class MainViewModel
         int ecoPl2 = Math.Clamp(CpuPowerLimitConfiguration.FactoryEcoPl2, ecoPl1, resolvedStaticPl2);
         int quietPl1 = Math.Clamp(CpuPowerLimitConfiguration.FactoryQuietPl1, 5, resolvedStaticPl1);
         int quietPl2 = Math.Clamp(CpuPowerLimitConfiguration.FactoryQuietPl2, quietPl1, resolvedStaticPl2);
-        int perfPl1 = Math.Clamp(Math.Max(resolvedStaticPl1, CpuPowerLimitConfiguration.FactoryPerformancePl1), 5, 300);
-        int perfPl2 = Math.Clamp(Math.Max(resolvedStaticPl2, CpuPowerLimitConfiguration.FactoryPerformancePl2), perfPl1, 300);
-        int turboPl1 = Math.Clamp(Math.Max(resolvedStaticPl1, CpuPowerLimitConfiguration.FactoryTurboPl1), 5, 300);
-        int turboPl2 = Math.Clamp(Math.Max(resolvedStaticPl2, CpuPowerLimitConfiguration.FactoryTurboPl2), turboPl1, 300);
+        // The CPU follows the lower of its MSR and MMIO limits, so no mode can exceed a measured static limit.
+        int perfPl1 = staticLimitsMeasured ? resolvedStaticPl1 : CpuPowerLimitConfiguration.FactoryPerformancePl1;
+        int perfPl2 = staticLimitsMeasured ? resolvedStaticPl2 : CpuPowerLimitConfiguration.FactoryPerformancePl2;
+        int turboPl1 = staticLimitsMeasured ? resolvedStaticPl1 : CpuPowerLimitConfiguration.FactoryTurboPl1;
+        int turboPl2 = staticLimitsMeasured ? resolvedStaticPl2 : CpuPowerLimitConfiguration.FactoryTurboPl2;
 
         var profiles = new Dictionary<string, ModeTuningConfig>
         {
-            ["Eco"] = MakeProfile(ecoPl1, ecoPl2, tau, cpuBoost, gpuBaselineWatts),
-            ["Quiet"] = MakeProfile(quietPl1, quietPl2, tau, cpuBoost, gpuBaselineWatts),
-            ["Balanced"] = MakeProfile(resolvedStaticPl1, resolvedStaticPl2, tau, cpuBoost, gpuBaselineWatts),
-            ["Performance"] = MakeProfile(perfPl1, perfPl2, tau, cpuBoost, gpuBaselineWatts),
-            ["Turbo"] = MakeProfile(turboPl1, turboPl2, tau, cpuBoost, gpuBaselineWatts)
+            ["Eco"] = MakeProfile(ecoPl1, ecoPl2, tau, gpuBaselineWatts),
+            ["Quiet"] = MakeProfile(quietPl1, quietPl2, tau, gpuBaselineWatts),
+            ["Balanced"] = MakeProfile(resolvedStaticPl1, resolvedStaticPl2, tau, gpuBaselineWatts),
+            ["Performance"] = MakeProfile(perfPl1, perfPl2, tau, gpuBaselineWatts),
+            ["Turbo"] = MakeProfile(turboPl1, turboPl2, tau, gpuBaselineWatts)
         };
 
         return new FactoryDefaultsCapture(profiles, resolvedStaticPl1, resolvedStaticPl2,
@@ -358,6 +373,7 @@ public partial class MainViewModel
                 if (!CpuVendorHelper.IsAmd &&
                     IsProchotOffsetAvailable &&
                     !IsProchotOffsetLocked &&
+                    !IsProchotOffsetReadOnly &&
                     cfg.Tuning.ProchotOffsetCelsius is null &&
                     !cfg.Tuning.ApplyProchotOffset &&
                     cfg.Tuning.FactoryProchotOffsetCelsius is int factoryProchot)
@@ -394,7 +410,7 @@ public partial class MainViewModel
 
         if (!CpuVendorHelper.IsAmd)
         {
-            var capture = BuildIntelFallbackFactoryCapture(CpuDriverRuntime.Backend, null, gpuBaselineWatts);
+            var capture = BuildIntelFallbackFactoryCapture(CpuDriverRuntime.Backend, null, gpuBaselineWatts, ReadWindowsBoostMode());
             TuningStore.Update(cfg =>
             {
                 cfg.Tuning.FactoryDefaults = capture.Profiles;

@@ -107,19 +107,16 @@ public sealed partial class OemUsbLightingDevice
         lock (_gate)
         {
             if (_disposed) { LastError = "Device is closed."; return false; }
-            if (!_initialized)
+            return SendWithReopen(() =>
             {
-                if (!WriteOutput(OemUsbLightingProtocol.BuildInitializationReport())) return false;
-                Thread.Sleep(2);
-                _initialized = true;
-            }
-            foreach (var step in steps)
-            {
-                if (!WriteFeature(step.Report)) return false;
-                if (step.DelayAfterMs != 0) Thread.Sleep(step.DelayAfterMs);
-            }
-            LastError = null;
-            return true;
+                foreach (var step in steps)
+                {
+                    if (!WriteFeature(step.Report)) return false;
+                    if (step.DelayAfterMs != 0) Thread.Sleep(step.DelayAfterMs);
+                }
+                LastError = null;
+                return true;
+            });
         }
     }
 }

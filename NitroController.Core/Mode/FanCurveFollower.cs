@@ -263,6 +263,7 @@ public sealed class FanCurveFollower
 
         // Slope-inversion guard state
         public int PrevManualDuty;
+        public long LastDutyChangeMs;
         public int PrevMeasuredRpm = -1;
         public int PrevPrevMeasuredRpm = -1;
         public int RuntimeMinDuty;
@@ -304,6 +305,7 @@ public sealed class FanCurveFollower
             AutoExitStreak = 0;
 
             PrevManualDuty = 0;
+            LastDutyChangeMs = 0;
             PrevMeasuredRpm = -1;
             PrevPrevMeasuredRpm = -1;
             DropWindowActive = false;
@@ -401,15 +403,23 @@ public sealed class FanCurveFollower
     public static int ResolveEffectiveMinRpm(int profileMinRpmFloor, SingleFanCalibration? fanCal, bool useDirectEc = false)
     {
         int safetyFloor = useDirectEc ? DirectEcSafetyMinRpmFloor : SafetyMinRpmFloor;
+        int floor;
         if (fanCal is { IsCalibrated: true, MinStableRpm: > 0 })
         {
             int minRpm = Math.Max(fanCal.MinStableRpm, safetyFloor);
-            int upper = Math.Max(minRpm, 4000);
-            return Math.Clamp(profileMinRpmFloor, minRpm, upper);
+            floor = Math.Clamp(profileMinRpmFloor, minRpm, Math.Max(minRpm, 4000));
         }
-        if (useDirectEc)
-            return Math.Clamp(profileMinRpmFloor, safetyFloor, 4000);
-        return Math.Max(Math.Max(profileMinRpmFloor, FanStage.MinManualRpmFloor), safetyFloor);
+        else if (useDirectEc)
+        {
+            floor = Math.Clamp(profileMinRpmFloor, safetyFloor, 4000);
+        }
+        else
+        {
+            floor = Math.Max(Math.Max(profileMinRpmFloor, FanStage.MinManualRpmFloor), safetyFloor);
+        }
+
+        // A floor above the measured top speed would make every later Math.Clamp(rpm, floor, max) throw.
+        return fanCal is { IsCalibrated: true } ? Math.Min(floor, fanCal.MaxRpm) : floor;
     }
 
     /// <summary>
@@ -597,40 +607,27 @@ public sealed class FanCurveFollower
         int effectiveMinCpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Cpu, directEcActive);
         int effectiveMinGpuRpm = ResolveEffectiveMinRpm(profile.MinRpmFloor, calibration?.Gpu, directEcActive);
 
-        bool useMaxSensor = profile.UseMaxCpuGpuSensor && gpuTemp is > 0 and <= 125;
-        int effectiveMaxRawTemp = useMaxSensor ? FanCurveProfile.CoolingTemperature(cpuTemp, gpuTemp) : cpuTemp;
-        int effectiveMaxEvalTemp = useMaxSensor ? Math.Max(cpuEvalTemp, gpuEvalTempFromSensor) : cpuEvalTemp;
-        double effectiveMaxHeldTemp = useMaxSensor ? Math.Max(_heldCpuTemp, _heldGpuTemp) : _heldCpuTemp;
-
-        int cpuCurveRawTemp = useMaxSensor ? effectiveMaxRawTemp : cpuTemp;
-        int cpuCurveEvalTemp = useMaxSensor ? effectiveMaxEvalTemp : cpuEvalTemp;
-        double cpuCurveHeldTemp = useMaxSensor ? effectiveMaxHeldTemp : _heldCpuTemp;
-
         int? cpuFirstNonZeroTemp = FirstNonZeroPointTemp(cpuPoints);
-        bool cpuSuddenHotJump = cpuCurveEvalTemp >= 75 || (cpuTemp - prevRawCpuTemp >= 8 && cpuCurveEvalTemp >= 70);
+        bool cpuSuddenHotJump = cpuEvalTemp >= 75 || (cpuTemp - prevRawCpuTemp >= 8 && cpuEvalTemp >= 70);
         bool cpuImmediateAutoExit = _cpuLoop.WasEcAuto
             && profile.UseEcAutoBelowMin
             && (cpuSuddenHotJump
-                || (cpuFirstNonZeroTemp.HasValue && cpuCurveEvalTemp >= cpuFirstNonZeroTemp.Value + 7)
+                || (cpuFirstNonZeroTemp.HasValue && cpuEvalTemp >= cpuFirstNonZeroTemp.Value + 7)
                 || minCpuRpmFloorOverride > 0);
         if (cpuImmediateAutoExit && cpuFirstNonZeroTemp.HasValue && _cpuTempFilter.FilteredTemp < cpuFirstNonZeroTemp.Value)
         {
             _cpuTempFilter.ClampUpTo(cpuFirstNonZeroTemp.Value);
             _heldCpuTemp = Math.Max(_heldCpuTemp, cpuFirstNonZeroTemp.Value);
             _cpuCoolingActive = false;
-            if (!useMaxSensor)
-                cpuCurveHeldTemp = _heldCpuTemp;
-            else
-                cpuCurveHeldTemp = Math.Max(_heldCpuTemp, _heldGpuTemp);
         }
 
-        double rawCpuRpm = EvaluateCurveRpm(cpuCurveHeldTemp, cpuPoints);
+        double rawCpuRpm = EvaluateCurveRpm(_heldCpuTemp, cpuPoints);
         if (cpuImmediateAutoExit && rawCpuRpm < effectiveMinCpuRpm)
-            rawCpuRpm = EvaluateCurveRpm(cpuCurveEvalTemp, cpuPoints);
+            rawCpuRpm = EvaluateCurveRpm(cpuEvalTemp, cpuPoints);
         bool cpuAntiThrottleRaised = minCpuRpmFloorOverride > 0 && minCpuRpmFloorOverride > rawCpuRpm;
         if (minCpuRpmFloorOverride > 0)
             rawCpuRpm = Math.Max(rawCpuRpm, minCpuRpmFloorOverride);
-        bool cpuRawCurveZero = EvaluateCurveRpm(cpuCurveEvalTemp, cpuPoints) < effectiveMinCpuRpm;
+        bool cpuRawCurveZero = EvaluateCurveRpm(cpuEvalTemp, cpuPoints) < effectiveMinCpuRpm;
 
         if (gpuTemp > 0)
         {
@@ -646,15 +643,10 @@ public sealed class FanCurveFollower
         }
         bool gpuSharedHeatsinkHot = _gpuSharedHeatsinkHot;
         int? gpuFirstNonZeroTemp = FirstNonZeroPointTemp(gpuPoints);
-        int effectiveRawGpuTemp = useMaxSensor
-            ? effectiveMaxRawTemp
-            : (gpuTemp > 0 ? gpuTemp : (gpuSharedHeatsinkHot ? cpuTemp : 0));
-        int gpuEvalTemp = useMaxSensor
-            ? effectiveMaxEvalTemp
-            : (gpuTemp > 0
-                ? gpuEvalTempFromSensor
-                : (gpuSharedHeatsinkHot ? cpuEvalTemp : 0));
-        double gpuCurveHeldTemp = useMaxSensor ? effectiveMaxHeldTemp : _heldGpuTemp;
+        int effectiveRawGpuTemp = gpuTemp > 0 ? gpuTemp : (gpuSharedHeatsinkHot ? cpuTemp : 0);
+        int gpuEvalTemp = gpuTemp > 0
+            ? gpuEvalTempFromSensor
+            : (gpuSharedHeatsinkHot ? cpuEvalTemp : 0);
         bool gpuImmediateAutoExit = _gpuLoop.WasEcAuto
             && profile.UseEcAutoBelowMin
             && gpuEvalTemp > 0
@@ -666,12 +658,11 @@ public sealed class FanCurveFollower
             _gpuTempFilter.ClampUpTo(gpuFirstNonZeroTemp.Value);
             _heldGpuTemp = Math.Max(_heldGpuTemp, gpuFirstNonZeroTemp.Value);
             _gpuCoolingActive = false;
-            gpuCurveHeldTemp = useMaxSensor ? Math.Max(_heldCpuTemp, _heldGpuTemp) : _heldGpuTemp;
         }
 
         double sharedGpuCoolingRpm = Math.Clamp(Math.Max(effectiveMinGpuRpm, rawCpuRpm - 200.0), effectiveMinGpuRpm, maxGpuRpm);
         double rawGpuRpm = gpuTemp > 0
-            ? EvaluateCurveRpm(gpuCurveHeldTemp, gpuPoints)
+            ? EvaluateCurveRpm(_heldGpuTemp, gpuPoints)
             : (gpuSharedHeatsinkHot && rawCpuRpm > 0.0
                 ? sharedGpuCoolingRpm
                 : 0.0);
@@ -715,21 +706,19 @@ public sealed class FanCurveFollower
                 effectiveMinGpuRpm,
                 maxGpuRpm);
 
-            rawCpuRpm = balancedCpuRpm;
-            rawGpuRpm = balancedGpuRpm;
+            // Balancing may trim the louder fan, but never below an active anti-throttle floor.
+            rawCpuRpm = Math.Max(balancedCpuRpm, minCpuRpmFloorOverride);
+            rawGpuRpm = Math.Max(balancedGpuRpm, minGpuRpmFloorOverride);
             if (rawCpuRpm >= effectiveMinCpuRpm)
                 cpuRawCurveZero = false;
             if (rawGpuRpm >= effectiveMinGpuRpm)
                 gpuRawCurveZero = false;
         }
 
-        bool cpuDrivenByGpu = useMaxSensor && gpuTemp > cpuTemp;
-        bool gpuDrivenByCpu = gpuSharedHeatsinkHot || (useMaxSensor && cpuTemp > gpuTemp);
-
         int cpuDuty = EvaluateSingleClosedLoopFan(
             _cpuLoop,
             "CPU",
-            cpuCurveRawTemp,
+            cpuTemp,
             cpuFirstNonZeroTemp,
             rawCpuRpm,
             cpuRawCurveZero,
@@ -744,7 +733,7 @@ public sealed class FanCurveFollower
             profile.RampDownSeconds,
             profile.CooldownDwellSeconds,
             hystC,
-            cpuDrivenByGpu ? gpuHardOverrideC : cpuHardOverrideC,
+            cpuHardOverrideC,
             nowMs,
             minCpuRpmFloorOverride,
             out double activeTargetCpuRpm,
@@ -752,9 +741,9 @@ public sealed class FanCurveFollower
             out double trimCpu,
             out bool cpuAuto,
             forceImmediateAutoExit: cpuSuddenHotJump && rawCpuRpm > 0.0,
-            spikeFilteredTemp: cpuCurveEvalTemp,
+            spikeFilteredTemp: cpuEvalTemp,
             idleStopHysteresisCelsius: idleStopHystC,
-            criticalRawTempC: cpuDrivenByGpu ? CriticalEmergencyGpuTempC : CriticalEmergencyCpuTempC,
+            criticalRawTempC: CriticalEmergencyCpuTempC,
             justExitedEmergency: justExitedEmergency);
 
         int gpuDuty = EvaluateSingleClosedLoopFan(
@@ -775,17 +764,17 @@ public sealed class FanCurveFollower
             profile.RampDownSeconds,
             profile.CooldownDwellSeconds,
             hystC,
-            gpuDrivenByCpu ? cpuHardOverrideC : gpuHardOverrideC,
+            gpuSharedHeatsinkHot ? cpuHardOverrideC : gpuHardOverrideC,
             nowMs,
             minGpuRpmFloorOverride,
             out double activeTargetGpuRpm,
             out double ffGpu,
             out double trimGpu,
             out bool gpuAuto,
-            forceImmediateAutoExit: (gpuSharedHeatsinkHot || (useMaxSensor && gpuEvalTemp >= 75)) && rawGpuRpm > 0.0,
+            forceImmediateAutoExit: gpuSharedHeatsinkHot && rawGpuRpm > 0.0,
             spikeFilteredTemp: gpuEvalTemp,
             idleStopHysteresisCelsius: idleStopHystC,
-            criticalRawTempC: gpuDrivenByCpu ? CriticalEmergencyCpuTempC : CriticalEmergencyGpuTempC,
+            criticalRawTempC: gpuSharedHeatsinkHot ? CriticalEmergencyCpuTempC : CriticalEmergencyGpuTempC,
             justExitedEmergency: justExitedEmergency);
 
         LastTargetCpuRpm = activeTargetCpuRpm;
@@ -928,19 +917,7 @@ public sealed class FanCurveFollower
 
     private static double EvaluateCurveRpm(double temp, IReadOnlyList<FanCurvePoint> points)
     {
-        if (points == null || points.Count == 0)
-            return 0.0;
-        if (points.Count == 1)
-            return Math.Max(0.0, points[0].Rpm);
-
-        var xs = new double[points.Count];
-        var ys = new double[points.Count];
-        for (int i = 0; i < points.Count; i++)
-        {
-            xs[i] = points[i].TempC;
-            ys[i] = points[i].Rpm;
-        }
-        return Math.Max(0.0, MonotoneCubicInterpolator.Evaluate(temp, xs, ys));
+        return Math.Max(0.0, MonotoneCubicInterpolator.Evaluate(temp, points));
     }
 
     public static double StepTransitionRpm(
@@ -1079,7 +1056,8 @@ public sealed class FanCurveFollower
         }
 
         double clampedActiveRpm = Math.Clamp(rawRpm, effectiveMinRpm, maxRpm);
-        bool hardOverride = evalTemp >= hardOverrideTempC || rawTemp >= criticalRawTempC;
+        bool hardOverride = evalTemp >= hardOverrideTempC
+            || rawTemp >= criticalRawTempC;
         int dwellSec = Math.Clamp(cooldownDwellSeconds, 0, 10);
 
         if (justExitedEmergency)
@@ -1327,6 +1305,9 @@ public sealed class FanCurveFollower
         return rawRpm;
     }
 
+    private const long DutySettleMs = 4000;
+    private const double DutySettleMaxErrorRpm = 300.0;
+
     private static int ComputeClosedLoopDuty(
         ClosedLoopFanState state,
         string fanLabel,
@@ -1447,7 +1428,7 @@ public sealed class FanCurveFollower
         // Uncalibrated and synthetic Direct-EC linear curves can be off by 1000+ RPM on Acer Nitro/Predator fans;
         // wider trim authority + derivative-on-measurement damping converges to exact target RPM without hunting.
         double maxTrim = isMeasuredCalibration ? 8.0 : (isCalibrated ? 28.0 : 32.0);
-        double deadbandRpm = isMeasuredCalibration ? 75.0 : 60.0;
+        double deadbandRpm = isCalibrated ? 75.0 : 60.0;
 
         double error = 0.0;
         if (measuredRpm >= 0)
@@ -1513,7 +1494,12 @@ public sealed class FanCurveFollower
             state.PlateauHoldDir = 0;
         }
 
-        if (!freezeIntegral && !plateauFreezeIntegral && dtSec > 0.0 && error != 0.0)
+        // Without a calibration the duty can be far off, so that search must stay fast.
+        bool settling = isCalibrated && !targetRamping
+            && nowMs - state.LastDutyChangeMs < DutySettleMs
+            && Math.Abs(error) < DutySettleMaxErrorRpm;
+
+        if (!freezeIntegral && !plateauFreezeIntegral && !settling && dtSec > 0.0 && error != 0.0)
         {
             double candidateIntegral = Math.Clamp(state.Integral + ki * error * dtSec, -maxTrim, maxTrim);
             double candidateTrim = pTerm + candidateIntegral + dTerm;
@@ -1539,10 +1525,16 @@ public sealed class FanCurveFollower
         // During active ramps or EC Auto -> Manual handoff, seed reference duty from physical RPM and
         // cap single-write duty jumps so uncalibrated EC gears never slam 0% -> 80% in one tick.
         bool steadyStatePiTrim = !targetRamping && (nowMs - state.LastTargetChangeMs) >= 2000L;
-        if (steadyStatePiTrim && !wasEcAuto && state.PrevManualDuty > 0 && dtSec > 0.0)
+        int maxTrimStep = Math.Max(2, (int)Math.Round(3.0 * Math.Clamp(dtSec, 0.25, 2.5), MidpointRounding.AwayFromZero));
+        // The target RPM can settle long before the rate-limited duty reaches it. Until the duty has caught up
+        // with the feedforward this is still a ramp, not PI polish, so it keeps the faster ramp limit.
+        bool dutyStillRampingUp = state.PrevManualDuty > 0
+            && Math.Min(finalDuty, feedforwardDuty) > state.PrevManualDuty + maxTrimStep;
+        if (steadyStatePiTrim && !dutyStillRampingUp && !wasEcAuto && state.PrevManualDuty > 0 && dtSec > 0.0)
         {
-            double clampedDt = Math.Clamp(dtSec, 0.25, 2.5);
-            int maxTrimStep = Math.Max(2, (int)Math.Round(3.0 * clampedDt, MidpointRounding.AwayFromZero));
+            // Close to the target one step at a time, or the right step between two others is skipped.
+            if (isCalibrated && !hardOverride && Math.Abs(error) < DutySettleMaxErrorRpm)
+                maxTrimStep = 1;
             finalDuty = Math.Clamp(
                 finalDuty,
                 Math.Max(minManualDuty, state.PrevManualDuty - maxTrimStep),
@@ -1577,6 +1569,19 @@ public sealed class FanCurveFollower
                     Math.Max(minManualDuty, referencePrevDuty - maxDownDutyStep),
                     Math.Min(100, referencePrevDuty + maxUpDutyStep));
             }
+        }
+
+        // A duty step is coarser than the integral, and the fan needs a few seconds to settle after one. Correcting a
+        // fan that is already close enough, or one that has not settled yet, makes it go back and forth audibly.
+        if (steadyStatePiTrim && !dutyStillRampingUp && !hardOverride && !wasEcAuto && !wantEcAuto
+            && measuredRpm >= 0 && (error == 0.0 || settling)
+            && state.PrevManualDuty >= minManualDuty
+            && finalDuty != state.PrevManualDuty
+            && Math.Abs(finalDuty - state.PrevManualDuty) <= 2)
+        {
+            finalDuty = state.PrevManualDuty;
+            if (!settling)
+                state.Integral = Math.Clamp(finalDuty - feedforwardDuty, -maxTrim, maxTrim);
         }
 
         // Uncalibrated EC Auto -> Custom kick-zone guard (e.g., Acer Nitro AN515-58 low-duty spin-up spike).
@@ -1704,6 +1709,8 @@ public sealed class FanCurveFollower
             }
         }
 
+        if (finalDuty != state.PrevManualDuty)
+            state.LastDutyChangeMs = nowMs;
         state.PrevManualDuty = finalDuty;
         state.PrevPrevMeasuredRpm = state.PrevMeasuredRpm;
         state.PrevMeasuredRpm = measuredRpm;

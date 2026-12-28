@@ -69,6 +69,29 @@ public sealed record GpuModeCapabilities(
 }
 
 /// <summary>
+/// Recognizes the plain hybrid mode ("Auto") on laptops without NVIDIA display switching, where the
+/// driver has no mode to report, from facts Windows knows without waking the NVIDIA GPU.
+/// </summary>
+public static class HybridGpuMode
+{
+    /// <summary>
+    /// Laptops confirmed to have only the BIOS MUX. The driver answers the DDS query with an error there,
+    /// which looks the same as a driver that is still loading, so the model has to settle it.
+    /// </summary>
+    public static bool IsKnownModelWithoutDds(string? productName) =>
+        productName?.Contains("AN515-58", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <param name="hasNoDds">The driver or the model confirms that there is no DDS; a failed read does not count.</param>
+    /// <param name="isBiosDiscreteActive">The BIOS MUX is set to the NVIDIA GPU.</param>
+    /// <param name="nvidiaDisplayDisabled">Null when Windows could not tell.</param>
+    /// <param name="integratedGpuDroveDisplay">
+    /// An Intel or AMD GPU has driven a display since the app started. The BIOS MUX only changes with a restart.
+    /// </param>
+    public static bool IsConfirmed(bool hasNoDds, bool isBiosDiscreteActive, bool? nvidiaDisplayDisabled, bool integratedGpuDroveDisplay) =>
+        hasNoDds && !isBiosDiscreteActive && nvidiaDisplayDisabled == false && integratedGpuDroveDisplay;
+}
+
+/// <summary>
 /// Pure capability evaluator that maps hardware/firmware signals to per-mode availability
 /// without waking the dGPU or switching modes.
 /// </summary>

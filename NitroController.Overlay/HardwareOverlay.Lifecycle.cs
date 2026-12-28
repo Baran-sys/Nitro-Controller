@@ -19,9 +19,7 @@ public partial class HardwareOverlay
         var thread = new System.Threading.Thread(() =>
         {
             if (!_active || !ReferenceEquals(_fps, fps)) return;
-            fps.Start();
-            if (!_active || !ReferenceEquals(_fps, fps)) { fps.Dispose(); return; }
-            _foregroundEvents?.Refresh(); // Start resets TargetPid; reapply the current target once ready.
+            fps.Start(); // Returns when the monitor is disposed. The target may already be set.
         })
         {
             IsBackground = true,
@@ -43,20 +41,14 @@ public partial class HardwareOverlay
     private void RestorePosition(OverlayConfig? config = null)
     {
         config ??= ConfigurationService.Instance.GetCurrent().Overlay;
-        string hPos = config.PositionHorizontal;
-        string vPos = config.PositionVertical;
+        string hPos = _positionHorizontal = config.PositionHorizontal ?? "";
+        string vPos = _positionVertical = config.PositionVertical ?? "";
         if (!string.IsNullOrEmpty(hPos) && !string.IsNullOrEmpty(vPos)) { PlaceConfiguredPosition(hPos, vPos); return; }
         int anchor = config.Anchor;
         if (anchor < 0) { PositionAtTopLeft(); return; }
-        int offsetX = config.OffsetX;
-        int offsetY = config.OffsetY;
-        Screen screen = Screen.PrimaryScreen ?? Screen.AllScreens[0];
-        bool isRight = (anchor & 1) != 0, isBottom = (anchor & 2) != 0;
-        int x = isRight ? screen.Bounds.Right - Width - offsetX : screen.Bounds.X + offsetX;
-        int y = isBottom ? screen.Bounds.Bottom - Height - offsetY : screen.Bounds.Y + offsetY;
-        Location = new Point(
-            ClampToDisplay(x, screen.Bounds.Left, screen.Bounds.Right, Width),
-            ClampToDisplay(y, screen.Bounds.Top, screen.Bounds.Bottom, Height));
+        Rectangle primary = (Screen.PrimaryScreen ?? Screen.AllScreens[0]).Bounds;
+        Location = OverlayPlacement.FromOffsets(anchor, config.OffsetX, config.OffsetY, Size, primary,
+            Screen.AllScreens.Select(screen => screen.Bounds));
     }
 
     public void StartOverlay()
@@ -76,8 +68,8 @@ public partial class HardwareOverlay
         EnsureFpsMonitor();
         StartForegroundEvents();
         NitroController.Core.Services.TelemetryCoordinator.ConfigureFrameSampler(SampleFrameTelemetry);
-        NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= Tick;
-        NitroController.Core.Services.TelemetryCoordinator.Heartbeat += Tick;
+        NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= QueueTick;
+        NitroController.Core.Services.TelemetryCoordinator.Heartbeat += QueueTick;
         NitroController.Core.Services.TelemetryCoordinator.SnapshotAvailable -= OnTelemetrySnapshot;
         NitroController.Core.Services.TelemetryCoordinator.SnapshotAvailable += OnTelemetrySnapshot;
         SyncOverlayTelemetryDemand();
@@ -129,7 +121,8 @@ public partial class HardwareOverlay
         _active = false; SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         SystemEvents.PowerModeChanged -= OnOverlayPowerModeChanged;
         StopForegroundEvents();
-        NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= Tick;
+        ResetTelemetryMessages();
+        NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= QueueTick;
         NitroController.Core.Services.TelemetryCoordinator.SetOverlayActive(false);
         NitroController.Core.Services.TelemetryCoordinator.ConfigureFrameSampler(null);
         NitroController.Core.Services.TelemetryCoordinator.SnapshotAvailable -= OnTelemetrySnapshot;

@@ -65,11 +65,11 @@ public sealed class FanCurvePresetTests
         foreach (var preset in All)
         {
             var profile = FanCurveProfile.CreateDefault(1);
-            profile.UseDirectEcFanControl = profile.AllowZeroRpmSilentIdle = profile.UseMaxCpuGpuSensor = true;
+            profile.UseDirectEcFanControl = profile.AllowZeroRpmSilentIdle = true;
             FanCurvePresets.Apply(profile, preset, null);
 
             Assert.AreEqual(FanControlMode.Custom, profile.ControlMode);
-            Assert.IsTrue(profile.UseDirectEcFanControl && profile.AllowZeroRpmSilentIdle && profile.UseMaxCpuGpuSensor);
+            Assert.IsTrue(profile.UseDirectEcFanControl && profile.AllowZeroRpmSilentIdle);
             profile.Normalize(1);
             Assert.AreEqual(preset, FanCurvePresets.Find(profile, null));
 

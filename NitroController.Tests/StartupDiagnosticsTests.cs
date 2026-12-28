@@ -38,6 +38,8 @@ public class StartupDiagnosticsTests
         Assert.Contains(first, log);
         Assert.Contains(second, log);
         Assert.AreEqual("debug.log", Path.GetFileName(AppLogger.LogPath));
+        Assert.AreEqual(@"D:\Apps\Nitro", AppLogger.LogDirectory(@"C:\Users\x\AppData\Local\Temp\.net\NitroController\abc=\", @"D:\Apps\Nitro\NitroController.exe"));
+        Assert.AreEqual(@"C:\repo\bin\", AppLogger.LogDirectory(@"C:\repo\bin\", @"C:\Program Files\dotnet\dotnet.exe"));
     }
     private static string ReadDebugLog()
     {

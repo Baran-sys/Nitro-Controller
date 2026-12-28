@@ -89,7 +89,7 @@ public sealed record DirectEcVerificationResult(
 ///
 /// Safety guarantees:
 ///   - Only offline-verified Compal ENE 8051 profiles exist in <see cref="Profiles"/>; ARM (e.g. AN515-46)
-///     and Quanta (e.g. ANV15-41/51, AN16-41/51) laptops are never admitted.
+///     and Quanta (e.g. ANV15-41/51, AN16-41) laptops are never admitted.
 ///   - Stage-0 offline candidates require live Stage 1 (WMI↔MMIO parity) + Stage 2 (thermal-guarded micro-test
 ///     + RestoreAuto readback) verification bound to a hardware/BIOS/EC fingerprint in config.
 ///   - Mailbox writes strictly whitelist ONLY the active profile's exact 4 fan registers (Flags/Level for CPU &amp; GPU).
@@ -105,6 +105,7 @@ public sealed class CompalDirectEcFanController : IDisposable
     public const byte SelfTestMaxZeroRpmTempC = 65;
     public const byte SelfTestAbortTempC = 82;
     public const byte SelfTestZeroAbortTempC = 75;
+    private const int MinSpinningRpm = 300;
 
     private const byte InitAutoBit = 0x08;
     private const byte DirectOverrideBit = 0x10;
@@ -357,13 +358,13 @@ public sealed class CompalDirectEcFanController : IDisposable
     private readonly ulong _mmioLength;
     private readonly bool _linearExtendedAvailable;
     private readonly object _gate = new();
-    private static readonly Mutex? _crossProcessMailboxMutex = CreateMailboxMutex();
+    private static readonly Lazy<Mutex?> CrossProcessMailboxMutex = new(CreateMailboxMutex);
     private bool _overrideActive;
     private bool _disposed;
 
     private static Mutex? CreateMailboxMutex()
     {
-        try { return new Mutex(false, @"Global\PreySense_CompalEcMailbox"); }
+        try { return new Mutex(false, SharedLockNames.For("PreySense_CompalEcMailbox")); }
         catch
         {
             try { return new Mutex(false, @"PreySense_CompalEcMailbox"); }
@@ -374,10 +375,10 @@ public sealed class CompalDirectEcFanController : IDisposable
     private static bool TryEnterMailboxMutex(out bool acquired)
     {
         acquired = false;
-        if (_crossProcessMailboxMutex is null) return true;
+        if (CrossProcessMailboxMutex.Value is not { } mutex) return true;
         try
         {
-            acquired = _crossProcessMailboxMutex.WaitOne(150);
+            acquired = mutex.WaitOne(150);
             return acquired;
         }
         catch (AbandonedMutexException)
@@ -393,9 +394,9 @@ public sealed class CompalDirectEcFanController : IDisposable
 
     private static void ExitMailboxMutex(bool acquired)
     {
-        if (acquired && _crossProcessMailboxMutex is not null)
+        if (acquired && CrossProcessMailboxMutex.Value is { } mutex)
         {
-            try { _crossProcessMailboxMutex.ReleaseMutex(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            try { mutex.ReleaseMutex(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
     }
 
@@ -727,11 +728,15 @@ public sealed class CompalDirectEcFanController : IDisposable
     /// <summary>True if the most recent <see cref="TrySetDirectLevels"/> call refused an override solely due to the live EC CTMP thermal guard.</summary>
     public bool LastFailureWasThermalGuard => _lastFailureWasThermalGuard;
 
-    private static bool IsTransientMailboxError(string? err) =>
+    private const string LevelReadbackMismatch = "Direct level readback mismatch";
+
+    // Errors that pass on their own: another user of the mailbox, or an EC tick that overwrote the level.
+    private static bool IsTransientEcError(string? err) =>
         !string.IsNullOrEmpty(err)
-        && err.Contains("ECCD", StringComparison.OrdinalIgnoreCase)
-        && (err.Contains("timeout", StringComparison.OrdinalIgnoreCase)
-            || err.Contains("busy", StringComparison.OrdinalIgnoreCase));
+        && (err.StartsWith(LevelReadbackMismatch, StringComparison.Ordinal)
+            || err.Contains("ECCD", StringComparison.OrdinalIgnoreCase)
+            && (err.Contains("timeout", StringComparison.OrdinalIgnoreCase)
+                || err.Contains("busy", StringComparison.OrdinalIgnoreCase)));
 
     private bool IsLevelAlreadyAppliedLocked(
         ushort levelXram,
@@ -782,6 +787,19 @@ public sealed class CompalDirectEcFanController : IDisposable
                     return false;
                 }
 
+                // 0 C is a sensor that did not answer, not a cold CPU; the guard below would let it pass.
+                if (liveCpuTemp == 0)
+                {
+                    if (attempt < maxAttempts)
+                    {
+                        Thread.Sleep(25 * attempt);
+                        continue;
+                    }
+                    RestoreAutoLocked(out _);
+                    error = "EC CTMP reads 0 C; restored Auto.";
+                    return false;
+                }
+
                 byte cpuGuardC = EffectiveEmergencyCpuTempC;
                 if (liveCpuTemp >= cpuGuardC)
                 {
@@ -806,7 +824,7 @@ public sealed class CompalDirectEcFanController : IDisposable
                     || !ReadEcXramByteLocked(_profile.GpuFlagsXram, out byte gpuFlags, out error)
                     || !_memory.ReadPhysicalByte(_mmioBase + CompalEcMmioReader.OffsetControlFlags, out byte controlFlags))
                 {
-                    if (attempt < maxAttempts && IsTransientMailboxError(error))
+                    if (attempt < maxAttempts && IsTransientEcError(error))
                     {
                         Thread.Sleep(25 * attempt);
                         continue;
@@ -865,7 +883,7 @@ public sealed class CompalDirectEcFanController : IDisposable
                     return true;
                 }
 
-                if (attempt < maxAttempts && IsTransientMailboxError(error))
+                if (attempt < maxAttempts && IsTransientEcError(error))
                 {
                     Thread.Sleep(25 * attempt);
                     continue;
@@ -943,7 +961,11 @@ public sealed class CompalDirectEcFanController : IDisposable
     {
         error = null;
         if (_disposed)
-            return true;
+        {
+            // A release that failed before disposal must not be reported as done.
+            if (_overrideActive) error = _lastRestoreError ?? "Controller was disposed before EC Auto was verified.";
+            return !_overrideActive;
+        }
 
         // Retry up to 3 times with readback verification: if the EC mailbox was momentarily busy,
         // a single failed write must NEVER clear _overrideActive and leave INIT=0 / 0 RPM latched.
@@ -1002,7 +1024,7 @@ public sealed class CompalDirectEcFanController : IDisposable
             return true;
         }
 
-        error = $"Direct level readback mismatch at 0x{xramAddress:X4} (expected {level}).";
+        error = $"{LevelReadbackMismatch} at 0x{xramAddress:X4} (expected {level}).";
         return false;
     }
 
@@ -1384,6 +1406,14 @@ public sealed class CompalDirectEcFanController : IDisposable
                     return new DirectEcVerificationResult(false, false, _profile, _mmioBase, measuredGentleCpuRpm, measuredGentleGpuRpm, failureReason, sb.ToString());
                 }
 
+                // Registers can hold the level and still drive nothing on an unproven model.
+                if (snapGentle.CpuFanRpm < MinSpinningRpm || snapGentle.GpuFanRpm < MinSpinningRpm)
+                {
+                    failureReason = $"A fan does not turn at gentle level {gentleLevel}/{maxLevel} (CPU={snapGentle.CpuFanRpm}, GPU={snapGentle.GpuFanRpm} RPM).";
+                    sb.AppendLine($"FAILED Step 1 verification: {failureReason}");
+                    return new DirectEcVerificationResult(false, false, _profile, _mmioBase, measuredGentleCpuRpm, measuredGentleGpuRpm, failureReason, sb.ToString());
+                }
+
                 gentleVerified = true;
             }
             else
@@ -1409,7 +1439,7 @@ public sealed class CompalDirectEcFanController : IDisposable
                         {
                             AppendSnap(sb, $"After 0/{maxLevel}", snap0, zCpuF, zCpuL, zGpuF, zGpuL, maxLevel);
                             bool zeroHeld = !snap0.AutoThermalControlEnabled && zCpuL == 0 && zGpuL == 0;
-                            zeroRpmVerified = zeroHeld && (snap0.CpuFanRpm <= 300 || snap0.GpuFanRpm <= 300 || snap0.CpuFanRpm < baseline.CpuFanRpm);
+                            zeroRpmVerified = zeroHeld && snap0.CpuFanRpm < MinSpinningRpm && snap0.GpuFanRpm < MinSpinningRpm;
                         }
                     }
                     else

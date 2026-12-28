@@ -44,6 +44,20 @@ public sealed class SecurityCatalogIssueReportTests
     }
 
     [TestMethod]
+    public void StoredSafeMode_ThatCannotBeRead_KeepsTheDriverOff()
+    {
+        try
+        {
+            CpuDriverRuntime.ApplyStoredSafeMode(() => false);
+            Assert.IsFalse(HardwareSecurityPolicy.IsAntiCheatSafeMode);
+
+            CpuDriverRuntime.ApplyStoredSafeMode(() => throw new InvalidOperationException("damaged settings"));
+            Assert.IsTrue(HardwareSecurityPolicy.IsAntiCheatSafeMode);
+        }
+        finally { CpuDriverRuntime.ApplyAntiCheatSafeMode(false); }
+    }
+
+    [TestMethod]
     public void ExternalDeviceCatalog_ValidJsonOverride_WinsInAcerFirmwareProfileFor()
     {
         const string json = """

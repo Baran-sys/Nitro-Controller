@@ -703,8 +703,10 @@ public class FanCalibrationAndModelTests
             .Concat(FanCalibrationService.LowEndDescendingSchedule)
             .ToArray();
         CollectionAssert.AreEqual(expectedSchedule, executedDuties);
-        Assert.AreEqual(6000, settleDelaysObserved[0]);
-        Assert.AreEqual(8000, settleDelaysObserved[^1]);
+        // 6 s per step going up, 8 s going down, in slices short enough to watch the temperature.
+        Assert.AreEqual(FanCalibrationService.DutySchedule.Length * 6000 + FanCalibrationService.LowEndDescendingSchedule.Length * 8000,
+            settleDelaysObserved.Sum());
+        Assert.IsLessThanOrEqualTo(1000, settleDelaysObserved.Max());
 
         foreach (var fan in new[] { result.Data.Cpu, result.Data.Gpu })
         {

@@ -11,6 +11,8 @@ public static class CpuDriverRuntime
     private static CpuTelemetryReader? _telemetry;
     private static CpuPowerLimitController? _powerLimits;
     private static readonly Lazy<HybridCpuTemperatureProvider> _temperatureProvider = new(() => new HybridCpuTemperatureProvider(), true);
+    // Survives a driver restart (Safe Mode on and off): the register keeps its value while the driver is closed.
+    private static bool _customMsrLimitsLeft;
     private static bool _attempted;
     private static bool _disposed;
     private static long _lastFailedAttemptTick;
@@ -19,6 +21,8 @@ public static class CpuDriverRuntime
 
     public static CpuTelemetryReader? Telemetry { get { Initialize(); return _telemetry; } }
     public static CpuPowerLimitController? PowerLimits { get { Initialize(); return _powerLimits; } }
+    /// <summary>The controller only if the driver is already open. Never loads the driver.</summary>
+    public static CpuPowerLimitController? PowerLimitsIfInitialized { get { lock (Gate) return _powerLimits; } }
     public static PawnIoCpuDriverBackend? Backend { get { Initialize(); return _backend; } }
     public static HybridCpuTemperatureProvider TemperatureProvider => _temperatureProvider.Value;
     public static string DirectEcMmioStatus { get; private set; } = "Direct-EC MMIO driver not requested.";
@@ -57,9 +61,22 @@ public static class CpuDriverRuntime
                 if (DirectEcMmioStatus.StartsWith("Disabled (Anti-Cheat Safe Mode", StringComparison.Ordinal))
                     DirectEcMmioStatus = "Direct-EC MMIO driver not requested.";
             }
-            if (_temperatureProvider.IsValueCreated)
-                _temperatureProvider.Value.ResetForReinitialization();
         }
+        // Outside the gate: a temperature reading holds the provider's lock while it asks for Telemetry above.
+        if (_temperatureProvider.IsValueCreated)
+            _temperatureProvider.Value.ResetForReinitialization();
+    }
+
+    /// <summary>
+    /// Applies the stored Safe Mode choice at start-up. Settings that cannot be read count as "on":
+    /// a command-line run must not load the driver for someone who may have turned it off.
+    /// </summary>
+    public static void ApplyStoredSafeMode(Func<bool> readStored)
+    {
+        bool safe = true;
+        try { safe = readStored(); }
+        catch (Exception ex) { AppLogger.Error($"[AntiCheatSafeMode] Settings could not be read, so the driver stays off: {ex.Message}"); }
+        if (safe) ApplyAntiCheatSafeMode(true);
     }
 
     /// <summary>
@@ -79,6 +96,7 @@ public static class CpuDriverRuntime
                 try { _backend?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { _directEcMmio?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 _telemetry = null;
+                _customMsrLimitsLeft |= _powerLimits?.HasCustomMsrLimits == true;
                 _powerLimits = null;
                 _backend = null;
                 _directEcMmio = null;
@@ -89,6 +107,8 @@ public static class CpuDriverRuntime
                 Status = "Disabled (Anti-Cheat Safe Mode — pure userspace).";
                 DirectEcMmioStatus = "Disabled (Anti-Cheat Safe Mode — pure userspace).";
             }
+            if (_temperatureProvider.IsValueCreated)
+                _temperatureProvider.Value.CloseDriver();
         }
         else
         {
@@ -130,7 +150,8 @@ public static class CpuDriverRuntime
                     return;
                 }
                 _telemetry = new CpuTelemetryReader(backend);
-                _powerLimits = new CpuPowerLimitController(backend);
+                _powerLimits = new CpuPowerLimitController(backend) { HasCustomMsrLimits = _customMsrLimitsLeft };
+                _customMsrLimitsLeft = false;
                 _backend = backend;
                 Status = $"PawnIO ({backend.ActiveModuleName}) is ready.";
             }
@@ -180,11 +201,11 @@ public static class CpuDriverRuntime
 
     public static void Dispose()
     {
+        if (_temperatureProvider.IsValueCreated)
+            _temperatureProvider.Value.Dispose();
         lock (Gate)
         {
             _disposed = true;
-            if (_temperatureProvider.IsValueCreated)
-                _temperatureProvider.Value.Dispose();
             _telemetry?.Dispose();
             _backend?.Dispose();
             _directEcMmio?.Dispose();

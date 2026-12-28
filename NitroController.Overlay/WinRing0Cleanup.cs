@@ -77,7 +77,7 @@ namespace NitroController.Overlay
         {
             try
             {
-                using var process = Process.Start(new ProcessStartInfo("sc.exe", args)
+                using var process = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "sc.exe"), args)
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,

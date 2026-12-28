@@ -10,14 +10,23 @@ public sealed class CliIpcService : IDisposable
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
+    private static readonly TimeSpan DefaultClientIoTimeout = TimeSpan.FromSeconds(5);
+
     private readonly string _pipeName;
+    private readonly TimeSpan _clientIoTimeout;
     private readonly object _sync = new();
     private CancellationTokenSource? _cts;
     private Task? _serverTask;
     private bool _disposed;
 
     public CliIpcService(string? pipeName = null)
+        : this(pipeName, DefaultClientIoTimeout)
     {
+    }
+
+    internal CliIpcService(string? pipeName, TimeSpan clientIoTimeout)
+    {
+        _clientIoTimeout = clientIoTimeout;
         _pipeName = string.IsNullOrWhiteSpace(pipeName) ? DefaultPipeName : pipeName;
     }
 
@@ -98,9 +107,9 @@ public sealed class CliIpcService : IDisposable
 
                 await server.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
 
-                await HandleClientAsync(server, handler, cancellationToken).ConfigureAwait(false);
+                await HandleClientAsync(server, handler, _clientIoTimeout, cancellationToken).ConfigureAwait(false);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 break;
             }
@@ -134,9 +143,16 @@ public sealed class CliIpcService : IDisposable
     private static async Task HandleClientAsync(
         NamedPipeServerStream server,
         Func<CliCommand, Task<string>> handler,
+        TimeSpan ioTimeout,
         CancellationToken cancellationToken)
     {
-        string line = await ReadFrameAsync(server, cancellationToken).ConfigureAwait(false);
+        // Clients are served one at a time, so one that connects and then stalls must not block the rest.
+        string line;
+        using (var readCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            readCts.CancelAfter(ioTimeout);
+            line = await ReadFrameAsync(server, readCts.Token).ConfigureAwait(false);
+        }
         CliCommand command = CliCommandParser.Deserialize(line);
 
         string response;
@@ -149,7 +165,9 @@ public sealed class CliIpcService : IDisposable
             response = $"ERROR: {ex.Message}";
         }
 
-        await WriteFrameAsync(server, response, cancellationToken).ConfigureAwait(false);
+        using var writeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        writeCts.CancelAfter(ioTimeout);
+        await WriteFrameAsync(server, response, writeCts.Token).ConfigureAwait(false);
     }
 
     private static async Task WriteFrameAsync(Stream stream, string payload, CancellationToken cancellationToken)

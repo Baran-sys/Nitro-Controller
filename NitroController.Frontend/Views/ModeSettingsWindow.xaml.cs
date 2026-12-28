@@ -9,11 +9,12 @@ using NitroController.Helpers;
 
 namespace NitroController.Frontend.Views
 {
-    public partial class ModeSettingsWindow : Window
+    public partial class ModeSettingsWindow : Window, Services.IUnsavedEdits
     {
         private int _selectedModeIndex = 2; // 0=Eco, 1=Quiet, 2=Balanced, 3=Perf, 4=Turbo
         private bool _isUpdatingUi;
-        private readonly Dictionary<int, NitroController.Core.Configuration.ModeTuningConfig> _drafts = new();
+        private readonly Services.DraftSet<int, NitroController.Core.Configuration.ModeTuningConfig> _drafts = new();
+        bool Services.IUnsavedEdits.HasUnsavedEdits => _drafts.HasUnsavedEdits;
         private NitroController.Core.Configuration.ModeTuningConfig Draft => _drafts[_selectedModeIndex];
         private readonly System.Windows.Threading.DispatcherTimer _verificationTimer = new()
         {
@@ -35,8 +36,8 @@ namespace NitroController.Frontend.Views
                 _verificationTimer.Stop();
                 SetVerificationText(string.Empty);
             };
-            MaxHeight = SystemParameters.WorkArea.Height - 40;
-            TuningScroll.MaxHeight = Math.Max(1, MaxHeight - 292);
+            LimitHeight(SystemParameters.WorkArea.Height);
+            Services.WindowPlacement.TrackWorkAreaHeight(this, LimitHeight);
             Loaded += ModeSettingsWindow_Loaded;
             foreach (string name in MainViewModel.CpuBoostModeNames)
                 DropdownCpuBoost.Items.Add(name);
@@ -52,6 +53,12 @@ namespace NitroController.Frontend.Views
                 DropdownCpuBoost.SelectionChanged -= CpuBoostDropdown_Changed;
                 DropdownWindowsPowerMode.SelectionChanged -= WindowsPowerModeDropdown_Changed;
             };
+        }
+
+        private void LimitHeight(double workAreaHeight)
+        {
+            MaxHeight = Math.Max(400, workAreaHeight - 40);
+            TuningScroll.MaxHeight = MaxHeight - 292;
         }
 
         private void SetVerificationText(string text, Brush? foreground = null)
@@ -185,7 +192,7 @@ namespace NitroController.Frontend.Views
         {
             if (DataContext is not MainViewModel vm) return;
             _isUpdatingUi = true;
-            if (!_drafts.ContainsKey(_selectedModeIndex)) _drafts[_selectedModeIndex] = vm.TuningEditorMode(_selectedModeIndex);
+            if (!_drafts.ContainsKey(_selectedModeIndex)) _drafts.Load(_selectedModeIndex, vm.TuningEditorMode(_selectedModeIndex));
             SetVerificationText(string.Empty);
 
             if (ComboModeSelect != null && ComboModeSelect.SelectedIndex != _selectedModeIndex)
@@ -385,6 +392,9 @@ namespace NitroController.Frontend.Views
         private void GpuClocks_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_isUpdatingUi || !_drafts.ContainsKey(_selectedModeIndex)) return;
+            // Arrow keys raise no mouse release, so the draft follows the slider itself.
+            if (ReferenceEquals(sender, SliderGpuCoreClock)) Draft.GpuCoreClockOffsetMhz = SnapGpuCoreClock(SliderGpuCoreClock.Value);
+            if (ReferenceEquals(sender, SliderGpuMemoryClock)) Draft.GpuMemoryClockOffsetMhz = SnapGpuMemoryClock(SliderGpuMemoryClock.Value);
             UpdateGpuClockLabels();
         }
 
@@ -661,12 +671,13 @@ namespace NitroController.Frontend.Views
                 Draft.GpuCoreClockOffsetMhz = 0;
                 Draft.GpuMemoryClockOffsetMhz = 0;
                 vm.IsProchotOffsetEnabled = false;
+                if (verified) _drafts.MarkSaved(_selectedModeIndex);
                 LoadModeData();
                 string message = verified
                     ? Services.LocalizationService.Translate("Applied and read back successfully.")
                     : (string.IsNullOrWhiteSpace(vm.DiagnosticMessage)
                         ? Services.LocalizationService.Translate("Could not apply.")
-                        : vm.DiagnosticMessage);
+                        : Services.LocalizationService.Translate(vm.DiagnosticMessage));
                 SetVerificationText(message, verified
                     ? TryFindResource("SuccessTextBrush") as Brush ?? Brushes.LightGreen
                     : TryFindResource("WarningTextBrush") as Brush ?? Brushes.OrangeRed);
@@ -737,6 +748,8 @@ namespace NitroController.Frontend.Views
             {
                 StoreCpuBoost(vm);
                 byte boostMode = ModeIndexToByte(_selectedModeIndex);
+                // Before saving: the saved switches say what is still active in the hardware.
+                bool released = await vm.ReleaseTuningAsync(boostMode);
                 if (syncAll)
                 {
                     Draft.ApplyCpuLimits = false;
@@ -744,12 +757,15 @@ namespace NitroController.Frontend.Views
                     Draft.ApplyGpuClockOffsets = false;
                     Draft.ApplyGpuClockLock = false;
                     SyncDraftToAllModes(vm, persist);
+                    if (persist)
+                        NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Tuning.ApplyProchotOffset = false);
                 }
                 else if (persist)
                 {
                     NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg =>
                     {
                         cfg.General.SyncAllTuningModes = false;
+                        cfg.Tuning.ApplyProchotOffset = false;
                         var p = boostMode switch
                         {
                             0 => cfg.Tuning.Quiet,
@@ -765,9 +781,11 @@ namespace NitroController.Frontend.Views
                         p.ApplyGpuLimits = false;
                         p.ApplyGpuClockOffsets = false;
                         p.ApplyGpuClockLock = false;
+                        p.GpuThermalTargetCelsius = null;
                     });
+                    _drafts.MarkSaved(_selectedModeIndex);
                 }
-                bool boostOk = vm.ActivePowerMode != boostMode || await vm.ApplyCpuBoostForModeAsync(boostMode);
+                bool boostOk = (vm.ActivePowerMode != boostMode || await vm.ApplyCpuBoostForModeAsync(boostMode)) && released;
                 SetVerificationText(
                     boostOk
                         ? Services.LocalizationService.Translate("Applied and read back successfully.")
@@ -827,13 +845,15 @@ namespace NitroController.Frontend.Views
                 else if (persist)
                 {
                     NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.SyncAllTuningModes = syncAll);
+                    if (verified) _drafts.MarkSaved(_selectedModeIndex);
                 }
 
                 string message = verified
-                    ? Services.LocalizationService.Translate("Applied and read back successfully.")
+                    ? Services.LocalizationService.Translate(vm.OwnCpuLimitUntouched
+                        ? MainViewModel.OwnCpuLimitNote : "Applied and read back successfully.")
                     : (string.IsNullOrWhiteSpace(vm.DiagnosticMessage)
                         ? Services.LocalizationService.Translate("Could not apply.")
-                        : vm.DiagnosticMessage);
+                        : Services.LocalizationService.Translate(vm.DiagnosticMessage));
                 SetVerificationText(message, verified
                     ? TryFindResource("SuccessTextBrush") as Brush ?? Brushes.LightGreen
                     : TryFindResource("WarningTextBrush") as Brush ?? Brushes.OrangeRed);
@@ -875,6 +895,7 @@ namespace NitroController.Frontend.Views
                         profile.CopyFrom(source);
                     }
                 });
+                _drafts.MarkAllSaved();
             }
         }
 

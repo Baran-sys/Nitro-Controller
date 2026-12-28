@@ -23,7 +23,15 @@ public partial class MainViewModel
         {
         }
     }
-    internal readonly record struct DriverTuningResult(bool Success, string Status);
+    internal readonly record struct DriverTuningResult(bool Success, string Status, bool OwnCpuLimitUntouched = false);
+
+    internal const string OwnCpuLimitNote = "Applied, but the laptop keeps its own CPU limit for each mode. The lower one counts.";
+
+    /// <summary>
+    /// The CPU obeys the lower of two limits. The signed PawnIO module reaches only one of them; the other is the
+    /// one Acer sets for each mode, so a higher value here may change nothing.
+    /// </summary>
+    internal bool OwnCpuLimitUntouched { get; private set; }
     // Allows regression tests to exercise the same automatic/manual orchestration without hardware writes.
     internal Func<DriverTuningRequest, DriverTuningResult>? DriverTuningExecutor { get; set; }
     internal Func<NitroControllerConfig>? TuningConfigurationReader { get; set; }
@@ -37,7 +45,7 @@ public partial class MainViewModel
         var t = TuningStore.GetCurrent().Tuning;
         ProchotOffsetCelsius = t.ProchotOffsetCelsius;
         IsProchotOffsetLocked = t.FactoryProchotOffsetLocked == true;
-        IsProchotOffsetEnabled = t.ApplyProchotOffset && !IsProchotOffsetLocked;
+        IsProchotOffsetEnabled = t.ApplyProchotOffset && !IsProchotOffsetLocked && !IsProchotOffsetReadOnly;
 
         void ApplyEditor(int index, Action<ModeTuningConfig> assign)
         {
@@ -113,8 +121,15 @@ public partial class MainViewModel
             return new(false, "PROCHOT offset must be between 0 and 63°C.");
         if (DriverTuningExecutor is not null) return DriverTuningExecutor(request);
 
+        if (request.ApplyCpuLimits && AreCpuLimitsUnsupported)
+            return new(false, "CPU power limits are not available on AMD processors. Turn CPU limits off and try again.");
+
         var backend = CpuDriverRuntime.Backend;
         var cpu = CpuDriverRuntime.PowerLimits;
+        // Check PROCHOT before any write, so a refusal does not leave the other limits half applied.
+        if (request.ProchotOffsetCelsius is int requestedOffset && backend is not null
+            && !new CpuProchotController(backend).CanSetOffset(requestedOffset, out string prochotRefusal))
+            return new(false, prochotRefusal);
 
         if (request.ApplyGpuLimits)
         {
@@ -133,7 +148,8 @@ public partial class MainViewModel
         }
         // Apply/Save with GPU off leaves the current Acer mode alone; mode restores set it first.
 
-        if (request.ApplyCpuLimits && !NitroController.Core.Hardware.CpuVendorHelper.IsAmd)
+        bool ownCpuLimitUntouched = false;
+        if (request.ApplyCpuLimits)
         {
             if (backend == null || cpu == null)
                 return new(false, "CPU power limits require an active Intel kernel driver.");
@@ -151,6 +167,7 @@ public partial class MainViewModel
                 restoreMsrToStaticFloor: request.RestoreMsrToStaticFloor);
             if (!result.Success)
                 return new(false, result.Status);
+            ownCpuLimitUntouched = !result.MmioUpdated;
         }
 
         if (request.ProchotOffsetCelsius is int offset)
@@ -163,7 +180,7 @@ public partial class MainViewModel
             if (!prochot.TrySetOffset(offset, out string prochotStatus))
                 return new(false, prochotStatus);
         }
-        return new(true, "Applied and read back successfully.");
+        return new(true, ownCpuLimitUntouched ? OwnCpuLimitNote : "Applied and read back successfully.", ownCpuLimitUntouched);
     }
 
     internal DriverTuningResult ApplySavedDriverTuning(byte mode)
@@ -174,31 +191,39 @@ public partial class MainViewModel
             0 => tuning.Quiet, 1 => tuning.Balanced, 4 => tuning.Performance,
             5 => tuning.Turbo, 6 => tuning.Eco, _ => throw new ArgumentOutOfRangeException(nameof(mode))
         };
-        int? prochot = tuning.ApplyProchotOffset && !IsProchotOffsetLocked ? tuning.ProchotOffsetCelsius : null;
-        bool applyGpu = profile.ApplyGpuLimits && IsGpuProfileTuningAvailable;
-        if (!profile.ApplyCpuLimits && !applyGpu)
+        int? prochot = tuning.ApplyProchotOffset && !IsProchotOffsetLocked && !IsProchotOffsetReadOnly ? tuning.ProchotOffsetCelsius : null;
+        // Limits saved with another CPU or an older driver must not block every mode change.
+        bool applyCpu = profile.ApplyCpuLimits && !AreCpuLimitsUnsupported;
+        bool applyGpu = profile.ApplyGpuLimits && IsGpuProfileTuningAvailable && !IsGpuProfileWriteUnsupported;
+        bool gpuLimitsWereOn = HasMode(_gpuLimitsWrittenModes, mode);
+        if (!applyCpu && !applyGpu)
         {
-            if (!_hw.SetPowerMode(mode))
+            if (!SelectModeWithOwnGpuLimits(mode, tuning, gpuLimitsWereOn) && !_hw.SetPowerMode(mode))
                 return new(false, "Could not switch Acer mode.");
             ApplyGpuClocksForProfile(profile);
+            var cleared = RestoreStaticCpuLimits(tuning);
             if (prochot is null)
-                return new(true, "Acer mode selected.");
+                return new(true, cleared.Success ? "Acer mode selected." : cleared.Status);
             return ExecuteDriverTuning(new(mode, 0, 0, 0, new NitroController.Core.Driver.GpuPowerOffsets(0, 0, 0), prochot, false, false));
         }
         if (!profile.HasValues)
         {
             bool switched = _hw.SetPowerMode(mode);
-            if (switched) ApplyGpuClocksForProfile(profile);
-            return switched ? new(true, "Acer mode selected.")
-                : new(false, "Could not switch Acer mode.");
+            if (!switched) return new(false, "Could not switch Acer mode.");
+            ApplyGpuClocksForProfile(profile);
+            var cleared = RestoreStaticCpuLimits(tuning);
+            return new(true, cleared.Success ? "Acer mode selected." : cleared.Status);
         }
         // GPU apply switches Acer mode itself; CPU/PROCHOT-only restores must switch first.
-        if (!applyGpu && !_hw.SetPowerMode(mode))
+        if (!applyGpu && !SelectModeWithOwnGpuLimits(mode, tuning, gpuLimitsWereOn) && !_hw.SetPowerMode(mode))
             return new(false, "Could not switch Acer mode.");
         var tuningResult = ExecuteDriverTuning(new(mode,
             profile.CpuPl1Watts ?? 0, profile.CpuPl2Watts ?? 0, profile.TauSeconds ?? 0,
             new NitroController.Core.Driver.GpuPowerOffsets(profile.GpuDeltaWatts ?? 0, profile.GpuDynamicBoostWatts ?? 0, profile.PlatformPowerOffsetWatts ?? 0),
-            prochot, profile.ApplyCpuLimits, applyGpu));
+            prochot, applyCpu, applyGpu));
+        if (tuningResult.Success && !applyCpu && RestoreStaticCpuLimits(tuning) is { Success: false } notCleared)
+            tuningResult = new(true, notCleared.Status);
+        if (tuningResult.Success && applyGpu) _gpuLimitsWrittenModes |= 1 << mode;
         if (tuningResult.Success) ApplyGpuClocksForProfile(profile);
         return tuningResult;
     }
@@ -253,6 +278,7 @@ public partial class MainViewModel
             ResetAllTuningEditorsToFactory();
             SyncSmartBoostEffectiveState();
             DiagnosticMessage = "Tuning disabled.";
+            _ = RestoreStaticCpuLimitsAfterDisableAsync();
             return;
         }
         // Enabling only flips the flag; factory capture happens at startup, never here.
@@ -311,7 +337,7 @@ public partial class MainViewModel
         int? gpuClockLockWatts = null, int? gpuFrequencyCeilingMhz = null, bool applyGpuClockLock = false,
         int? gpuThermalTargetCelsius = null, bool applyGpuThermalTarget = false)
     {
-        applyProchotOffset &= !IsProchotOffsetLocked;
+        applyProchotOffset &= !IsProchotOffsetLocked && !IsProchotOffsetReadOnly;
         if (applyProchotOffset && prochotOffsetCelsius is null)
         {
             DiagnosticMessage = "Enter a PROCHOT offset, or turn its switch off.";
@@ -334,15 +360,30 @@ public partial class MainViewModel
             DiagnosticMessage = "Tuning stays off — Nitro-Controller is shutting down.";
             return false;
         }
+        // Reset asks for the factory CPU limits, and on AMD nothing ever changed them.
+        if (restoreMsrToStaticFloor && AreCpuLimitsUnsupported) applyCpuLimits = false;
         IsBusy = true;
+        byte modeBefore = ActivePowerMode;
+        OwnCpuLimitUntouched = false;
         try
         {
             AppLogger.Log($"[Tuning] Apply mode=0x{mode:X2} CPU={(applyCpuLimits ? $"{pl1}/{pl2}/τ{tau}" : "off")} GPU={(applyGpuLimits ? $"Δ{offsets.DeltaWatts}/DB{offsets.DynamicBoostWatts}/CP{offsets.PlatformOffsetWatts}" : (applyGpuClockLock ? $"LockCeiling{gpuFrequencyCeilingMhz}MHz/{gpuClockLockWatts}W" : "off"))} Clocks={(applyGpuClocks ? $"{gpuCoreClock}/{gpuMemoryClock}" : "off")}");
+            bool modeSelected = false;
+            if (!restoreMsrToStaticFloor)
+            {
+                (var released, modeSelected) = await Task.Run(() =>
+                    ReleaseSwitchedOffLimits(mode, applyCpuLimits, applyGpuLimits, applyProchotOffset));
+                if (!released.Success) throw new InvalidOperationException(released.Status);
+            }
             if (applyCpuLimits || applyGpuLimits || applyProchotOffset)
             {
                 var applied = await Task.Run(() => ExecuteDriverTuning(new(mode, pl1, pl2, tau, offsets,
                     applyProchotOffset ? prochotOffsetCelsius : null, applyCpuLimits, applyGpuLimits, restoreMsrToStaticFloor)));
                 if (!applied.Success) throw new InvalidOperationException(applied.Status);
+                OwnCpuLimitUntouched = applied.OwnCpuLimitUntouched;
+                if (applyCpuLimits) _cpuLimitsWrittenModes |= 1 << mode;
+                // Reset writes the laptop's own GPU limits, so nothing is left to undo.
+                if (applyGpuLimits) _gpuLimitsWrittenModes = persistApplySwitches ? _gpuLimitsWrittenModes | 1 << mode : _gpuLimitsWrittenModes & ~(1 << mode);
             }
             if (IsGpuClockTuningAvailable)
             {
@@ -375,8 +416,10 @@ public partial class MainViewModel
             ActivePowerMode = await Task.Run(() => _hw.CurrentPowerMode);
             UpdateModeName(ActivePowerMode);
             NotifyModeSelectionsChanged();
+            await RestoreFansAfterTuningAsync(applyGpuLimits || modeSelected, modeBefore);
             bool boostOk = await ApplyCpuBoostForModeAsync(mode);
-            if (persist)
+            // Turned off meanwhile: the switch has already cleared the saved limits.
+            if (persist && IsHardwareTuningEnabled)
             {
                 int boost = CpuBoostModeForMode(mode);
                 bool saveCpu = persistApplySwitches && applyCpuLimits;
@@ -411,7 +454,8 @@ public partial class MainViewModel
                     IsProchotOffsetEnabled = false;
             }
             DiagnosticMessage = boostOk
-                ? (persist ? "Applied and saved." : "Applied and read back successfully.")
+                ? OwnCpuLimitUntouched ? OwnCpuLimitNote
+                : persist ? "Applied and saved." : "Applied and read back successfully."
                 : "Applied, but CPU boost failed.";
             AppLogger.Log($"[Tuning] {DiagnosticMessage}");
             return boostOk;
@@ -422,9 +466,35 @@ public partial class MainViewModel
                 ? ex.Message
                 : $"Could not apply: {ex.Message}";
             AppLogger.Error($"[Tuning] {ex}");
-            try { ActivePowerMode = await Task.Run(() => _hw.CurrentPowerMode); UpdateModeName(ActivePowerMode); NotifyModeSelectionsChanged(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            try { ActivePowerMode = await Task.Run(() => _hw.CurrentPowerMode); UpdateModeName(ActivePowerMode); NotifyModeSelectionsChanged(); await RestoreFansAfterTuningAsync(applyGpuLimits, modeBefore); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             return false;
         }
-        finally { IsBusy = false; ExitModeSwitchGate(); }
+        finally
+        {
+            IsBusy = false;
+            ExitModeSwitchGate();
+            // The switch found nothing to undo yet when it was turned off before these limits were written.
+            if (!IsHardwareTuningEnabled) await ReleaseTuningAppliedWhileTurningOffAsync();
+        }
+    }
+
+    private async Task ReleaseTuningAppliedWhileTurningOffAsync()
+    {
+        await Task.Run(() =>
+        {
+            if (IsGpuClockTuningAvailable) Gpu.NvidiaGpuControl.Shared.ResetClocks();
+            if (!IsGpuProfileTuningAvailable) Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling();
+        });
+        await RestoreStaticCpuLimitsAfterDisableAsync();
+    }
+
+    /// <summary>
+    /// GPU limits are written by switching the Acer mode, which hands the fans back to the EC. The mode event is
+    /// ignored while tuning is busy, so the fan curve of the resulting mode has to be loaded here.
+    /// </summary>
+    private async Task RestoreFansAfterTuningAsync(bool gpuLimitsWritten, byte modeBefore)
+    {
+        if (!gpuLimitsWritten && ActivePowerMode == modeBefore) return;
+        await Task.Run(ReloadFansAfterModeSwitch);
     }
 }

@@ -54,7 +54,7 @@ public sealed class SmartBoostControllerTests
     }
 
     [TestMethod]
-    public void SustainedHighTempAboveProchotLimit_EscalatesAfterFiveSeconds()
+    public void SustainedHighTempAboveProchotLimit_TakesOneStepEveryFiveSeconds()
     {
         long clockMs = 20_000;
         var applied = new List<int>();
@@ -71,13 +71,18 @@ public sealed class SmartBoostControllerTests
 
         controller.ProcessTelemetry(80, timestampMs: clockMs, cpuThrottleLimitC: 80);
 
-        Assert.AreEqual(3, controller.CurrentTier);
-        Assert.HasCount(1, applied);
-        Assert.AreEqual(0, applied[0]);
+        CollectionAssert.AreEqual(new[] { 4 }, applied);
+
+        for (int i = 0; i < 12; i++)
+        {
+            clockMs += 1000;
+            controller.ProcessTelemetry(80, timestampMs: clockMs, cpuThrottleLimitC: 80);
+        }
+        CollectionAssert.AreEqual(new[] { 4, 3, 0 }, applied);
     }
 
     [TestMethod]
-    public void CriticalEmergencyTemp_EscalatesImmediately()
+    public void SingleReadingNearTheLimit_DoesNotTurnBoostOff()
     {
         long clockMs = 30_000;
         var applied = new List<int>();
@@ -86,9 +91,8 @@ public sealed class SmartBoostControllerTests
 
         controller.ProcessTelemetry(98, timestampMs: clockMs, cpuThrottleLimitC: 100);
 
-        Assert.AreEqual(3, controller.CurrentTier);
-        Assert.HasCount(1, applied);
-        Assert.AreEqual(0, applied[0]);
+        Assert.AreEqual(0, controller.CurrentTier);
+        Assert.IsEmpty(applied);
     }
 
     [TestMethod]
@@ -103,7 +107,7 @@ public sealed class SmartBoostControllerTests
         controller.SetBaseMode(2); // User selected Aggressive
 
         // Escalate to Tier 3 at 98C
-        controller.ProcessTelemetry(98, timestampMs: clockMs, cpuThrottleLimitC: 100);
+        for (int i = 0; i < 3; i++) controller.ProcessTelemetry(98, timestampMs: clockMs += 1000, cpuThrottleLimitC: 100);
         Assert.AreEqual(3, controller.CurrentTier);
         Assert.AreEqual(0, applied[^1]);
 
@@ -131,7 +135,7 @@ public sealed class SmartBoostControllerTests
         };
         controller.SetBaseMode(4); // Efficient Aggressive
 
-        controller.ProcessTelemetry(98, timestampMs: clockMs, cpuThrottleLimitC: 100);
+        for (int i = 0; i < 3; i++) controller.ProcessTelemetry(98, timestampMs: clockMs += 1000, cpuThrottleLimitC: 100);
         Assert.AreEqual(0, applied[^1]);
 
         controller.Reset();

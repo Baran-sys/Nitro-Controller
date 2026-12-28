@@ -349,6 +349,50 @@ public class V36FeaturesTests
         }
     }
 
+    [TestMethod]
+    public async Task TelemetryCoordinator_InTheBackground_ReadsAgainSoonAfterAMissedTemperature()
+    {
+        try
+        {
+            TelemetryCoordinator.Reset();
+            TelemetryCoordinator.AdaptiveIdlePollingEnabled = true;
+            long now = 1000L * System.Diagnostics.Stopwatch.Frequency;
+            int cpuTemp = 48;
+            void Pass(int seconds)
+            {
+                now += seconds * System.Diagnostics.Stopwatch.Frequency;
+                TelemetryCoordinator.RunMasterCycle();
+            }
+            TelemetryCoordinator.ConfigureSampler(
+                () => TelemetrySnapshot.Empty with { CpuTemp = cpuTemp, GpuTemp = 40, IsValid = cpuTemp > 0, IsFanOnly = true, TimestampTicks = now, ThermalTimestampTicks = now },
+                timestampProvider: () => now);
+            TelemetryCoordinator.SetDemand(TelemetryDemand.FanController, true);
+            Pass(0);
+            Assert.AreEqual(3000.0, TelemetryCoordinator.CurrentPollIntervalMs);
+
+            // Another hardware operation keeps the sensors busy: the fans have no temperature until the next reading.
+            using (await HardwareOperationGate.EnterDisplaySwitchAsync())
+            {
+                Pass(4);
+                Assert.AreEqual(1000.0, TelemetryCoordinator.CurrentPollIntervalMs);
+            }
+            Pass(1);
+            Assert.AreEqual(48, TelemetryCoordinator.CurrentSnapshot.CpuTemp);
+            Assert.AreEqual(3000.0, TelemetryCoordinator.CurrentPollIntervalMs);
+
+            // The sensor itself does not answer. A laptop that never answers must not be polled fast forever.
+            cpuTemp = -1;
+            Pass(3);
+            Assert.AreEqual(1000.0, TelemetryCoordinator.CurrentPollIntervalMs);
+            for (int i = 0; i < 5; i++) Pass(1);
+            Assert.AreEqual(3000.0, TelemetryCoordinator.CurrentPollIntervalMs);
+        }
+        finally
+        {
+            TelemetryCoordinator.Reset();
+        }
+    }
+
     private class SupportedModesHwProxy : System.Reflection.DispatchProxy
     {
         public System.Collections.Generic.IReadOnlyList<byte> Modes { get; set; } = new byte[] { 0x00, 0x01, 0x04, 0x05 };

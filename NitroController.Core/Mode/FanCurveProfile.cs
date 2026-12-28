@@ -28,8 +28,6 @@ public sealed class FanCurveProfile
     public bool UseDirectEcFanControl { get; set; } = false;
     /// <summary>Opt-in asymmetric acoustic cross-cooling that raises the slower fan to help cool shared heatpipes and trims peak fan noise while preserving a beat-frequency RPM offset and thermal safety lock.</summary>
     public bool AcousticFanBalancing { get; set; } = false;
-    /// <summary>When enabled and both CPU and GPU temperatures are valid, evaluates both CPU and GPU fan curves using Math.Max(CPU, GPU).</summary>
-    public bool UseMaxCpuGpuSensor { get; set; } = false;
     public FanStage[] Stages { get; set; } = DefaultStages(1);
     public List<FanCurvePoint> CpuPoints { get; set; } = new();
     public List<FanCurvePoint> GpuPoints { get; set; } = new();
@@ -61,7 +59,6 @@ public sealed class FanCurveProfile
             AllowZeroRpmSilentIdle = false,
             UseDirectEcFanControl = false,
             AcousticFanBalancing = false,
-            UseMaxCpuGpuSensor = false,
             Stages = stages,
             CpuPoints = cpuPoints,
             GpuPoints = gpuPoints
@@ -82,7 +79,6 @@ public sealed class FanCurveProfile
         AllowZeroRpmSilentIdle = AllowZeroRpmSilentIdle,
         UseDirectEcFanControl = UseDirectEcFanControl,
         AcousticFanBalancing = AcousticFanBalancing,
-        UseMaxCpuGpuSensor = UseMaxCpuGpuSensor,
         Stages = Clone(Stages),
         CpuPoints = CpuPoints?.Select(p => p.Copy()).ToList() ?? new(),
         GpuPoints = GpuPoints?.Select(p => p.Copy()).ToList() ?? new()
@@ -257,6 +253,18 @@ public sealed class FanCurveProfile
         pts.Insert(insertPos, new FanCurvePoint(targetC, newRpm));
         SyncStagesFromPoints(calibration);
         insertedIndex = insertPos;
+        return true;
+    }
+
+    /// <summary>A curve needs a cool and a hot end, so the last two points stay.</summary>
+    public const int MinimumPoints = 2;
+
+    public bool TryRemovePoint(bool gpu, int index, FanCalibrationData? calibration)
+    {
+        var pts = gpu ? GpuPoints : CpuPoints;
+        if (pts.Count <= MinimumPoints || index < 0 || index >= pts.Count) return false;
+        pts.RemoveAt(index);
+        SyncStagesFromPoints(calibration);
         return true;
     }
 
@@ -666,7 +674,8 @@ public static class FanCurveStorage
         return legacyMax ? FanControlMode.Max : FanControlMode.Custom;
     }
 
-    public static void Save(byte mode, FanCurveProfile profile)
+    /// <summary>Returns false when the settings file could not be written; the old settings stay in effect.</summary>
+    public static bool Save(byte mode, FanCurveProfile profile)
     {
         var saved = profile.Copy();
         saved.Normalize(mode);
@@ -691,7 +700,12 @@ public static class FanCurveStorage
                 fanMode.Gpu = saved.GpuPoints.Select(p => p.Copy()).ToList();
                 fanMode.Stages = null;
             });
+            return true;
         }
-        catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        catch (Exception ex)
+        {
+            AppLogger.Error($"Fan settings for mode 0x{mode:X2} could not be saved: {ex.Message}");
+            return false;
+        }
     }
 }

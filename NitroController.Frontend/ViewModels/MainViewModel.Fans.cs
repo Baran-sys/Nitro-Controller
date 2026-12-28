@@ -34,11 +34,23 @@ public partial class MainViewModel
     private EcAutoBridgePlanner? _ecAutoBridge = new();
     private FanCurveProfile? _runningFanProfile;
     private byte _runningFanProfileMode = 0xFF;
+    // A saved curve is picked up on the next sample, so sampling must go on although no curve is loaded.
+    private bool _fanProfileReloadPending;
     private int? _sentCpuFan, _sentGpuFan;
     private bool _sentMaxFanMode, _fanOverrideActive, _autoFanModeApplied, _fanWriteInBackoff, _calibratingFans;
     private bool _fanSnapshotsSubscribed;
+    private const int PowerModeReadMissesBeforeRelease = 3;
+    private int _powerModeReadMisses;
+    // Set from suspend until resume: the firmware owns the fans and nothing here may write them.
+    private bool _fansSuspended;
+    // Set once at exit and never cleared.
+    private bool _fanControlStopped;
+    private bool? _fansReleasedForExit;
+    private bool FanWritesBlocked => _fansSuspended || _fanControlStopped;
+    private CancellationTokenSource? _fanCalibrationCts;
     private bool _quietIdleBaseEngaged;
     private byte _quietIdleBaseMode = 0x01;
+    private const long DirectEcZeroWarmGraceMs = 10_000;
     private bool _reapplyFanAfterQuietIdleExit;
     private bool _sentManualZero;
     private bool _sentCpuManualZero;
@@ -47,6 +59,10 @@ public partial class MainViewModel
     private byte? _sentDirectEcCpuLevel;
     private byte? _sentDirectEcGpuLevel;
     private bool _directEcZeroRpmAllowed = true;
+    private bool _gpuFanStopAllowed = true;
+    private const long GpuSleepCooldownMs = 30_000;
+    private long? _gpuLastWarmMs;
+    private long? _directEcZeroWarmSinceMs;
     private FanCalibrationData? _cachedDirectEcSourceCal;
     private DateTime? _cachedDirectEcSourceCalAtUtc;
     private bool? _cachedDirectEcZeroRpmCapable;
@@ -78,6 +94,8 @@ public partial class MainViewModel
     private DateTime? _directEcZeroGpuLatchStartUtc;
     private DateTime? _hotZeroRpmLockStartUtc;
     private DateTime? _lastHotZeroRpmRecoveryUtc;
+    private const double HotZeroRpmKickSeconds = 5.0;
+    private DateTime? _hotZeroRpmKickUntilUtc;
     private DateTime? _highTempZeroRpmStallStartUtc;
     private DateTime? _lastHighTempZeroRpmStallUtc;
     private int _directEcConsecutiveWatchdogHits;
@@ -126,26 +144,20 @@ public partial class MainViewModel
     private int _recentSafePeakGpuTemp;
     private DateTime _recentSafePeakUtc;
     private DateTime _lastEcContentionNoticeUtc;
-    private FanOverrideReason _activeFanOverrideReason = FanOverrideReason.Curve;
-    private bool _isEcContentionWarningVisible;
-    private string _ecContentionWarningText = string.Empty;
+    // Bound to the fan window. Volatile, because taking the gate would freeze the window while a fan write is retried.
+    private volatile FanOverrideReason _activeFanOverrideReason = FanOverrideReason.Curve;
+    private volatile bool _isEcContentionWarningVisible;
+    private volatile string _ecContentionWarningText = string.Empty;
 
-    public FanOverrideReason ActiveFanOverrideReason
-    {
-        get { lock (_fanControlGate) return _activeFanOverrideReason; }
-    }
+    public FanOverrideReason ActiveFanOverrideReason => _activeFanOverrideReason;
 
-    public string ActiveFanOverrideReasonText => FormatOverrideReason(ActiveFanOverrideReason);
+    public string ActiveFanOverrideReasonText =>
+        NitroController.Frontend.Services.LocalizationService.Translate(FormatOverrideReason(ActiveFanOverrideReason));
 
-    public bool IsEcContentionWarningVisible
-    {
-        get { lock (_fanControlGate) return _isEcContentionWarningVisible; }
-    }
+    public bool IsEcContentionWarningVisible => _isEcContentionWarningVisible;
 
-    public string EcContentionWarningText
-    {
-        get { lock (_fanControlGate) return _ecContentionWarningText; }
-    }
+    public string EcContentionWarningText =>
+        NitroController.Frontend.Services.LocalizationService.Translate(_ecContentionWarningText);
 
     private void SetActiveFanOverrideReasonLocked(FanOverrideReason reason)
     {
@@ -182,6 +194,9 @@ public partial class MainViewModel
         FanOverrideReason.Emergency => "Thermal Emergency",
         FanOverrideReason.SensorFailsafe => "Sensor Failsafe",
         FanOverrideReason.EcStaleSafe => "EC Contention Safe",
+        FanOverrideReason.WarmIdle => "Too Warm for 0 RPM",
+        FanOverrideReason.Auto => "Auto",
+        FanOverrideReason.Max => "Max",
         _ => reason.ToString()
     };
 
@@ -245,7 +260,8 @@ public partial class MainViewModel
             lock (_fanControlGate)
             {
                 return !_calibratingFans &&
-                    (_runningFanProfile?.ControlMode == FanControlMode.Custom
+                    (_fanProfileReloadPending
+                     || _runningFanProfile?.ControlMode == FanControlMode.Custom
                      || _autoSoftReleaseActive
                      || _maxSoftRampActive
                      || (_runningFanProfile?.ControlMode == FanControlMode.Auto
@@ -277,17 +293,18 @@ public partial class MainViewModel
     }
 
     private bool RequiresFanGuardLocked() =>
-        !_disposed &&
-        (_fanOverrideActive
-         || _wmiFanOverrideLatched
-         || _wmiMaxFanLatched
-         || _directEcOverrideActive
-         || _runningFanProfile?.ControlMode == FanControlMode.Custom
-         || _runningFanProfile?.ControlMode == FanControlMode.Max
-         || _autoAntiThrottleActive
-         || _autoSoftReleaseActive
-         || _maxSoftRampActive
-         || _fanFollower.EmergencyActive);
+        // Fans that could not be released still need the guard, also after Dispose.
+        FansHeldLocked()
+        || (!_disposed &&
+            (_runningFanProfile?.ControlMode == FanControlMode.Custom
+             || _runningFanProfile?.ControlMode == FanControlMode.Max
+             || _autoAntiThrottleActive
+             || _autoSoftReleaseActive
+             || _maxSoftRampActive
+             || _fanFollower.EmergencyActive));
+
+    private bool FansHeldLocked() =>
+        _fanOverrideActive || _wmiFanOverrideLatched || _wmiMaxFanLatched || _directEcOverrideActive;
 
     private void UpdateFanDemand()
     {
@@ -317,9 +334,27 @@ public partial class MainViewModel
 
     private void OnFanSnapshot(TelemetrySnapshot snapshot)
     {
-        if (!_disposed && _fanSnapshotsSubscribed)
-            ProcessFanCurves(snapshot.ToHardwareTelemetry());
+        if (_disposed || !_fanSnapshotsSubscribed)
+            return;
+        // FanGuard may have returned the fans to Auto during the stall, so nothing sent before it counts any more.
+        if (_fanLoopMonitor?.TakeStalled() == true)
+        {
+            AppLogger.Log("[FanControl] The fan loop runs again after a stall; writing the fans anew.");
+            ForgetFanStateAfterFirmwareReset();
+        }
+        try { ProcessFanCurves(snapshot.ToHardwareTelemetry()); }
+        finally { _fanLoopMonitor?.ReportPass(); }
     }
+
+    private readonly FanLoopProgressMonitor? _fanLoopMonitor = new();
+
+    /// <summary>For the FanGuard heartbeat. Takes no lock: a hung hardware call may be holding the fan gate.</summary>
+    internal bool IsFanLoopProgressing() => _fanLoopMonitor is null || _fanLoopMonitor.IsProgressing(
+        Volatile.Read(ref _fanSnapshotsSubscribed)
+            && !Volatile.Read(ref _calibratingFans)
+            && !Volatile.Read(ref _fansSuspended)
+            && !_disposed,
+        Environment.TickCount64);
 
     private void DisposeFanTelemetry()
     {
@@ -329,7 +364,8 @@ public partial class MainViewModel
             TelemetryCoordinator.SnapshotAvailable -= OnFanSnapshot;
             _fanSnapshotsSubscribed = false;
             TelemetryCoordinator.SetDemand(TelemetryDemand.FanController, false);
-            if (_fanGuardDemandActive)
+            // While the fans are still held, the release that follows decides about the guard.
+            if (_fanGuardDemandActive && !RequiresFanGuardLocked())
             {
                 _fanGuardDemandActive = false;
                 stopGuard = true;
@@ -351,17 +387,20 @@ public partial class MainViewModel
     public FanCurveProfile LoadFanProfile(byte mode) => FanCurveStorage.Load(mode);
     public void SaveFanProfile(byte mode, FanCurveProfile profile)
     {
-        FanCurveStorage.Save(mode, profile);
+        bool saved = FanCurveStorage.Save(mode, profile);
         lock (_fanControlGate)
         {
             if (_runningFanProfileMode == mode)
             {
                 DisengageQuietIdleBaseIfEngaged(mode);
                 ResetFanFollower();
+                _fanProfileReloadPending = true;
             }
         }
         UpdateFanDemand();
-        DiagnosticMessage = $"{ProfileManager.ModeToProfileName(mode)} fan settings saved.";
+        DiagnosticMessage = saved
+            ? $"{ProfileManager.ModeToProfileName(mode)} fan settings saved."
+            : $"{ProfileManager.ModeToProfileName(mode)} fan settings could not be saved. The settings file cannot be written.";
     }
     private void ResetAutoAntiThrottleState()
     {
@@ -400,6 +439,7 @@ public partial class MainViewModel
         _fanFollower.Reset();
         _runningFanProfile = null;
         _runningFanProfileMode = 0xFF;
+        _fanProfileReloadPending = false;
         _sentCpuFan = _sentGpuFan = null;
         _sentManualZero = false;
         _sentCpuManualZero = false;
@@ -422,6 +462,9 @@ public partial class MainViewModel
         _consecutiveCpuTempMisses = 0;
         _sensorLossFailsafeActive = false;
         _directEcZeroRpmAllowed = true;
+        _gpuFanStopAllowed = true;
+        _gpuLastWarmMs = null;
+        _directEcZeroWarmSinceMs = null;
         _cachedDirectEcSourceCal = null;
         _cachedDirectEcSourceCalAtUtc = null;
         _cachedDirectEcZeroRpmCapable = null;
@@ -541,7 +584,7 @@ public partial class MainViewModel
         if (_disposed) return;
         lock (_fanControlGate)
         {
-            if (_disposed || _calibratingFans) return;
+            if (_disposed || _calibratingFans || FanWritesBlocked) return;
             DateTime nowUtc = (FanUtcNow ?? (() => DateTime.UtcNow))();
             long nowMs = (FanTickMs ?? (() => Environment.TickCount64))();
 
@@ -553,7 +596,18 @@ public partial class MainViewModel
             // Mode changes already invalidate this profile through the mode event/apply paths.
             // Avoid another ACPI query on every telemetry sample.
             byte mode = _runningFanProfileMode;
-            if (_runningFanProfile == null && !_hw.TryGetPowerMode(out mode)) return;
+            if (_runningFanProfile == null && !_hw.TryGetPowerMode(out mode))
+            {
+                // Without the mode there is no curve, and none of the guards below run for the level still in effect.
+                if (++_powerModeReadMisses >= PowerModeReadMissesBeforeRelease && FansHeldLocked())
+                {
+                    if (_powerModeReadMisses == PowerModeReadMissesBeforeRelease)
+                        AppLogger.Log("[FanControl] The power mode cannot be read; returning the fans to Auto until it can.");
+                    ReleaseCustomFans();
+                }
+                return;
+            }
+            _powerModeReadMisses = 0;
             if (_runningFanProfileMode != mode || _runningFanProfile == null)
             {
                 byte prevMode = _runningFanProfileMode;
@@ -722,6 +776,7 @@ public partial class MainViewModel
                         _sentCpuManualZero = false;
                         _sentGpuManualZero = false;
                         _autoFanModeApplied = false;
+                        _sentMaxFanMode = false; // Max is given up below, so it has to be sent again.
                         _nextFanRetryUtc = null;
 
                         if (urgent)
@@ -732,6 +787,9 @@ public partial class MainViewModel
                             _sentCpuFan = 90;
                             _sentGpuFan = 90;
                             _wmiFanOverrideLatched = true;
+                            _fanOverrideActive = true;
+                            _hotZeroRpmKickUntilUtc = nowUtc.AddSeconds(HotZeroRpmKickSeconds);
+                            UpdateFanDemand();
                         }
                         else
                         {
@@ -752,10 +810,6 @@ public partial class MainViewModel
                 _highTempZeroRpmStallStartUtc = null;
                 DisengageQuietIdleBaseIfEngaged(mode);
                 ResetMaxSoftRampState();
-                if (_directEcOverrideActive)
-                {
-                    RestoreDirectEcToAutoLocked();
-                }
 
                 if (hasValidTemp)
                 {
@@ -764,6 +818,14 @@ public partial class MainViewModel
                     if (wasEmergency != _fanFollower.EmergencyActive)
                         UpdateFanDemand();
                 }
+
+                // Smart Boost holds Direct-EC levels over many samples; anything else here needs EC Auto.
+                bool smartBoostHoldsDirectEc = hasValidTemp
+                    && _autoAntiThrottleActive
+                    && !_fanFollower.EmergencyActive
+                    && _smartBoost is { IsEnabled: true };
+                if (_directEcOverrideActive && !smartBoostHoldsDirectEc)
+                    RestoreDirectEcToAutoLocked();
 
                 if (_fanFollower.EmergencyActive)
                 {
@@ -806,10 +868,23 @@ public partial class MainViewModel
                         LogDiagnosticSample(mode, _runningFanProfile.ControlMode, telemetry, cal);
                         return;
                     }
+                    if (_directEcOverrideActive)
+                        RestoreDirectEcToAutoLocked();
                 }
                 else
                 {
                     ResetAutoAntiThrottleState();
+                }
+
+                // Auto would take back the speed that gets a stalled fan turning again.
+                if (_hotZeroRpmKickUntilUtc is DateTime kickUntil)
+                {
+                    if (nowUtc < kickUntil)
+                    {
+                        LogDiagnosticSample(mode, _runningFanProfile.ControlMode, telemetry, cal);
+                        return;
+                    }
+                    _hotZeroRpmKickUntilUtc = null;
                 }
 
                 if (!_autoFanModeApplied)
@@ -1174,6 +1249,24 @@ public partial class MainViewModel
                 }
             }
 
+            // The GPU fan may stay off while only the CPU is warm. The heatpipes are shared, so a hot CPU still starts it.
+            int stopCpuTemp = useCustomSpikeFilter && _fanFollower.LastMedianCpuTemp > 0 ? _fanFollower.LastMedianCpuTemp : telemetry.CpuTemp;
+            int stopGpuTemp = useCustomSpikeFilter && gpuTemp > 0 && _fanFollower.LastMedianGpuTemp > 0 ? _fanFollower.LastMedianGpuTemp : gpuTemp;
+            // A GPU that falls asleep gives no temperature, but it is still as warm as it just was.
+            if (stopGpuTemp > 54) _gpuLastWarmMs = nowMs;
+            bool gpuCool = stopGpuTemp > 0
+                ? stopGpuTemp <= 54
+                : _gpuLastWarmMs is not long warmAt || nowMs - warmAt >= GpuSleepCooldownMs;
+            if (stopCpuTemp >= 78 || telemetry.CpuTemp >= 90 || stopGpuTemp >= 58 || gpuTemp >= 70)
+                _gpuFanStopAllowed = false;
+            else if (stopCpuTemp is > 0 and <= 72 && telemetry.CpuTemp <= 76 && gpuCool)
+                _gpuFanStopAllowed = true;
+            bool gpuFanMayStop = _runningFanProfile.AllowZeroRpmSilentIdle
+                && _runningFanProfile.UseEcAutoBelowMin
+                && !_fanFollower.EmergencyActive
+                && stopCpuTemp > 0
+                && _gpuFanStopAllowed;
+
             // Opt-in 80-step Direct-EC PWM path (verified Compal AN515-58 EC 2.12 only; thermal/exit/suspend guarded).
             if (useDirectEc)
             {
@@ -1199,12 +1292,21 @@ public partial class MainViewModel
                         ? _fanFollower.LastMedianGpuTemp
                         : gpuTemp;
 
-                    if (directCpuTemp >= 65
-                        || telemetry.CpuTemp >= 78
+                    // Opening a program warms the CPU for a few seconds, which the heatsink takes without a fan.
+                    // Only lasting warmth ends 0 RPM; a warm GPU or a really hot CPU still ends it at once.
+                    bool cpuWarm = directCpuTemp >= 65 || telemetry.CpuTemp >= 78;
+                    if (cpuWarm)
+                        _directEcZeroWarmSinceMs ??= nowMs;
+                    else
+                        _directEcZeroWarmSinceMs = null;
+
+                    if (directCpuTemp >= 78
+                        || telemetry.CpuTemp >= 85
+                        || (cpuWarm && nowMs - _directEcZeroWarmSinceMs >= DirectEcZeroWarmGraceMs)
                         || (directGpuTemp > 0 && directGpuTemp >= 58)
                         || (gpuTemp > 0 && gpuTemp >= 70))
                         _directEcZeroRpmAllowed = false;
-                    else if (directCpuTemp > 0 && directCpuTemp <= 61 && telemetry.CpuTemp <= 63 && (directGpuTemp <= 0 || directGpuTemp <= 54))
+                    else if (directCpuTemp > 0 && directCpuTemp <= 61 && telemetry.CpuTemp <= 63 && gpuCool)
                         _directEcZeroRpmAllowed = true;
 
                     bool allowZeroHere = _runningFanProfile.AllowZeroRpmSilentIdle
@@ -1218,13 +1320,15 @@ public partial class MainViewModel
 
                     if (cpu == 0 && gpu == 0)
                     {
+                        if (!_directEcZeroRpmAllowed && _directEcOverrideActive)
+                            SetActiveFanOverrideReasonLocked(FanOverrideReason.WarmIdle);
                         if (allowZeroHere)
                         {
                             ApplyDirectEcLevelsLocked(0, 0, mode, telemetry, cal, nowUtc);
                         }
                         else if (_directEcOverrideActive)
                         {
-                            ApplyDirectEcLevelsLocked(gentleQuietLevel, gentleQuietLevel, mode, telemetry, cal, nowUtc);
+                            ApplyDirectEcLevelsLocked(gentleQuietLevel, gpuFanMayStop ? (byte)0 : gentleQuietLevel, mode, telemetry, cal, nowUtc);
                         }
                         else
                         {
@@ -1251,7 +1355,7 @@ public partial class MainViewModel
                         : (allowZeroHere ? (byte)0 : gentleQuietLevel);
                     byte targetGpuLvl = gpu > 0
                         ? NitroController.Core.Hardware.CompalDirectEcFanController.DutyPercentToLevel(gpu, maxDirectLevel)
-                        : (allowZeroHere ? (byte)0 : gentleQuietLevel);
+                        : (gpuFanMayStop ? (byte)0 : gentleQuietLevel);
 
                     ApplyDirectEcLevelsLocked(targetCpuLvl, targetGpuLvl, mode, telemetry, cal, nowUtc);
                     return;
@@ -1282,12 +1386,11 @@ public partial class MainViewModel
                 && gpu > 0
                 && telemetry.CpuTemp < 75;
             bool wantGpuManualZero = !wantManualZero
-                && canUseManualZero
                 && _fanFollower.LastGpuEcAuto
                 && gpu == 0
                 && cpu > 0
-                && telemetry.CpuTemp < 75
-                && (gpuTemp <= 0 || gpuTemp < 55);
+                && ((gpuFanMayStop && cal is { ManualZeroStopsFans: true })
+                    || (canUseManualZero && telemetry.CpuTemp < 75 && (gpuTemp <= 0 || gpuTemp < 55)));
 
             ForgetOverSpeedAttemptsOnceSettled(telemetry);
             bool forceOverSpeedUnlatch = !_fanFollower.EmergencyActive
@@ -1526,12 +1629,14 @@ public partial class MainViewModel
         {
             byte maxDirectLevel = _hw.ActiveDirectEcProfile?.MaxDirectLevel
                 ?? NitroController.Core.Hardware.CompalDirectEcFanController.MaxDirectLevel;
+            // Level 0 stops a fan here, unlike duty 0 through WMI, which leaves it in Auto.
+            byte gentleLevel = _hw.ActiveDirectEcProfile?.GentleTestLevel ?? 15;
             byte cpuLevel = cpuDuty > 0
                 ? NitroController.Core.Hardware.CompalDirectEcFanController.DutyPercentToLevel(cpuDuty, maxDirectLevel)
-                : (byte)0;
+                : gentleLevel;
             byte gpuLevel = gpuDuty > 0
                 ? NitroController.Core.Hardware.CompalDirectEcFanController.DutyPercentToLevel(gpuDuty, maxDirectLevel)
-                : (byte)0;
+                : gentleLevel;
 
             if (!_directEcOverrideActive || _sentDirectEcCpuLevel != cpuLevel || _sentDirectEcGpuLevel != gpuLevel)
             {
@@ -1562,9 +1667,12 @@ public partial class MainViewModel
                     _sentMaxFanMode = false;
                     UpdateFanDemand();
                 }
-                else if (!_hw.LastDirectEcRejectedByThermalGuard)
+                else
                 {
-                    FanWriteFailed(nowUtc);
+                    // The fans must not stay at the old level.
+                    RestoreDirectEcToAutoLocked();
+                    if (!_hw.LastDirectEcRejectedByThermalGuard)
+                        FanWriteFailed(nowUtc);
                 }
             }
             return true;
@@ -1626,6 +1734,9 @@ public partial class MainViewModel
         return desiredFloorRpm <= 0 && currentRpm <= minRpm + 100.0;
     }
 
+    private const int SoftReleaseMaxCpuTempC = 75;
+    private const int SoftReleaseMaxGpuTempC = 68;
+
     private bool TryStepAutoSoftRelease(
         HardwareTelemetry telemetry,
         FanCalibrationData? cal,
@@ -1634,6 +1745,13 @@ public partial class MainViewModel
     {
         if (_runningFanProfile == null || !_fanOverrideActive || _runningFanProfile.RampDownSeconds <= 0)
             return false;
+
+        // The quiet way down is for a cool laptop. A hot one goes to the EC's own control at once.
+        if (telemetry.CpuTemp >= SoftReleaseMaxCpuTempC || telemetry.GpuTemp >= SoftReleaseMaxGpuTempC)
+        {
+            ResetAutoSoftReleaseState();
+            return false;
+        }
 
         bool useDirectEc = _runningFanProfile.UseDirectEcFanControl && _hw.IsDirectEcFanControlSupported;
         int minCpuRpm = FanCurveFollower.ResolveEffectiveMinRpm(_runningFanProfile.MinRpmFloor, cal?.Cpu, useDirectEc);
@@ -2099,8 +2217,20 @@ public partial class MainViewModel
         return false;
     }
 
+    /// <summary>Only a curve sets the rule itself, so without this the window would keep the last one in Auto and Max.</summary>
+    private void ShowRuleWithoutCurveLocked(FanControlMode controlMode)
+    {
+        if (controlMode is not (FanControlMode.Auto or FanControlMode.Max) || _sensorLossFailsafeActive) return;
+        SetActiveFanOverrideReasonLocked(
+            _fanFollower.EmergencyActive ? FanOverrideReason.Emergency
+            : _autoAntiThrottleActive ? FanOverrideReason.AntiThrottle
+            : controlMode == FanControlMode.Max ? FanOverrideReason.Max
+            : FanOverrideReason.Auto);
+    }
+
     private void LogDiagnosticSample(byte mode, FanControlMode controlMode, HardwareTelemetry telemetry, FanCalibrationData? cal)
     {
+        ShowRuleWithoutCurveLocked(controlMode);
         if (!FanDiagnosticLogger.Shared.Enabled || telemetry.CpuTemp <= 0)
             return;
 
@@ -2178,11 +2308,14 @@ public partial class MainViewModel
             cpuClockMhz: snap.CpuClockMhz ?? snap.CpuActiveFrequencyMhz,
             pl1W: snap.CpuPl1Watts,
             pl2W: snap.CpuPl2Watts,
-            onAc: telemetry.IsAcConnected,
+            // The fan loop's own reading has no battery data; the power source events do.
+            onAc: PluggedInForLog,
             batteryPct: battPct,
             ecLatencyMs: _hw.LastEcSensorLatencyMs,
             externalTools: NitroController.Core.Diagnostics.ExternalMonitorDetector.FormatToolsSummary());
     }
+
+    private bool? PluggedInForLog => _currentPowerSource == PowerSourceKind.Unknown ? null : IsAcConnected;
 
     private bool UpdateDustDefenderLock(DateTime nowUtc)
     {
@@ -2272,12 +2405,21 @@ public partial class MainViewModel
 
     private void FanWriteFailed(DateTime nowUtc)
     {
-        _nextFanRetryUtc = nowUtc.AddSeconds(10);
+        // The EC refuses commands for a moment while it changes the power mode or serves another program. That clears
+        // on its own, so only a second failed round in a row, or a failure that leaves the CPU at risk, is reported.
+        bool report = _fanWriteInBackoff
+            || _fanFollower.EmergencyActive
+            || _consecutiveCpuTempMisses >= SensorLossFailsafeMisses;
+        int retrySeconds = report ? 10 : 2;
+        _nextFanRetryUtc = nowUtc.AddSeconds(retrySeconds);
         _fanWriteInBackoff = true;
         ForgetSentFanCommands();
         UpdateFanDemand();
+        AppLogger.Log($"[FanControl] Fan write failed after all retries; trying again in {retrySeconds}s.");
+        if (!report)
+            return;
+
         const string notice = "Fan control write failed. Retrying in 10s.";
-        AppLogger.Log("[FanControl] All 3 WMI retries failed; backing off 10s before automatic recovery.");
         RaiseFanNoticeDeferred(notice, showToast: true);
     }
 
@@ -2319,12 +2461,16 @@ public partial class MainViewModel
 
         lock (_fanControlGate)
         {
+            // Resume runs this again.
+            if (FanWritesBlocked)
+                return;
             byte prevMode = _runningFanProfileMode;
             ResetFanFollower();
             if (!_hw.TryGetPowerMode(out byte mode))
             {
                 DisengageQuietIdleBaseIfEngaged(prevMode);
                 _fanWriteInBackoff = true;
+                UpdateFanDemand();
                 return;
             }
             if (_quietIdleBaseEngaged)
@@ -2396,6 +2542,70 @@ public partial class MainViewModel
                 }
             }
             return switched;
+        }
+    }
+
+    /// <summary>Returns the fans to the firmware and keeps every later fan write out until <see cref="AllowFansAfterResume"/>.</summary>
+    internal void ReleaseFansForSuspend()
+    {
+        lock (_fanControlGate)
+        {
+            _fansSuspended = true;
+            // A calibration writes the fans outside the fan loop; cancelling it returns them to Auto.
+            try { _fanCalibrationCts?.Cancel(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+        ReleaseCustomFans();
+    }
+
+    /// <summary>
+    /// Ends fan control for good and returns the fans to the firmware. Returns false if the release could not be
+    /// verified; the watchdog must then not be dismissed. Later calls return the first result, because the driver
+    /// may be closed by then and could no longer tell.
+    /// </summary>
+    internal bool ReleaseFansForExit()
+    {
+        lock (_fanControlGate)
+        {
+            if (_fansReleasedForExit is bool known)
+                return known;
+            _fanControlStopped = true;
+            try { _fanCalibrationCts?.Cancel(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+
+            bool released = false;
+            for (int attempt = 0; attempt < 3 && !released; attempt++)
+            {
+                if (attempt > 0)
+                    (FanRetryWait ?? Thread.Sleep)(200);
+                ReleaseCustomFans();
+                if (!_fanOverrideActive && (_wmiFanOverrideLatched || _wmiMaxFanLatched))
+                {
+                    try
+                    {
+                        _hw.InvalidateFanTargets();
+                        if (_hw.SetFanMode(0, 0))
+                            _wmiFanOverrideLatched = _wmiMaxFanLatched = false;
+                    }
+                    catch (Exception ex) { AppLogger.Log($"Could not return fans to Auto: {ex.Message}"); }
+                }
+                released = !FansHeldLocked();
+            }
+            // A calibration that is still ending may write once more.
+            released &= !_calibratingFans;
+            if (!released)
+                AppLogger.Error("[FanControl] The fans could not be verified back in Auto at exit; leaving the recovery to FanGuard.");
+            _fansReleasedForExit = released;
+            return released;
+        }
+    }
+
+    /// <summary>Returns true if fan control was blocked by a suspend until now.</summary>
+    internal bool AllowFansAfterResume()
+    {
+        lock (_fanControlGate)
+        {
+            bool wasSuspended = _fansSuspended;
+            _fansSuspended = false;
+            return wasSuspended;
         }
     }
 
@@ -2631,10 +2841,15 @@ public partial class MainViewModel
         IProgress<string>? statusProgress = null)
     {
         bool restoredDirectEc = false;
+        using var suspendCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cancellationToken = suspendCts.Token;
         lock (_fanControlGate)
         {
             if (_calibratingFans)
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration is already running.");
+            if (FanWritesBlocked)
+                return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
+            _fanCalibrationCts = suspendCts;
             if (_directEcOverrideActive || _hw.IsDirectEcFanControlSupported)
             {
                 restoredDirectEc = RestoreDirectEcToAutoLocked();
@@ -2651,7 +2866,7 @@ public partial class MainViewModel
             try { await Task.Delay(2500, cancellationToken); }
             catch (OperationCanceledException)
             {
-                lock (_fanControlGate) { _calibratingFans = false; }
+                lock (_fanControlGate) { _calibratingFans = false; _fanCalibrationCts = null; }
                 UpdateFanDemand();
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
             }
@@ -2734,6 +2949,7 @@ public partial class MainViewModel
             lock (_fanControlGate)
             {
                 _calibratingFans = false;
+                _fanCalibrationCts = null;
             }
             await Task.Run(RestoreFanMode);
         }

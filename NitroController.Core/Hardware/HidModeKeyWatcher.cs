@@ -36,8 +36,9 @@ namespace NitroController
         private readonly Action<int>? _onBrightnessDelta;
         private readonly CancellationTokenSource _cts = new();
         private readonly HashSet<string> _seenReports = new(StringComparer.Ordinal);
-        private DateTime _lastModeUtc = DateTime.MinValue;
-        private DateTime _lastBrightnessUtc = DateTime.MinValue;
+        private long _lastModeMs = -1000;
+        private long _lastBrightnessMs = -1000;
+        private int _activeReaders;
         private Action<string>? _keyLearnCallback;
         private volatile bool _disposed;
 
@@ -53,7 +54,8 @@ namespace NitroController
             set => _customModeKeyHidHex = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         }
 
-        public int ActiveReaderCount { get; private set; }
+        /// <summary>Collections being read, without those Windows refused or that went away for good.</summary>
+        public int ActiveReaderCount => Volatile.Read(ref _activeReaders);
 
         /// <summary>True while a one-shot Key Learn capture session is active.</summary>
         public bool IsLearningKey => Volatile.Read(ref _keyLearnCallback) != null;
@@ -84,9 +86,9 @@ namespace NitroController
             foreach (string path in EnumerateAcerEcHidPaths())
             {
                 readers++;
+                Interlocked.Increment(ref _activeReaders);
                 _ = Task.Run(() => ReadLoopAsync(path, token));
             }
-            ActiveReaderCount = readers;
             if (readers == 0)
                 AppLogger.Log("TurboKey: no 1025174B HID collections found for the chassis Mode key.");
         }
@@ -293,9 +295,50 @@ namespace NitroController
             return false;
         }
 
+        /// <summary>Waits between tries to reopen a collection that went away, for example across sleep.</summary>
+        internal static readonly int[] ReopenDelaysMs = [250, 1000, 2000, 5000, 15000, 30000, 60000];
+
         private async Task ReadLoopAsync(string path, CancellationToken token)
         {
-            if (token.IsCancellationRequested || _disposed) return;
+            try
+            {
+                await KeepReadingAsync(
+                    () => ReadUntilLostAsync(path, token),
+                    delayMs => Task.Delay(delayMs, token),
+                    token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                AppLogger.Log($"TurboKey: HID reader failed on '{path}': {ex.Message}");
+            }
+            finally { Interlocked.Decrement(ref _activeReaders); }
+        }
+
+        internal enum ReadOutcome { NeverOpened, LostSilent, LostAfterReports }
+
+        /// <summary>
+        /// Reopens a collection that was lost. Gives up at once on one that never opened (Windows keeps some
+        /// for itself), and after the last delay on one that stays away.
+        /// </summary>
+        internal static async Task KeepReadingAsync(
+            Func<Task<ReadOutcome>> readUntilLost, Func<int, Task> delay, CancellationToken token)
+        {
+            bool opened = false;
+            int attempt = 0;
+            while (!token.IsCancellationRequested)
+            {
+                ReadOutcome outcome = await readUntilLost().ConfigureAwait(false);
+                if (outcome == ReadOutcome.NeverOpened && !opened) return;
+                opened = true;
+                if (outcome == ReadOutcome.LostAfterReports) attempt = 0;
+                if (attempt >= ReopenDelaysMs.Length || token.IsCancellationRequested) return;
+                await delay(ReopenDelaysMs[attempt++]).ConfigureAwait(false);
+            }
+        }
+
+        private async Task<ReadOutcome> ReadUntilLostAsync(string path, CancellationToken token)
+        {
             AppLogger.Log($"TurboKey: opening HID Mode key path '{path}'.");
             using SafeFileHandle handle = CreateFile(
                 path,
@@ -305,90 +348,82 @@ namespace NitroController
                 OpenExisting,
                 FileFlagOverlapped,
                 IntPtr.Zero);
+            if (!handle.IsInvalid)
+                return await PumpReportsAsync(path, handle, token).ConfigureAwait(false);
 
-            if (handle.IsInvalid)
-            {
-                handle.Dispose();
-                using SafeFileHandle readOnly = CreateFile(
-                    path, GenericRead, FileShareReadWrite, IntPtr.Zero,
-                    OpenExisting, FileFlagOverlapped, IntPtr.Zero);
-                if (readOnly.IsInvalid)
-                {
-                    int err = Marshal.GetLastWin32Error();
-                    if (err != 5)
-                        AppLogger.Log($"TurboKey: HID '{ShortCollection(path)}' unavailable (Win32 {err}).");
-                    return;
-                }
+            using SafeFileHandle readOnly = CreateFile(
+                path, GenericRead, FileShareReadWrite, IntPtr.Zero,
+                OpenExisting, FileFlagOverlapped, IntPtr.Zero);
+            if (!readOnly.IsInvalid)
+                return await PumpReportsAsync(path, readOnly, token).ConfigureAwait(false);
 
-                await PumpReportsAsync(path, readOnly, token).ConfigureAwait(false);
-                return;
-            }
-
-            await PumpReportsAsync(path, handle, token).ConfigureAwait(false);
+            int err = Marshal.GetLastWin32Error();
+            if (err != 5)
+                AppLogger.Log($"TurboKey: HID '{ShortCollection(path)}' unavailable (Win32 {err}).");
+            return ReadOutcome.NeverOpened;
         }
 
-        private async Task PumpReportsAsync(string path, SafeFileHandle handle, CancellationToken token)
+        private async Task<ReadOutcome> PumpReportsAsync(string path, SafeFileHandle handle, CancellationToken token)
         {
             byte[] buffer = new byte[256];
+            var outcome = ReadOutcome.LostSilent;
             try
             {
                 using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 1, isAsync: true);
                 while (!token.IsCancellationRequested)
                 {
-                    int read;
-                    try
-                    {
-                        // ReadAsync is completed by Windows I/O completion, or canceled
-                        // on shutdown. No periodic wait or manually managed OVERLAPPED.
-                        read = await stream.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
-                    }
-                    catch (IOException ex) when (!token.IsCancellationRequested)
-                    {
-                        int error = ex.HResult & 0xFFFF;
-                        if (error is 6 or 995 or 1167) break;
-                        await Task.Delay(250, token).ConfigureAwait(false);
-                        continue;
-                    }
+                    // ReadAsync is completed by Windows I/O completion, or canceled
+                    // on shutdown. No periodic wait or manually managed OVERLAPPED.
+                    int read = await stream.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false);
                     if (read <= 0 || token.IsCancellationRequested || _disposed) break;
-                    string hex = ToHex(buffer, read);
-                    lock (_seenReports)
-                    {
-                        if (_seenReports.Add(hex) && _seenReports.Count <= UniqueReportCap)
-                            AppLogger.Log($"TurboKey: HID {ShortCollection(path)} report {hex}");
-                    }
-
-                    if (TryHandleKeyLearnReport(buffer, read))
-                        continue;
-
-                    HotkeyKind kind = ClassifyReport(buffer, read);
-                    if (kind == HotkeyKind.None)
-                        continue;
-
-                    DateTime now = DateTime.UtcNow;
-                    if (kind == HotkeyKind.Mode)
-                    {
-                        if ((now - _lastModeUtc).TotalMilliseconds < 80)
-                            continue;
-                        _lastModeUtc = now;
-                        AppLogger.Log($"TurboKey: chassis Mode / Turbo HID report {hex}.");
-                        _onModeKeyPressed();
-                    }
-                    else if (_onBrightnessDelta != null)
-                    {
-                        if ((now - _lastBrightnessUtc).TotalMilliseconds < 30)
-                            continue;
-                        _lastBrightnessUtc = now;
-                        int delta = kind == HotkeyKind.BrightnessUp ? 1 : -1;
-                        AppLogger.Log($"TurboKey: Fn brightness HID report {hex} delta={delta}.");
-                        _onBrightnessDelta(delta);
-                    }
+                    outcome = ReadOutcome.LostAfterReports;
+                    HandleReport(path, buffer, read);
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex)
             {
-                if (!token.IsCancellationRequested) AppLogger.Log($"TurboKey: HID reader failed on '{path}': {ex.Message}");
+                if (!token.IsCancellationRequested) AppLogger.Log($"TurboKey: HID reader lost '{path}': {ex.Message}");
             }
+            return outcome;
+        }
+
+        private void HandleReport(string path, byte[] buffer, int read)
+        {
+            string hex = ToHex(buffer, read);
+            lock (_seenReports)
+            {
+                if (_seenReports.Count < UniqueReportCap && _seenReports.Add(hex))
+                    AppLogger.Log($"TurboKey: HID {ShortCollection(path)} report {hex}");
+            }
+
+            if (TryHandleKeyLearnReport(buffer, read))
+                return;
+
+            HotkeyKind kind = ClassifyReport(buffer, read);
+            if (kind == HotkeyKind.Mode)
+            {
+                if (!TryTakeTurn(ref _lastModeMs, 80, Environment.TickCount64)) return;
+                AppLogger.Log($"TurboKey: chassis Mode / Turbo HID report {hex}.");
+                _onModeKeyPressed();
+            }
+            else if (kind != HotkeyKind.None && _onBrightnessDelta != null)
+            {
+                if (!TryTakeTurn(ref _lastBrightnessMs, 30, Environment.TickCount64)) return;
+                int delta = kind == HotkeyKind.BrightnessUp ? 1 : -1;
+                AppLogger.Log($"TurboKey: Fn brightness HID report {hex} delta={delta}.");
+                _onBrightnessDelta(delta);
+            }
+        }
+
+        /// <summary>
+        /// Lets one of several collections reporting the same press through. Uses uptime, because a clock
+        /// that Windows sets back would block the key until it catches up.
+        /// </summary>
+        internal static bool TryTakeTurn(ref long lastMs, int windowMs, long nowMs)
+        {
+            long last = Volatile.Read(ref lastMs);
+            return nowMs - last >= windowMs && Interlocked.CompareExchange(ref lastMs, nowMs, last) == last;
         }
 
         private static string ShortCollection(string path)

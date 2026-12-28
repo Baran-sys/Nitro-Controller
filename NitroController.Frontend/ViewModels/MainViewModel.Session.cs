@@ -47,6 +47,7 @@ namespace NitroController.Frontend.ViewModels
             SystemEvents.SessionEnding -= OnSessionEnding;
             try { _modernStandbyWatcher?.Dispose(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             _modernStandbyWatcher = null;
+            StopMissedResumeCheck();
             DisposeDisplayPowerWatcher();
             _sessionHooksAttached = false;
         }
@@ -55,7 +56,8 @@ namespace NitroController.Frontend.ViewModels
         {
             long now = Environment.TickCount64;
             long prev = System.Threading.Interlocked.Exchange(ref _lastSuspendHandledTicks, now);
-            if (prev > 0 && now - prev < 1500)
+            // Only the second report of the same suspend is skipped. After a quick resume the fans are ours again.
+            if (_fansSuspended && prev > 0 && now - prev < 1500)
                 return;
 
             try
@@ -66,21 +68,82 @@ namespace NitroController.Frontend.ViewModels
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
             try
             {
-                ReleaseCustomFans();
+                ReleaseFansForSuspend();
                 _hw.RestoreDirectEcFansToAuto();
             }
             catch (Exception ex)
             {
                 AppLogger.Log($"HandleSystemSuspendOnce fan restore: {ex.Message}");
             }
+            StartMissedResumeCheck();
+        }
+
+        private const int MissedResumeInputDelayMs = 10_000;
+        private System.Threading.Timer? _missedResumeTimer;
+        private uint _suspendTick;
+        internal Func<uint>? LastUserInputTick { get; set; }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        private struct LastInputInfo
+        {
+            public uint Size;
+            public uint Time;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+        private static extern bool GetLastInputInfo(ref LastInputInfo info);
+
+        private void StartMissedResumeCheck()
+        {
+            _suspendTick = unchecked((uint)Environment.TickCount);
+            var timer = new System.Threading.Timer(_ => ResumeIfNotificationWasMissed(), null, 5000, 5000);
+            System.Threading.Interlocked.Exchange(ref _missedResumeTimer, timer)?.Dispose();
+        }
+
+        private void StopMissedResumeCheck() =>
+            System.Threading.Interlocked.Exchange(ref _missedResumeTimer, null)?.Dispose();
+
+        /// <summary>
+        /// Ends the fan block when Windows never reports the resume (for example after an aborted suspend).
+        /// Only later user input proves that the laptop is in use; without it the firmware keeps the fans.
+        /// </summary>
+        internal bool ResumeIfNotificationWasMissed()
+        {
+            if (_disposed || !_fansSuspended)
+            {
+                StopMissedResumeCheck();
+                return false;
+            }
+
+            uint lastInput;
+            if (LastUserInputTick is { } provider)
+            {
+                lastInput = provider();
+            }
+            else
+            {
+                var info = new LastInputInfo { Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<LastInputInfo>() };
+                if (!GetLastInputInfo(ref info))
+                    return false;
+                lastInput = info.Time;
+            }
+            if (unchecked((int)(lastInput - _suspendTick)) < MissedResumeInputDelayMs)
+                return false;
+
+            AppLogger.Log("[FanControl] No resume was reported after the suspend, but the laptop is in use; resuming fan control.");
+            HandleSystemResumeOnce();
+            return true;
         }
 
         private void HandleSystemResumeOnce()
         {
             long now = Environment.TickCount64;
             long prev = System.Threading.Interlocked.Exchange(ref _lastResumeHandledTicks, now);
-            if (prev > 0 && now - prev < 1500)
+            // A resume that ends a suspend is never a duplicate, however soon it follows the last one.
+            if (!AllowFansAfterResume() && prev > 0 && now - prev < 1500)
                 return;
+            StopMissedResumeCheck();
 
             try
             {
@@ -99,6 +162,8 @@ namespace NitroController.Frontend.ViewModels
                     return;
                 await RestoreSessionSettingsAsync("resume");
                 ScheduleStaggeredResumeReapply();
+                // The session restore gives up early when the power source is unknown, so the fans need their own pass.
+                await Task.Run(RestoreFanMode);
             });
         }
 
@@ -175,8 +240,13 @@ namespace NitroController.Frontend.ViewModels
 
         public void PersistSessionSettings(bool includeLighting = true)
         {
-            if (_disposed || _isRestoringSession)
+            if (_disposed)
                 return;
+            if (_isRestoringSession)
+            {
+                _persistAfterRestore = true;
+                return;
+            }
 
             try
             {
@@ -185,7 +255,6 @@ namespace NitroController.Frontend.ViewModels
                     cfg.Session.ActivePowerMode = (byte)ActivePowerMode;
                     cfg.Display.AutoRefreshRate = IsAutoRefreshRateEnabled;
                     cfg.Battery.ChargeLimitEnabled = IsBatteryLimitEnabled;
-                    cfg.General.AcerServicesDebloated = IsAcerServicesDebloated;
                     cfg.General.DisableTrayIcon = IsTrayIconDisabled;
                     cfg.General.GlassEffect = IsGlassEffectEnabled;
                     cfg.General.GlassBackdropStyle = ThemeManager.FormatGlassBackdropMode(ThemeManager.ParseGlassBackdropMode(SelectedGlassBackdropStyle));
@@ -226,6 +295,9 @@ namespace NitroController.Frontend.ViewModels
             if (_disposed) return;
             _ = ApplyStartupLightingAsync();
             if (_disposed) return;
+            // Know about a calibration that kept running while the app was closed before touching the charge limit.
+            await RefreshBatteryCalibrationStateAsync();
+            if (_disposed) return;
             await RestoreSessionSettingsAsync("startup");
             await _dispatcher.InvokeAsync(InitializeGameMode);
             if (_disposed)
@@ -240,7 +312,7 @@ namespace NitroController.Frontend.ViewModels
                     actualBatteryLimit = _hw.GetBatteryChargeLimit();
                     // Never let a transient EC boot reset overwrite the user's saved 80% preference:
                     // re-apply with verification if hardware dropped it.
-                    if (desiredBatteryLimit == 1 && actualBatteryLimit != 1)
+                    if (desiredBatteryLimit == 1 && actualBatteryLimit != 1 && !IsBatteryCalibrationRunning)
                     {
                         if (_hw.SetBatteryChargeLimit(1))
                             actualBatteryLimit = 1;
@@ -262,8 +334,27 @@ namespace NitroController.Frontend.ViewModels
             });
 
             _ = RefreshBatteryHealthAsync();
-            _ = RefreshBatteryCalibrationStateAsync();
             TriggerDisplayStateRefresh();
+        }
+
+        private bool _persistAfterRestore;
+        private PowerSourceKind? _powerSourceDuringRestore;
+
+        /// <summary>Does what the user or the charger asked for while the saved settings were still being applied.</summary>
+        private void FinishRestoredSession()
+        {
+            if (_disposed || _isRestoringSession) return;
+            if (_persistAfterRestore)
+            {
+                _persistAfterRestore = false;
+                PersistSessionSettings();
+            }
+            FlushLightingCommits();
+            if (_powerSourceDuringRestore is not { } source) return;
+            _powerSourceDuringRestore = null;
+            // Windows repeats these events; the same source again must not undo a mode chosen meanwhile.
+            if (source == PowerSourceKind.Unknown || _lastAcState != (source == PowerSourceKind.Ac))
+                ApplyPowerSourceTransition(source);
         }
 
         public async Task RestoreSessionSettingsAsync(string reason)
@@ -345,6 +436,7 @@ namespace NitroController.Frontend.ViewModels
                 {
                     _isRestoringSession = false;
                     ExitModeSwitchGate();
+                    _ = _dispatcher.BeginInvoke(FinishRestoredSession);
                 }
             }
         }
@@ -360,7 +452,11 @@ namespace NitroController.Frontend.ViewModels
             if (!ApplyCpuBoostForMode(mode)) failures.Add("CPU boost could not be applied by Windows");
             RestoreFanMode();
 
-            _hw.SetBatteryChargeLimit((IsBatteryLimitEnabled && !IsOneTimeFullChargeActive && !IsBatteryCalibrationRunning) ? 1 : 0);
+            // A full charge or a calibration lifts the limit for now; the saved 80% preference stays.
+            if (IsBatteryLimitEnabled && (IsOneTimeFullChargeActive || IsBatteryCalibrationRunning))
+                _hw.SetTemporaryBatteryChargeLimit(0);
+            else
+                _hw.SetBatteryChargeLimit(IsBatteryLimitEnabled ? 1 : 0);
             try { ApplyUsbChargingCutoff(_usbChargingCutoffPercent); }
             catch (Exception ex) { failures.Add(ex.Message); }
             _hw.SetKbdBacklightTimeoutSeconds(ResolveKbdTimeoutSeconds(KbdTimeoutSeconds, !IsAcConnected));
@@ -386,7 +482,7 @@ namespace NitroController.Frontend.ViewModels
                 return;
             }
 
-            if (onBattery && hz != 60)
+            if (onBattery && hz != 60 && !IsPrimaryDisplayExternal())
                 _hw.SetDisplayRefreshRate(60);
         }
 

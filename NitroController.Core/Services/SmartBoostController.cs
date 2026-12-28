@@ -6,8 +6,8 @@ namespace NitroController.Core.Services;
 /// <summary>
 /// Predictive multi-tier CPU thermal protection controller for Intel and AMD processors.
 /// Combines thermal rise-rate lookahead (dT/dt) with staggered Windows PERFBOOSTMODE stepping
-/// (Base -> Efficient Aggressive -> Efficient Enabled -> Disabled) and 1-tier-at-a-time hysteresis recovery
-/// so systems avoid hitting TjMax thermal throttling while keeping smooth frame rates.
+/// (Base -> Efficient Aggressive -> Efficient Enabled -> Disabled), one tier at a time in both directions, so the
+/// mildest step that is enough is the one that stays. The processor protects itself from overheating without this.
 /// </summary>
 public sealed class SmartBoostController
 {
@@ -17,6 +17,8 @@ public sealed class SmartBoostController
     private int _currentTier;
     private int _recoveryCount;
     private int _deepCoolCount;
+    private int _recoveryHoldFactor = 1;
+    private long? _lastRecoveryMs;
     private long? _escalationPendingSinceMs;
     private int? _lastAppliedMode;
     private bool _hasPrevSample;
@@ -51,12 +53,18 @@ public sealed class SmartBoostController
     public int EmergencyRecoverySamples { get; set; } = 3;
 
     /// <summary>
-    /// Minimum continuous duration (seconds) temperature must remain above a tier threshold before escalating,
+    /// Minimum continuous duration (seconds) temperature must remain above a tier threshold before each step,
     /// preventing brief 1-2s CPU spikes from tripping thermal mitigation or high-RPM fan floors.
-    /// Bypassed only at true critical emergency temperatures (&gt;= 95°C).
+    /// There is no shortcut for very high readings: single cores touch the limit in normal use.
     /// </summary>
     public double EscalationSustainSeconds { get; set; } = 5.0;
-    public int ImmediateEscalationCpuCelsius { get; set; } = 95;
+
+    /// <summary>
+    /// Heating up again this soon after a step back means the step back caused it. Each such round doubles the
+    /// time the next one takes, so boost does not swing on and off (and frame rates with it) under a steady load.
+    /// </summary>
+    public double OscillationWindowSeconds { get; set; } = 60.0;
+    public int MaxRecoveryHoldFactor { get; set; } = 8;
 
     public int CurrentTier
     {
@@ -91,6 +99,8 @@ public sealed class SmartBoostController
             _recoveryCount = 0;
             _deepCoolCount = 0;
             _escalationPendingSinceMs = null;
+            _recoveryHoldFactor = 1;
+            _lastRecoveryMs = null;
             _lastAppliedMode = BasePerfBoostMode;
             _hasPrevSample = false;
             _tempSlopePerSec = 0;
@@ -117,6 +127,8 @@ public sealed class SmartBoostController
                     _recoveryCount = 0;
                     _deepCoolCount = 0;
                     _escalationPendingSinceMs = null;
+                    _recoveryHoldFactor = 1;
+                    _lastRecoveryMs = null;
                     _hasPrevSample = false;
                     _tempSlopePerSec = 0;
                     _histCount = 0;
@@ -130,8 +142,7 @@ public sealed class SmartBoostController
             }
             else if (cpuTemp is int rawTemp && rawTemp > 0)
             {
-                int medianTemp = FanCurveFollower.PushMedian3(rawTemp, ref _hist0, ref _hist1, ref _hist2, ref _histCount);
-                int temp = rawTemp >= ImmediateEscalationCpuCelsius ? rawTemp : medianTemp;
+                int temp = FanCurveFollower.PushMedian3(rawTemp, ref _hist0, ref _hist1, ref _hist2, ref _histCount);
 
                 UpdateThermalTrend(temp, nowMs);
 
@@ -148,18 +159,21 @@ public sealed class SmartBoostController
                 {
                     _recoveryCount = 0;
                     _deepCoolCount = 0;
-                    bool immediateCritical = rawTemp >= ImmediateEscalationCpuCelsius;
                     bool sustained = EscalationSustainSeconds <= 0;
-                    if (!immediateCritical && !sustained)
+                    if (!sustained)
                     {
                         _escalationPendingSinceMs ??= nowMs;
                         sustained = (nowMs - _escalationPendingSinceMs.Value) >= EscalationSustainSeconds * 1000.0;
                     }
 
-                    if (immediateCritical || sustained)
+                    if (sustained)
                     {
                         int previousTier = _currentTier;
-                        _currentTier = desiredTier;
+                        _currentTier++;
+                        _recoveryHoldFactor = _lastRecoveryMs is long recovered && nowMs - recovered <= OscillationWindowSeconds * 1000.0
+                            ? Math.Min(_recoveryHoldFactor * 2, Math.Max(1, MaxRecoveryHoldFactor))
+                            : previousTier == 0 ? 1 : _recoveryHoldFactor;
+                        _lastRecoveryMs = null;
                         _escalationPendingSinceMs = null;
                         int targetMode = ResolveTierBoostMode(_currentTier, BasePerfBoostMode);
                         if (targetMode != (_lastAppliedMode ?? BasePerfBoostMode))
@@ -184,6 +198,8 @@ public sealed class SmartBoostController
                             _currentTier = 0;
                             _recoveryCount = 0;
                             _deepCoolCount = 0;
+                            _recoveryHoldFactor = 1; // This cool, the load itself is gone.
+                            _lastRecoveryMs = null;
                             int targetMode = ResolveTierBoostMode(0, BasePerfBoostMode);
                             if (targetMode != (_lastAppliedMode ?? BasePerfBoostMode))
                             {
@@ -202,11 +218,12 @@ public sealed class SmartBoostController
                         if (temp <= recoveryTemp && slopeOk)
                         {
                             _recoveryCount++;
-                            if (_recoveryCount >= requiredSamples)
+                            if (_recoveryCount >= requiredSamples * _recoveryHoldFactor)
                             {
                                 int previousTier = _currentTier;
                                 _currentTier--;
                                 _recoveryCount = 0;
+                                _lastRecoveryMs = nowMs;
                                 int targetMode = ResolveTierBoostMode(_currentTier, BasePerfBoostMode);
                                 if (targetMode != (_lastAppliedMode ?? BasePerfBoostMode))
                                 {
@@ -257,6 +274,8 @@ public sealed class SmartBoostController
             _recoveryCount = 0;
             _deepCoolCount = 0;
             _escalationPendingSinceMs = null;
+            _recoveryHoldFactor = 1;
+            _lastRecoveryMs = null;
             _hasPrevSample = false;
             _tempSlopePerSec = 0;
             _histCount = 0;

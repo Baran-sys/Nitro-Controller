@@ -257,6 +257,34 @@ public class FanTransitionSmoothingTests
     }
 
     [TestMethod]
+    [DataRow(80, 50)]
+    [DataRow(60, 70)]
+    public void CustomToAuto_WhileHot_HandsTheFansOverAtOnce(int cpuTemp, int gpuTemp)
+    {
+        var hw = new FakeTransitionHardware();
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 3, 12, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, () => tickMs, () => utc);
+
+        SetRunningProfile(vm, CreateCurveProfile(FanControlMode.Custom, rampUp: 2, rampDown: 4));
+        InvokeProcess(vm, MakeTelemetry(85, 70, 5000, 4800));
+        hw.Calls.Clear();
+
+        SetRunningProfile(vm, CreateCurveProfile(FanControlMode.Auto, rampUp: 2, rampDown: 4));
+        tickMs += 1000;
+        utc = utc.AddSeconds(1);
+        InvokeProcess(vm, MakeTelemetry(cpuTemp, gpuTemp, 4900, 4700));
+
+        Assert.Contains("mode:0", hw.Calls);
+        Assert.IsFalse(hw.Calls.Exists(c => c.StartsWith("speed:")), "A hot laptop must not be slowed down first.");
+        Assert.AreEqual(FanOverrideReason.Auto, vm.ActiveFanOverrideReason, "The window must not keep the curve's last rule.");
+
+        SetRunningProfile(vm, CreateCurveProfile(FanControlMode.Max, rampUp: 0, rampDown: 0));
+        InvokeProcess(vm, MakeTelemetry(cpuTemp, gpuTemp, 4900, 4700));
+        Assert.AreEqual(FanOverrideReason.Max, vm.ActiveFanOverrideReason);
+    }
+
+    [TestMethod]
     public void AutoToMax_SoftRamp_ClimbsBeforeSendingMode1()
     {
         var hw = new FakeTransitionHardware();

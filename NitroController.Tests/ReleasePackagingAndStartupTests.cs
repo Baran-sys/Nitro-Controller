@@ -277,6 +277,7 @@ public class ReleasePackagingAndStartupTests
                     new KeyboardWindow { Owner = mainWindow, DataContext = vm, ShowInTaskbar = false },
                     new LightingSettingsWindow { Owner = mainWindow, DataContext = vm, ShowInTaskbar = false },
                     new MetricsWindow { Owner = mainWindow, DataContext = vm, ShowInTaskbar = false },
+                    new AutomationWindow { Owner = mainWindow, DataContext = vm.CreateAutomationRules(), ShowInTaskbar = false },
                     new GamesWindow { Owner = mainWindow, DataContext = vm, ShowInTaskbar = false },
                     new CustomModalDialog { Owner = mainWindow, Message = "Smoke Test", ConfirmText = "OK", ShowCancelButton = false }
                 ];

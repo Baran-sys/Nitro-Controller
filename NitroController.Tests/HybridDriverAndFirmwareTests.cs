@@ -252,6 +252,56 @@ public class HybridDriverAndFirmwareTests
     }
 
     [TestMethod]
+    [DataRow(1, true)]
+    [DataRow(2, false)]
+    public void WmiControllerPowerModes_KeepsHardwareModes_WhenListedModeIsRefused(int refusals, bool expected)
+    {
+        byte hwMode = 0x01;
+        var synced = new List<(byte Mode, bool AllowSchemeFallback)>();
+        using var wmi = new WmiController
+        {
+            FirmwareProfileOverride = AcerFirmwareProfile.Generic,
+            CommandOverride = (method, input) =>
+            {
+                if (method == AcerWmi.GamingMethods.GetMiscSetting && input == 0x000Aul)
+                    return (true, 0x7300UL);
+                if (method == AcerWmi.GamingMethods.GetMiscSetting && input == 0x0Bul)
+                    return (true, (ulong)hwMode << 8);
+                if (method == AcerWmi.GamingMethods.SetMiscSetting && (input & 0xFF) == 0x0B)
+                {
+                    if (refusals-- > 0) return (false, 0UL);
+                    hwMode = (byte)((input >> 8) & 0xFF);
+                    return (true, 0UL);
+                }
+                return (false, 1UL);
+            },
+            WindowsPowerModeOverride = (mode, fallback) => synced.Add((mode, fallback))
+        };
+
+        Assert.AreEqual(expected, wmi.SetPowerMode(0x04));
+        Assert.IsTrue(wmi.IsHardwareOperatingModeSupported);
+        Assert.IsTrue(wmi.TryGetPowerProfile(out byte current));
+        Assert.AreEqual(expected ? (byte)0x04 : (byte)0x01, current);
+        Assert.IsFalse(synced.Any(s => s.AllowSchemeFallback));
+        Assert.IsTrue(wmi.GetSupportedPowerModes().Contains((byte)0x05), "Turbo must stay available.");
+    }
+
+    [TestMethod]
+    public void GpuTemperature_AsksOnlySensorsTheFirmwareLists()
+    {
+        CollectionAssert.AreEqual(new ulong[] { 0x0A },
+            WmiController.GpuTemperatureCandidates([AcerSensorId.CpuTemperature, AcerSensorId.GpuTemperature]));
+        CollectionAssert.AreEqual(new ulong[] { 0x0A, 0x09, 0x0B }, WmiController.GpuTemperatureCandidates([]));
+    }
+
+    [TestMethod]
+    public void BootSound_RefusedByFirmware_IsReported()
+    {
+        using var wmi = new WmiController { CommandOverride = (_, _) => (false, 1UL) };
+        Assert.ThrowsExactly<InvalidOperationException>(() => wmi.SetBootSound(true));
+    }
+
+    [TestMethod]
     public void WmiControllerPowerModes_PreservesHardwareWmiAndStrictTurboRejection()
     {
         byte hwMode = 0x01;

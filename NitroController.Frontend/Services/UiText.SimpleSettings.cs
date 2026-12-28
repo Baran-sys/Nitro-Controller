@@ -97,12 +97,24 @@ internal static partial class UiText
             hi: "सुरक्षा और सेंसर",
             es: "Seguridad y sensores",
             fr: "Sécurité et capteurs");
-        AddAll("Temperature limits, linked sensors, direct control",
-            tr: "Sıcaklık sınırları, bağlı sensörler, doğrudan kontrol",
-            zh: "温度上限、联动传感器、直接控制",
-            hi: "तापमान सीमाएँ, जुड़े सेंसर, सीधा नियंत्रण",
-            es: "Límites de temperatura, sensores vinculados, control directo",
-            fr: "Limites de température, capteurs liés, contrôle direct");
+        AddAll("Temperature limits, direct control",
+            tr: "Sıcaklık sınırları, doğrudan kontrol",
+            zh: "温度上限、直接控制",
+            hi: "तापमान सीमाएँ, सीधा नियंत्रण",
+            es: "Límites de temperatura, control directo",
+            fr: "Limites de température, contrôle direct");
+        AddAll("Applied, but the laptop keeps its own CPU limit for each mode. The lower one counts.",
+            tr: "Uygulandı, ama laptop her mod için kendi CPU sınırını korur. Düşük olan geçerlidir.",
+            zh: "已应用，但笔记本在每个模式下仍保留自己的 CPU 限制，以较低者为准。",
+            hi: "लागू हो गया, लेकिन लैपटॉप हर मोड के लिए अपनी CPU सीमा रखता है। जो सीमा कम है वही लागू होती है।",
+            es: "Aplicado, pero el portátil mantiene su propio límite de CPU en cada modo. Cuenta el más bajo.",
+            fr: "Appliqué, mais le portable garde sa propre limite CPU pour chaque mode. La plus basse s'applique.");
+        AddAll("Too Warm for 0 RPM",
+            tr: "0 RPM için fazla sıcak",
+            zh: "温度过高，无法停转",
+            hi: "0 RPM के लिए बहुत गर्म",
+            es: "Demasiado caliente para 0 RPM",
+            fr: "Trop chaud pour 0 tr/min");
         AddAll("Calibration",
             tr: "Kalibrasyon",
             zh: "校准",

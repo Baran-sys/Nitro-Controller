@@ -37,7 +37,7 @@ namespace NitroController.Mode
                 return smuOk;
             }
             pl1Watts = Math.Clamp(pl1Watts, 5, NitroController.Core.Driver.CpuPowerLimitConfiguration.MaxPowerLimitWatts);
-            pl2Watts = Math.Clamp(pl2Watts, 5, NitroController.Core.Driver.CpuPowerLimitConfiguration.MaxPowerLimitWatts);
+            pl2Watts = Math.Clamp(pl2Watts, pl1Watts, NitroController.Core.Driver.CpuPowerLimitConfiguration.MaxPowerLimitWatts);
             var driverController = NitroController.Core.Hardware.CpuDriverRuntime.PowerLimits;
             var backend = NitroController.Core.Hardware.CpuDriverRuntime.Backend;
             if (driverController == null || backend == null)
@@ -93,7 +93,7 @@ namespace NitroController.Mode
 
         private static bool RunPowerCfg(string args)
         {
-            bool success = RunCommand("powercfg", args, 5000, out string error);
+            bool success = RunCommand(System.IO.Path.Combine(Environment.SystemDirectory, "powercfg.exe"), args, 5000, out string error);
             if (!success) AppLogger.Error($"powercfg {args} failed: {error}");
             return success;
         }

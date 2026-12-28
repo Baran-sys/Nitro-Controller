@@ -19,6 +19,10 @@ namespace NitroController.Frontend.Services
         private readonly object _directEcGate = new();
         private NitroController.Core.Hardware.CompalDirectEcFanController? _directEcFans;
         private bool _directEcAttempted;
+        private const int DirectEcRetryDelayMs = 30_000;
+        private const int DirectEcRetries = 3;
+        private int _directEcRetriesLeft = DirectEcRetries;
+        private long _directEcRetryAt = long.MaxValue;
         private bool _directEcWmiClearedOnce;
         private int _directEcVerificationsInFlight;
         private string? _directEcStatus;
@@ -296,15 +300,24 @@ namespace NitroController.Frontend.Services
         {
             lock (_directEcGate)
             {
-                if (_directEcAttempted)
+                if (_directEcAttempted && (_directEcFans is not null || Environment.TickCount64 < _directEcRetryAt))
                     return _directEcFans;
                 _directEcAttempted = true;
-                return TryInitializeDirectEcLocked(allowUnverifiedCandidate: false);
+                _directEcRetryAt = long.MaxValue;
+                var ctrl = TryInitializeDirectEcLocked(allowUnverifiedCandidate: false);
+                // A busy EC or a slow driver start at logon would otherwise cost Direct-EC for the whole session,
+                // and with it the release of an override that a crash left behind.
+                if (ctrl is null && _directEcFailureMayPass && _directEcRetriesLeft-- > 0)
+                    _directEcRetryAt = Environment.TickCount64 + DirectEcRetryDelayMs;
+                return ctrl;
             }
         }
 
+        private bool _directEcFailureMayPass;
+
         private NitroController.Core.Hardware.CompalDirectEcFanController? TryInitializeDirectEcLocked(bool allowUnverifiedCandidate)
         {
+            _directEcFailureMayPass = false;
             // Fast identity gate: never load the optional MMIO driver on non-Compal hardware.
             var candidate = NitroController.Core.Hardware.CompalDirectEcFanController.FindCandidateProfile(
                 NitroController.Core.Hardware.AcerModel.ProductName,
@@ -320,6 +333,7 @@ namespace NitroController.Frontend.Services
             if (mmioBackend is null)
             {
                 _directEcStatus = NitroController.Core.Hardware.CpuDriverRuntime.DirectEcMmioStatus;
+                _directEcFailureMayPass = !NitroController.Core.Hardware.HardwareSecurityPolicy.IsAntiCheatSafeMode;
                 return null;
             }
 
@@ -341,6 +355,7 @@ namespace NitroController.Frontend.Services
                 allowUnverifiedCandidateForQualification: allowUnverifiedCandidate);
 
             _directEcStatus = qual.Reason;
+            _directEcFailureMayPass = !qual.Qualified && !qual.NeedsLiveVerification;
             if (!allowUnverifiedCandidate)
             {
                 _directEcFans = ctrl;
@@ -469,6 +484,7 @@ namespace NitroController.Frontend.Services
                 _directEcFans?.Dispose();
                 _directEcFans = null;
                 _directEcAttempted = false;
+                _directEcRetriesLeft = DirectEcRetries;
                 _directEcWmiClearedOnce = false;
                 NitroController.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode(enabled);
                 return true;
@@ -593,6 +609,9 @@ namespace NitroController.Frontend.Services
         {
             return BatteryControl.SetBatteryLimit(_wmi, limitMode);
         }
+
+        public bool SetTemporaryBatteryChargeLimit(int limitMode) =>
+            BatteryControl.SetTemporaryBatteryLimit(_wmi, limitMode);
 
         public bool TryGetBatteryCalibrationStatus(out bool supported, out bool active) =>
             _wmi.TryGetBatteryCalibrationStatus(out supported, out active);

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
@@ -68,6 +69,7 @@ internal sealed class MediaSessionService : IDisposable
     private volatile bool _forceNotifyNext;
     private volatile bool _flyoutVisible;
     private bool _hasBaseline;
+    private long? _lastPollEndMs;
 
     private List<string> _orderedAppIds = new();
     private string? _activeAppId;
@@ -85,17 +87,41 @@ internal sealed class MediaSessionService : IDisposable
             _enabled = value;
             if (value && !_disposed)
                 Start();
-            try { _pollNow.Set(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            Wake();
         }
     }
 
     public bool AutoShowOnTrackChange
     {
         get => _autoShowOnTrackChange;
-        set => _autoShowOnTrackChange = value;
+        set
+        {
+            _autoShowOnTrackChange = value;
+            Wake();
+        }
     }
 
-    public void SetFlyoutVisible(bool visible) => _flyoutVisible = visible;
+    public void SetFlyoutVisible(bool visible)
+    {
+        _flyoutVisible = visible;
+        if (visible) Wake();
+    }
+
+    private void Wake()
+    {
+        try { _pollNow.Set(); }
+        catch (ObjectDisposedException) { }
+    }
+
+    /// <summary>
+    /// Players are only watched while something on screen depends on it. Otherwise the next media key
+    /// or setting change wakes the watcher.
+    /// </summary>
+    internal static int NextPollDelayMs(bool autoShow, bool flyoutVisible, bool hasSessions)
+    {
+        if (!autoShow && !flyoutVisible) return Timeout.Infinite;
+        return flyoutVisible || hasSessions ? 500 : 1500;
+    }
 
     public void Start()
     {
@@ -153,7 +179,7 @@ internal sealed class MediaSessionService : IDisposable
         if (_disposed || !_enabled)
             return;
         _forceNotifyNext = true;
-        try { _pollNow.Set(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        Wake();
         _ = Task.Run(async () =>
         {
             try
@@ -207,13 +233,19 @@ internal sealed class MediaSessionService : IDisposable
         {
             try
             {
+                // A player can take a second to answer, and the flyout's buttons need the lock meanwhile.
+                IntPtr manager;
                 lock (_sync)
                 {
-                    if (_sessionManager == IntPtr.Zero)
+                    manager = _sessionManager;
+                    if (manager == IntPtr.Zero)
                         return;
-
-                    IntPtr session = TryFindSessionByAppId(_sessionManager, targetAppId);
-                    if (session == IntPtr.Zero && !TryGetCurrentSession(_sessionManager, out session))
+                    Marshal.AddRef(manager);
+                }
+                try
+                {
+                    IntPtr session = TryFindSessionByAppId(manager, targetAppId);
+                    if (session == IntPtr.Zero && !TryGetCurrentSession(manager, out session))
                         return;
 
                     try
@@ -229,10 +261,14 @@ internal sealed class MediaSessionService : IDisposable
                         SafeRelease(ref session);
                     }
                 }
+                finally
+                {
+                    SafeRelease(ref manager);
+                }
                 Thread.Sleep(100);
-                try { _pollNow.Set(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                Wake();
                 Thread.Sleep(250);
-                try { _pollNow.Set(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                Wake();
             }
             catch (Exception ex)
             {
@@ -277,11 +313,12 @@ internal sealed class MediaSessionService : IDisposable
                 {
                     AppLogger.Error($"SMTC poll error: {ex.Message}");
                 }
+                _lastPollEndMs = Environment.TickCount64;
 
                 int waitMs;
                 lock (_sync)
                 {
-                    waitMs = (_flyoutVisible || _orderedAppIds.Count > 0) ? 500 : 1500;
+                    waitMs = NextPollDelayMs(_autoShowOnTrackChange, _flyoutVisible, _orderedAppIds.Count > 0);
                 }
                 WaitHandle.WaitAny([_pollNow, _cts.Token.WaitHandle], waitMs);
             }
@@ -295,17 +332,26 @@ internal sealed class MediaSessionService : IDisposable
 
     private void PollOnce()
     {
-        IntPtr manager;
-        lock (_sync)
+        // Only this thread replaces the manager. Asking Windows for one can take seconds, so not under the lock.
+        IntPtr manager = _sessionManager;
+        if (manager == IntPtr.Zero)
         {
-            if (_sessionManager == IntPtr.Zero)
-                _sessionManager = TryRequestSessionManager();
-            manager = _sessionManager;
+            manager = TryRequestSessionManager();
+            lock (_sync) _sessionManager = manager;
         }
         if (manager == IntPtr.Zero)
             return;
 
-        var rawSessions = GetAllSessions(manager);
+        bool isWatching = Environment.TickCount64 - _lastPollEndMs < 3000;
+
+        var rawSessions = GetAllSessions(manager, out bool managerFailed);
+        if (managerFailed)
+        {
+            // The Windows media service restarted: this manager stays dead, so the next poll asks for a new one.
+            // A waiting media key keeps its turn.
+            lock (_sync) SafeRelease(ref _sessionManager);
+            return;
+        }
         if (rawSessions.Count == 0)
         {
             lock (_sync)
@@ -313,6 +359,7 @@ internal sealed class MediaSessionService : IDisposable
                 _orderedAppIds.Clear();
                 _activeAppId = null;
                 _pinnedAppId = null;
+                DropClosedThumbnailsLocked([]);
             }
             _forceNotifyNext = false;
             return;
@@ -335,6 +382,9 @@ internal sealed class MediaSessionService : IDisposable
                 string appId = ReadHStringProperty(session, slot: 6);
                 if (string.IsNullOrWhiteSpace(appId))
                     continue;
+                // Two windows of one player share an id; reading both would look like a new track on every poll.
+                if (validAppIds.Exists(id => string.Equals(id, appId, StringComparison.OrdinalIgnoreCase)))
+                    continue;
 
                 var (playbackStatus, canPrev, canNext) = ReadPlaybackInfo(session);
                 if (!TryReadMediaProperties(session, out string title, out string artist, out IntPtr thumbRef))
@@ -345,8 +395,7 @@ internal sealed class MediaSessionService : IDisposable
                     if (string.IsNullOrWhiteSpace(title))
                         continue;
 
-                    if (!validAppIds.Exists(id => string.Equals(id, appId, StringComparison.OrdinalIgnoreCase)))
-                        validAppIds.Add(appId);
+                    validAppIds.Add(appId);
 
                     TrackedSessionState state;
                     bool existed;
@@ -392,7 +441,8 @@ internal sealed class MediaSessionService : IDisposable
                         state.ThumbnailBytes = newThumb;
                     }
 
-                    if (_hasBaseline && (trackChanged || playbackToggled))
+                    // After a pause in watching, a difference says nothing about what changed just now.
+                    if (_hasBaseline && isWatching && (trackChanged || playbackToggled))
                     {
                         // Prefer the session that actually changed (or matches currentSessionAppId).
                         if (changedAppId is null || string.Equals(appId, currentSessionAppId, StringComparison.OrdinalIgnoreCase))
@@ -423,10 +473,12 @@ internal sealed class MediaSessionService : IDisposable
         bool forced = _forceNotifyNext;
         _forceNotifyNext = false;
 
-        MediaSnapshot? toNotify = null;
+        TrackedSessionState? toNotify = null;
+        int notifyIndex = 0;
         lock (_sync)
         {
             _orderedAppIds = validAppIds;
+            DropClosedThumbnailsLocked(validAppIds);
 
             // Prune closed sessions
             if (_pinnedAppId is not null && !validAppIds.Exists(id => string.Equals(id, _pinnedAppId, StringComparison.OrdinalIgnoreCase)))
@@ -463,12 +515,26 @@ internal sealed class MediaSessionService : IDisposable
                 _hasBaseline = true;
 
                 if (_sessionStates.TryGetValue(chosenId, out var st) && !string.IsNullOrWhiteSpace(st.Title))
-                    toNotify = BuildSnapshot(st, idx, validAppIds.Count);
+                {
+                    toNotify = st;
+                    notifyIndex = idx;
+                }
             }
         }
 
+        // Finding an app's name and icon can be slow the first time. Only this thread changes the state.
         if (toNotify is not null)
-            MediaChanged?.Invoke(toNotify);
+            MediaChanged?.Invoke(BuildSnapshot(toNotify, notifyIndex, validAppIds.Count));
+    }
+
+    /// <summary>Album art can be 4 MB per app. The rest is kept, so a session that returns is not taken for a new track.</summary>
+    private void DropClosedThumbnailsLocked(List<string> openAppIds)
+    {
+        foreach (var (appId, state) in _sessionStates)
+        {
+            if (!openAppIds.Contains(appId, StringComparer.OrdinalIgnoreCase))
+                state.ThumbnailBytes = null;
+        }
     }
 
     private static MediaSnapshot BuildSnapshot(TrackedSessionState st, int sessionIndex, int sessionCount)
@@ -532,11 +598,12 @@ internal sealed class MediaSessionService : IDisposable
         return char.ToUpperInvariant(cleaned[0]) + cleaned[1..];
     }
 
-    private static List<IntPtr> GetAllSessions(IntPtr manager)
+    private static List<IntPtr> GetAllSessions(IntPtr manager, out bool managerFailed)
     {
         var result = new List<IntPtr>();
         // IGlobalSystemMediaTransportControlsSessionManager::GetSessions -> slot 7
-        if (Call<GetPtrFn>(manager, 7)(manager, out IntPtr vectorView) != 0 || vectorView == IntPtr.Zero)
+        managerFailed = Call<GetPtrFn>(manager, 7)(manager, out IntPtr vectorView) != 0;
+        if (managerFailed || vectorView == IntPtr.Zero)
             return result;
 
         try
@@ -575,7 +642,7 @@ internal sealed class MediaSessionService : IDisposable
         if (string.IsNullOrWhiteSpace(targetAppId))
             return IntPtr.Zero;
 
-        var sessions = GetAllSessions(manager);
+        var sessions = GetAllSessions(manager, out _);
         IntPtr found = IntPtr.Zero;
         foreach (IntPtr s in sessions)
         {
@@ -930,8 +997,10 @@ internal sealed class MediaSessionService : IDisposable
         if (_disposed) return;
         _disposed = true;
         _cts.Cancel();
-        try { _pollNow.Set(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-        _workerThread?.Join(TimeSpan.FromSeconds(1));
+        Wake();
+        // A worker still waiting for a player would crash the app on a disposed handle, so leave them to it.
+        if (_workerThread?.Join(TimeSpan.FromSeconds(1)) == false)
+            return;
         _pollNow.Dispose();
         _cts.Dispose();
     }

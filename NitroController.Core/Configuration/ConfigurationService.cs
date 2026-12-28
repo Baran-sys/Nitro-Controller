@@ -22,7 +22,7 @@ namespace NitroController.Core.Configuration
             DefaultIgnoreCondition = JsonIgnoreCondition.Never
         };
 
-        private static readonly Lazy<ConfigurationService> _instance = new(() => new ConfigurationService());
+        private static readonly Lazy<ConfigurationService> _instance = new(() => new ConfigurationService(), System.Threading.LazyThreadSafetyMode.PublicationOnly); // A failed load is tried again.
         public static ConfigurationService Instance => _instance.Value;
 
         private readonly object _gate = new();
@@ -186,19 +186,37 @@ namespace NitroController.Core.Configuration
                 throw new InvalidOperationException("The configuration file is empty.");
 
             NitroControllerConfig imported;
-            try
-            {
-                imported = JsonSerializer.Deserialize<NitroControllerConfig>(json, SerializerOptions)
-                    ?? throw new InvalidOperationException("Failed to deserialize configuration JSON.");
-            }
+            try { imported = Parse(json); }
             catch (JsonException ex)
             {
                 throw new InvalidOperationException($"Invalid configuration JSON format: {ex.Message}", ex);
             }
 
-            Validate(imported);
-            Save(imported);
+            lock (_gate)
+            {
+                KeepMeasuredValues(_currentConfig, imported);
+                Save(imported);
+            }
             return imported;
+        }
+
+        /// <summary>
+        /// What was measured on this laptop is not a preference. The values of the laptop the file came from would
+        /// become its factory limits, and since they look complete they would never be measured again.
+        /// </summary>
+        private static void KeepMeasuredValues(NitroControllerConfig own, NitroControllerConfig imported)
+        {
+            if (own.Tuning.HasFactoryDefaults)
+            {
+                imported.Tuning.FactoryDefaults = Clone(own).Tuning.FactoryDefaults;
+                imported.Tuning.FactoryStaticCpuPl1Watts = own.Tuning.FactoryStaticCpuPl1Watts;
+                imported.Tuning.FactoryStaticCpuPl2Watts = own.Tuning.FactoryStaticCpuPl2Watts;
+                imported.Tuning.FactoryProchotOffsetCelsius = own.Tuning.FactoryProchotOffsetCelsius;
+                imported.Tuning.FactoryProchotOffsetLocked = own.Tuning.FactoryProchotOffsetLocked;
+                imported.Tuning.FactoryTjMaxCelsius = own.Tuning.FactoryTjMaxCelsius;
+            }
+            imported.Tuning.GpuBasePowerWatts = own.Tuning.GpuBasePowerWatts ?? imported.Tuning.GpuBasePowerWatts;
+            imported.Fans.Calibration = Clone(own).Fans.Calibration ?? imported.Fans.Calibration;
         }
 
         /// <summary>
@@ -381,6 +399,38 @@ namespace NitroController.Core.Configuration
                 mode.GpuMemoryClockOffsetMhz = Math.Clamp((int)Math.Round(rawMem / 50.0) * 50, -500, 1000);
         }
 
+        /// <summary>True when the file was read but its content cannot be used. A locked or unreadable file is not damaged.</summary>
+        public static bool IsDamaged(Exception exception) =>
+            exception is InvalidOperationException { InnerException: { } inner }
+            && inner is not (IOException or UnauthorizedAccessException or System.Security.SecurityException);
+
+        /// <summary>
+        /// Keeps the damaged settings file under another name and writes default settings.
+        /// Safe Mode stays on unless the old file clearly says it was off. Returns the kept file.
+        /// </summary>
+        public static string StartOver(string? customPath = null)
+        {
+            string path = ResolveConfigPath(customPath);
+            string old = AtomicJsonDocumentStore.ReadAllText(path);
+            bool safeModeWasOff = System.Text.RegularExpressions.Regex.IsMatch(old, "\"AntiCheatSafeMode\"\\s*:\\s*false");
+
+            string kept = Path.Combine(Path.GetDirectoryName(path) ?? ".",
+                $"{Path.GetFileNameWithoutExtension(path)}.damaged-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            File.Move(path, kept);
+            try
+            {
+                var defaults = new NitroControllerConfig();
+                defaults.General.AntiCheatSafeMode = !safeModeWasOff;
+                AtomicJsonDocumentStore.WriteAtomic(path, SerializeForFile(defaults), ConfigFileName);
+            }
+            catch
+            {
+                if (!File.Exists(path)) File.Move(kept, path);
+                throw;
+            }
+            return kept;
+        }
+
         private NitroControllerConfig LoadOrInitialize()
         {
             if (!File.Exists(_configFilePath))
@@ -391,56 +441,8 @@ namespace NitroController.Core.Configuration
 
             try
             {
-                string json = File.ReadAllText(_configFilePath);
-                using var document = JsonDocument.Parse(json);
-                if (document.RootElement.ValueKind != JsonValueKind.Object ||
-                    !document.RootElement.TryGetProperty(nameof(NitroControllerConfig.SchemaVersion), out var version) ||
-                    !version.TryGetInt32(out int schemaVersion) || schemaVersion != NitroControllerConfig.CurrentSchemaVersion)
-                    throw new InvalidDataException($"This build requires an explicit SchemaVersion {NitroControllerConfig.CurrentSchemaVersion}; existing files are not migrated.");
-                var loaded = JsonSerializer.Deserialize<NitroControllerConfig>(json, SerializerOptions);
-                if (loaded == null)
-                    throw new InvalidDataException("Deserialized configuration was null.");
-
-                // Populate missing sub-objects if user JSON omitted them
-                loaded.General ??= new GeneralConfig();
-                loaded.Display ??= new DisplayConfig();
-                loaded.Battery ??= new BatteryConfig();
-                loaded.Session ??= new SessionConfig();
-                loaded.Tuning ??= new TuningConfig();
-                loaded.Tuning.FactoryDefaults ??= new();
-                loaded.Fans ??= new FanConfig();
-                loaded.Lighting ??= new LightingConfig();
-                loaded.Overlay ??= new OverlayConfig();
-                loaded.Games ??= new GamesConfig();
-                loaded.Games.Profiles ??= new();
-
-                loaded.Tuning.Quiet ??= new ModeTuningConfig();
-                loaded.Tuning.Eco ??= new ModeTuningConfig();
-                loaded.Tuning.Balanced ??= new ModeTuningConfig();
-                loaded.Tuning.Performance ??= new ModeTuningConfig();
-                loaded.Tuning.Turbo ??= new ModeTuningConfig();
-
-                loaded.Lighting.Keyboard ??= new KeyboardLightingConfig();
-                loaded.Lighting.Cover ??= new CoverLightingConfig();
-                loaded.Lighting.PowerModeColors ??= new();
-                loaded.Lighting.Devices ??= new();
-
-                loaded.Overlay.Slots ??= OverlayConfig.CreateDefaultSlots();
-
-                NormalizeModeTuning(loaded.Tuning.Quiet);
-                NormalizeModeTuning(loaded.Tuning.Eco);
-                NormalizeModeTuning(loaded.Tuning.Balanced);
-                NormalizeModeTuning(loaded.Tuning.Performance);
-                NormalizeModeTuning(loaded.Tuning.Turbo);
-                if (loaded.Tuning.FactoryDefaults is { Count: > 0 })
-                {
-                    foreach (var entry in loaded.Tuning.FactoryDefaults.Values)
-                        NormalizeModeTuning(entry);
-                }
-                // Drop retired root Tuning.CpuBoostMode; boost is per-mode only.
-                loaded.Tuning.AdditionalSettings?.Remove("CpuBoostMode");
-
-                Validate(loaded);
+                string json = AtomicJsonDocumentStore.ReadAllText(_configFilePath);
+                var loaded = Parse(json);
                 _persistedJson = json;
                 return loaded;
             }
@@ -448,6 +450,63 @@ namespace NitroController.Core.Configuration
             {
                 throw new InvalidOperationException($"Failed to load configuration file '{_configFilePath}': {ex.Message}", ex);
             }
+        }
+
+        /// <summary>Reads and validates configuration JSON the same way for the settings file and for imported files.</summary>
+        private static NitroControllerConfig Parse(string json)
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty(nameof(NitroControllerConfig.SchemaVersion), out var version) ||
+                !version.TryGetInt32(out int schemaVersion) || schemaVersion != NitroControllerConfig.CurrentSchemaVersion)
+                throw new InvalidDataException($"This build requires an explicit SchemaVersion {NitroControllerConfig.CurrentSchemaVersion}; existing files are not migrated.");
+            var loaded = JsonSerializer.Deserialize<NitroControllerConfig>(json, SerializerOptions);
+            if (loaded == null)
+                throw new InvalidDataException("Deserialized configuration was null.");
+
+            // Populate missing sub-objects if user JSON omitted them
+            loaded.General ??= new GeneralConfig();
+            loaded.General.AutomationRules ??= new();
+            loaded.Display ??= new DisplayConfig();
+            loaded.Display.PerMonitorRefreshRates ??= new();
+            loaded.Battery ??= new BatteryConfig();
+            loaded.Session ??= new SessionConfig();
+            loaded.Tuning ??= new TuningConfig();
+            loaded.Tuning.FactoryDefaults ??= new();
+            loaded.Fans ??= new FanConfig();
+            loaded.Lighting ??= new LightingConfig();
+            loaded.Overlay ??= new OverlayConfig();
+            loaded.Games ??= new GamesConfig();
+            loaded.Games.Profiles ??= new();
+
+            loaded.Tuning.Quiet ??= new ModeTuningConfig();
+            loaded.Tuning.Eco ??= new ModeTuningConfig();
+            loaded.Tuning.Balanced ??= new ModeTuningConfig();
+            loaded.Tuning.Performance ??= new ModeTuningConfig();
+            loaded.Tuning.Turbo ??= new ModeTuningConfig();
+
+            loaded.Lighting.Keyboard ??= new KeyboardLightingConfig();
+            loaded.Lighting.Cover ??= new CoverLightingConfig();
+            loaded.Lighting.PowerModeColors ??= new();
+            loaded.Lighting.Devices ??= new();
+
+            loaded.Overlay.Slots ??= OverlayConfig.CreateDefaultSlots();
+
+            NormalizeModeTuning(loaded.Tuning.Quiet);
+            NormalizeModeTuning(loaded.Tuning.Eco);
+            NormalizeModeTuning(loaded.Tuning.Balanced);
+            NormalizeModeTuning(loaded.Tuning.Performance);
+            NormalizeModeTuning(loaded.Tuning.Turbo);
+            if (loaded.Tuning.FactoryDefaults is { Count: > 0 })
+            {
+                foreach (var entry in loaded.Tuning.FactoryDefaults.Values)
+                    NormalizeModeTuning(entry);
+            }
+            // Drop retired root Tuning.CpuBoostMode; boost is per-mode only.
+            loaded.Tuning.AdditionalSettings?.Remove("CpuBoostMode");
+
+            Validate(loaded);
+            return loaded;
         }
 
         private static string SerializeForFile(NitroControllerConfig config)

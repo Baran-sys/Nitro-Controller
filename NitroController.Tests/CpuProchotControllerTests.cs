@@ -9,7 +9,8 @@ public class CpuProchotControllerTests
     {
         public bool IsInitialized => true;
         public ulong Target = (1UL << 45) | (100UL << 16) | (5UL << 24) | 0x1234;
-        public bool Supported = true, MismatchFirstWrite;
+        public bool Supported = true, MismatchFirstWrite, Writable = true;
+        public bool CanWriteMsr(uint address) => Writable;
         public List<ulong> Writes = new();
         public bool ReadMsr(uint address, out ulong value)
         {
@@ -84,5 +85,18 @@ public class CpuProchotControllerTests
         Assert.Contains("restored", status);
         Assert.AreEqual(original, backend.Target);
         Assert.HasCount(2, backend.Writes);
+    }
+
+    [TestMethod]
+    public void DriverThatOnlyReadsProchot_SaysSoWithoutWriting()
+    {
+        var backend = new Backend { Writable = false };
+        var control = new CpuProchotController(backend);
+        Assert.IsFalse(control.IsWritable);
+        Assert.IsFalse(control.TrySetOffset(10, out string status));
+        Assert.Contains("cannot change", status);
+        Assert.IsEmpty(backend.Writes);
+        Assert.IsTrue(control.TrySetOffset(5, out status), "The value already in place needs no write.");
+        Assert.AreEqual(5, control.Read()!.Value.OffsetCelsius);
     }
 }

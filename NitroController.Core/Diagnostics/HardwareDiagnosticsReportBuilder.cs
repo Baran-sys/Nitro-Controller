@@ -65,21 +65,27 @@ public static class HardwareDiagnosticsReportBuilder
         try
         {
             int? fwMux = hardware.GetGpuMuxMode();
-            var ddsStatus = hardware.GetDdsStatus();
+            // Any NVIDIA display query powers up a sleeping dGPU, so a report must not ask it anything.
+            bool gpuAwake = hardware.IsNvidiaGpuAwake();
+            var ddsStatus = gpuAwake ? hardware.GetDdsStatus() : null;
+            bool? ddsAvailable = gpuAwake ? hardware.IsDdsAvailable : null;
+            bool? ddsSupported = gpuAwake ? hardware.IsDdsSupported() : null;
             var caps = GpuModeCapabilityEvaluator.Evaluate(
                 isPending: false,
                 isSwitchInProgress: false,
                 isBiosDiscreteActive: hardware.IsBiosDiscreteGpuActive,
                 isBiosMuxSupported: fwMux is 0 or 1 or 2,
-                isDdsAvailable: hardware.IsDdsAvailable,
+                isDdsAvailable: ddsAvailable,
                 ddsStatus: ddsStatus,
-                wasDdsSupported: hardware.IsDdsSupported(),
+                wasDdsSupported: ddsSupported,
                 nvidiaDisplayDisabled: hardware.IsDiscreteGpuDisabled,
-                hasDdsBlockers: hardware.HasDdsBlockers());
+                hasDdsBlockers: gpuAwake && hardware.HasDdsBlockers());
             sb.AppendLine($"MUX Summary:     {caps.DiagnosticsSummary}");
             sb.AppendLine($"BIOS dGPU Only:  {hardware.IsBiosDiscreteGpuActive}");
             sb.AppendLine($"Firmware MUX:    {(fwMux.HasValue ? fwMux.Value.ToString() : "null (unsupported)")}");
-            sb.AppendLine($"NVIDIA DDS:      Available={hardware.IsDdsAvailable}, Supported={hardware.IsDdsSupported()}, ActiveMux={ddsStatus?.ActiveMux}");
+            sb.AppendLine(gpuAwake
+                ? $"NVIDIA DDS:      Available={ddsAvailable}, Supported={ddsSupported}, ActiveMux={ddsStatus?.ActiveMux}"
+                : "NVIDIA DDS:      Not queried (dGPU asleep or off)");
             sb.AppendLine($"dGPU Disabled:   {hardware.IsDiscreteGpuDisabled?.ToString() ?? "unknown"}");
         }
         catch (Exception ex) { sb.AppendLine($"GPU MUX:         Error ({ex.Message})"); }
