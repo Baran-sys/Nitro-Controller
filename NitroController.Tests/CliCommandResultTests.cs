@@ -183,6 +183,7 @@ public class CliCommandResultTests
                 cfg.Lighting.Keyboard.Brightness = 50;
                 cfg.Lighting.Cover.ColorHex = "#654321";
                 cfg.Tuning.Quiet.CpuPl1Watts = 33;
+                cfg.General.HardwareTuningEnabled = true;
             });
 
             vm.ReloadImportedSettings();
@@ -192,6 +193,7 @@ public class CliCommandResultTests
             Assert.AreEqual(!before.General.GlobalModeCycleHotkeyEnabled, vm.IsGlobalModeCycleHotkeyEnabled);
             Assert.AreEqual(0x55, NitroController.Frontend.Services.KeyboardHook.CustomModeKeyScanCode);
             Assert.AreEqual(33, vm.CustomQuietPl1);
+            Assert.AreEqual(vm.IsHardwareTuningEnabled, service.GetCurrent().General.HardwareTuningEnabled);
 
             vm.Dispose(); // Closing saves what the app shows.
             var after = service.GetCurrent();

@@ -134,6 +134,41 @@ public sealed class CoreServicesRegressionTests
     }
 
     [TestMethod]
+    public void Import_KeepsWhatWasMeasuredOnThisLaptop()
+    {
+        static Dictionary<string, ModeTuningConfig> Factory(int watts) =>
+            new[] { "Eco", "Quiet", "Balanced", "Performance", "Turbo" }.ToDictionary(name => name,
+                _ => new ModeTuningConfig { CpuPl1Watts = watts, CpuPl2Watts = watts + 10, TauSeconds = 28 });
+        var other = new ConfigurationService(Path.Combine(_dir, "other.json"));
+        other.Update(c =>
+        {
+            c.Tuning.FactoryDefaults = Factory(150);
+            c.Tuning.FactoryStaticCpuPl1Watts = 150;
+            c.Tuning.FactoryStaticCpuPl2Watts = 160;
+            c.Tuning.GpuBasePowerWatts = 175;
+            c.Tuning.Quiet.CpuPl1Watts = 33;
+        });
+        var fresh = new ConfigurationService(Path.Combine(_dir, "fresh.json"));
+        var tuning = fresh.ImportFromFile(Path.Combine(_dir, "other.json")).Tuning;
+        Assert.AreEqual(150, tuning.FactoryStaticCpuPl1Watts, "Nothing was measured here yet.");
+
+        var service = new ConfigurationService(Path.Combine(_dir, "nitro-controller.json"));
+        service.Update(c =>
+        {
+            c.Tuning.FactoryDefaults = Factory(45);
+            c.Tuning.FactoryStaticCpuPl1Watts = 45;
+            c.Tuning.FactoryStaticCpuPl2Watts = 55;
+            c.Tuning.GpuBasePowerWatts = 85;
+        });
+        service.ImportFromFile(Path.Combine(_dir, "other.json"));
+        tuning = service.Reload().Tuning;
+        Assert.AreEqual(45, tuning.FactoryDefaults["Turbo"].CpuPl1Watts);
+        Assert.AreEqual(45, tuning.FactoryStaticCpuPl1Watts);
+        Assert.AreEqual(85, tuning.GpuBasePowerWatts);
+        Assert.AreEqual(33, tuning.Quiet.CpuPl1Watts, "The preferences come from the file.");
+    }
+
+    [TestMethod]
     public void GpuThermalTarget_IsTriedAgain_WhenTheDriverIsNotReadyAfterWaking()
     {
         var notReady = new NitroController.Gpu.GpuThermalTargetResult(false, "not ready");

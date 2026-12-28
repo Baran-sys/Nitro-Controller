@@ -192,8 +192,31 @@ namespace NitroController.Core.Configuration
                 throw new InvalidOperationException($"Invalid configuration JSON format: {ex.Message}", ex);
             }
 
-            Save(imported);
+            lock (_gate)
+            {
+                KeepMeasuredValues(_currentConfig, imported);
+                Save(imported);
+            }
             return imported;
+        }
+
+        /// <summary>
+        /// What was measured on this laptop is not a preference. The values of the laptop the file came from would
+        /// become its factory limits, and since they look complete they would never be measured again.
+        /// </summary>
+        private static void KeepMeasuredValues(NitroControllerConfig own, NitroControllerConfig imported)
+        {
+            if (own.Tuning.HasFactoryDefaults)
+            {
+                imported.Tuning.FactoryDefaults = Clone(own).Tuning.FactoryDefaults;
+                imported.Tuning.FactoryStaticCpuPl1Watts = own.Tuning.FactoryStaticCpuPl1Watts;
+                imported.Tuning.FactoryStaticCpuPl2Watts = own.Tuning.FactoryStaticCpuPl2Watts;
+                imported.Tuning.FactoryProchotOffsetCelsius = own.Tuning.FactoryProchotOffsetCelsius;
+                imported.Tuning.FactoryProchotOffsetLocked = own.Tuning.FactoryProchotOffsetLocked;
+                imported.Tuning.FactoryTjMaxCelsius = own.Tuning.FactoryTjMaxCelsius;
+            }
+            imported.Tuning.GpuBasePowerWatts = own.Tuning.GpuBasePowerWatts ?? imported.Tuning.GpuBasePowerWatts;
+            imported.Fans.Calibration = Clone(own).Fans.Calibration ?? imported.Fans.Calibration;
         }
 
         /// <summary>

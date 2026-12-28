@@ -761,10 +761,11 @@ namespace NitroController.Frontend.ViewModels
 
         /// <summary>
         /// Shows everything the settings file now says. A value left as it was would be written over the imported one by
-        /// the next save, at the latest when the app closes. The tuning switch stays: limits of another laptop are not applied unasked.
+        /// the next save, at the latest when the app closes. The tuning switch stays as it is, also after a restart: limits of another laptop are not applied unasked.
         /// </summary>
         internal void ReloadImportedSettings()
         {
+            ConfigurationService.Instance.Update(cfg => cfg.General.HardwareTuningEnabled = IsHardwareTuningEnabled);
             _lightingDebouncer.Cancel(); // An edit still waiting to be saved belongs to the old settings.
             LoadCoverLightingSettings();
             LoadRgbSettings();
@@ -802,6 +803,8 @@ namespace NitroController.Frontend.ViewModels
                     IsBusy = true;
                     DiagnosticMessage = "Importing settings...";
                     await Task.Run(() => NitroController.Core.Configuration.ConfigurationService.Instance.ImportFromFile(ofd.FileName));
+                    bool tuningStaysOff = !IsHardwareTuningEnabled
+                        && ConfigurationService.Instance.GetCurrent().General.HardwareTuningEnabled;
                     ReloadImportedSettings();
                     _ = Task.Run(RefreshLcdOverdriveState);
                     OverlayBridge.StartIfNeeded();
@@ -809,7 +812,9 @@ namespace NitroController.Frontend.ViewModels
                     bool safeModeApplied = ApplyImportedSafeMode();
                     await RestoreSessionSettingsAsync("import");
                     DiagnosticMessage = safeModeApplied
-                        ? "Settings imported successfully."
+                        ? tuningStaysOff
+                            ? "Settings imported. Tuning stays off; check the limits before you turn it on."
+                            : "Settings imported successfully."
                         : LocalizationService.Translate("Anti-Cheat Safe Mode could not be changed because the fans are still in use. Set fans to Auto and try again.");
                 }
             }
