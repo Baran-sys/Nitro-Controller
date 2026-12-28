@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acer Nitro Fan Eğrisi ve 0 RPM Fan Ayarı</title>
+<meta name="description" content="Acer Nitro veya Predator'da NitroSense olmadan özel fan eğrisi ayarla, desteklenen modellerde boştayken fanları durdur.">
+<link rel="canonical" href="https://baran-sys.github.io/Nitro-Controller/tr/fan-egrisi/">
+<link rel="alternate" hreflang="en" href="https://baran-sys.github.io/Nitro-Controller/fan-curve/">
+<link rel="alternate" hreflang="tr" href="https://baran-sys.github.io/Nitro-Controller/tr/fan-egrisi/">
+<link rel="alternate" hreflang="x-default" href="https://baran-sys.github.io/Nitro-Controller/fan-curve/">
+<link rel="icon" href="../../favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="stylesheet" href="../../style.css">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0e1013" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Nitro-Controller">
+<meta property="og:title" content="Acer Nitro Fan Eğrisi ve 0 RPM Fan Ayarı">
+<meta property="og:description" content="Acer Nitro veya Predator'da NitroSense olmadan özel fan eğrisi ayarla, desteklenen modellerde boştayken fanları durdur.">
+<meta property="og:url" content="https://baran-sys.github.io/Nitro-Controller/tr/fan-egrisi/">
+<meta property="og:image" content="https://baran-sys.github.io/Nitro-Controller/images/social-card.png">
+<meta property="og:locale" content="tr_TR">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Nitro-Controller",
+      "item": "https://baran-sys.github.io/Nitro-Controller/tr/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Acer Nitro veya Predator'da fan eğrisi ayarlama",
+      "item": "https://baran-sys.github.io/Nitro-Controller/tr/fan-egrisi/"
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">İçeriğe geç</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../../tr/"><img src="../../images/logo-64.png" width="32" height="32" alt="">Nitro-Controller</a>
+    <nav>
+      <a href="../../tr/#features">Bütün özellikler</a>
+    </nav>
+    <a class="lang" href="../../fan-curve/" lang="en" hreflang="en">English</a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <article class="wrap guide">
+      <h1>Acer Nitro veya Predator'da fan eğrisi ayarlama</h1>
+      <p class="lead">Nitro-Controller'da her güç modunun CPU ve GPU fanı için ayrı eğrisi vardır. <a href="../../tr/#laptops">Desteklenen modellerde</a> fanlar boştayken tamamen durabilir.</p>
+      <div class="shot"><img src="../../images/fan-curve.webp" width="619" height="652" alt="Özel CPU fan eğrisi olan fan penceresi: fan 60 °C'ye kadar %0'da kalır, 94 °C'de %87'ye çıkar."></div>
+      <h2>Fan eğrisi ayarla</h2>
+      <ol>
+        <li><a href="../../tr/#install">Nitro-Controller'ı kur</a> ve yönetici olarak aç.</li>
+        <li><strong>Fanlar</strong> penceresini aç, değiştireceğin güç modunu seç ve <strong>Özel</strong>'e geç.</li>
+        <li>Hazır bir eğri seç (<strong>Sessiz</strong>, <strong>Dengeli</strong> veya <strong>Serin</strong>) ya da noktaları kendin sürükle. Grafiğe çift tıklamak nokta ekler, noktaya sağ tıklamak siler.</li>
+        <li><strong>Eğriyi Test Et</strong> ile 10 saniye dinle, beğenirsen <strong>Uygula</strong>'ya bas.</li>
+      </ol>
+      <p><strong>Fanları Kalibre Et</strong>'i bir kez çalıştır. Fanlarının gerçek hızını ölçer, böylece eğrideki hızlar laptobuna uyar.</p>
+      <h2>0 RPM'i aç</h2>
+      <ol>
+        <li>Laptobunun ve EC sürümünün <a href="../../tr/#laptops">desteklenen modeller listesinde</a> olduğuna bak.</li>
+        <li><strong>Fanlar</strong>'da <strong>Özel</strong>'i seç ve <strong>Fanları Kalibre Et</strong>'i çalıştır. Doğrudan fan kontrolünü açan test de bunun içindedir.</li>
+        <li><strong>Boşta Çalışma ve Ses</strong> altında <strong>Boşta Fan Davranışı</strong>'nı <strong>0 RPM (Fan Durdur)</strong> yap ve <strong>Uygula</strong>'ya bas.</li>
+      </ol>
+      <p>İki fan da CPU yaklaşık 61 °C, GPU 54 °C ve altındayken durabilir. CPU 65 °C'ye veya GPU 58 °C'ye gelince yeniden döner.</p>
+      <h2>Acer'ın ayarında fanlar neden durmuyor?</h2>
+      <p>Örneğin EC 2.12'li AN515-58'de CPU fanı Dengeli modda 45 °C'de çalışmaya başlar ve ancak CPU 32 °C'ye inince durur. Normal kullanımda laptop neredeyse hiç bu kadar soğumaz, bu yüzden fan 1.800 RPM veya üstünde dönmeye devam eder.</p>
+      <h2>Fanlar yine de dönüyorsa</h2>
+      <ul>
+        <li>Fanlar penceresindeki <strong>Etkin Kural</strong> satırına bak, fanların neden döndüğünü yazar.</li>
+        <li>Eğrin boştaki sıcaklıklarda %0'a inmeli.</li>
+        <li>Anti-Cheat Güvenli Modu doğrudan fan kontrolünü, onunla birlikte 0 RPM'i de kapatır.</li>
+      </ul>
+      <h2>Laptop ısınırsa ne olur?</h2>
+      <p>CPU 95 °C'ye veya GPU 87 °C'ye gelirse eğrin ne olursa olsun iki fan da tam hıza çıkar. Uygulama yanıt vermezse ayrı bir yardımcı program fanları Acer'ın otomatik kontrolüne geri verir. Uykuda ve uygulamayı kapatınca da aynısı olur.</p>
+      <p class="actions"><a class="button" href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">Son sürümü indir</a> <span class="small">Ücretsiz ve açık kaynaklı, Windows 10 ve 11 için.</span></p>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/Baran-sys/Nitro-Controller">GitHub</a> · <a href="https://github.com/Baran-sys/Nitro-Controller/issues">Sorun bildir</a> · <a href="https://github.com/Baran-sys/Nitro-Controller/blob/main/LICENSE">MIT lisansı</a></p>
+    <p>Nitro-Controller, Hammad Ahmed'in <a href="https://github.com/hammadzaigham/PreySense">PreySense</a> projesinin bir çatalı olarak başladı ve artık ayrı geliştiriliyor.</p>
+    <p>Acer, Nitro, Predator, NitroSense ve PredatorSense, Acer'ın ticari markalarıdır. Bu sayfada çerez ve izleyici yoktur.</p>
+  </div>
+</footer>
+</body>
+</html>
