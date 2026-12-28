@@ -277,6 +277,11 @@ public class FanTransitionSmoothingTests
 
         Assert.Contains("mode:0", hw.Calls);
         Assert.IsFalse(hw.Calls.Exists(c => c.StartsWith("speed:")), "A hot laptop must not be slowed down first.");
+        Assert.AreEqual(FanOverrideReason.Auto, vm.ActiveFanOverrideReason, "The window must not keep the curve's last rule.");
+
+        SetRunningProfile(vm, CreateCurveProfile(FanControlMode.Max, rampUp: 0, rampDown: 0));
+        InvokeProcess(vm, MakeTelemetry(cpuTemp, gpuTemp, 4900, 4700));
+        Assert.AreEqual(FanOverrideReason.Max, vm.ActiveFanOverrideReason);
     }
 
     [TestMethod]
