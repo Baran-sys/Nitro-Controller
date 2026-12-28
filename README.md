@@ -36,15 +36,14 @@
 
 ---
 
-## What's New in v3.7.2
+## What's New in v3.7.3
 
 > [!TIP]
-> **Upgrading from PreySense?** Your settings (`preysense.json`), fan curves, startup task, and auto-updates carry over automatically.
+> **Upgrading from PreySense?** Your settings (`preysense.json`), fan curves, and startup task carry over automatically. Versions up to 3.6.4 cannot install this update by themselves: download `NitroController.exe` and put it in the same folder.
 
-- **Fan fixes**: fan control no longer stops after saving a curve, and the fan level stays steady at a steady temperature.
-- **Automation rules in the app**: change the mode, fans, refresh rate, or keyboard light by power source, external display, time, or running app. Switch on **Show Advanced Settings** to see them.
-- **New commands**: `--safe-mode`, `--exit`, and `--status --json` for scripts.
-- **More translated texts, keyboard and screen reader support** in the app's windows.
+- **Safer fans**: the fan watchdog now also returns the fans to Auto when Windows ends Nitro-Controller together with the app it was opened from.
+- **From 3.7.2: automation rules in the app**: change the mode, fans, refresh rate, or keyboard light by power source, external display, time, or running app. Switch on **Show Advanced Settings** to see them.
+- **From 3.7.2: new commands**: `--safe-mode`, `--exit`, and `--status --json` for scripts.
 
 See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/latest) for the full list.
 
