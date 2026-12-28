@@ -197,8 +197,13 @@ namespace NitroController.Frontend.ViewModels
 
         private byte? _prePowerLossAcMode;
 
-        private void ApplyPowerSourceTransition(PowerSourceKind source)
+        internal void ApplyPowerSourceTransition(PowerSourceKind source)
         {
+            if (_isRestoringSession)
+            {
+                _powerSourceDuringRestore = source;
+                return;
+            }
             bool? previousAcState = _lastAcState;
             bool onAc = UpdatePowerSourceState(source);
             if (source == PowerSourceKind.Unknown)

@@ -192,7 +192,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsAutoDowngradeOnPowerLossEnabledChanged(bool value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Battery.AutoDowngradeOnPowerLoss = value);
@@ -300,7 +300,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsWindowPinnedChanged(bool value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.WindowPinned = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             DiagnosticMessage = LocalizationService.Translate(value ? "Window pinned open." : "Window auto-hide restored.");
         }
@@ -308,21 +308,21 @@ namespace NitroController.Frontend.ViewModels
         partial void OnIsWinKeyLockedChanged(bool value)
         {
             Services.KeyboardHook.WinKeyLocked = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             DiagnosticMessage = LocalizationService.Translate(value ? "Windows key locked." : "Windows key unlocked.");
         }
 
         partial void OnIsGlobalHotkeyEnabledChanged(bool value)
         {
             Services.KeyboardHook.GlobalToggleShortcutEnabled = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.GlobalToggleShortcutEnabled = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
         partial void OnIsLockKeyOsdEnabledChanged(bool value)
         {
             Services.KeyboardHook.LockKeyOsdEnabled = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.LockKeyOsdEnabled = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
@@ -330,7 +330,7 @@ namespace NitroController.Frontend.ViewModels
         {
             if (App.MediaSession is not null)
                 App.MediaSession.Enabled = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.MediaFlyoutEnabled = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
@@ -338,7 +338,7 @@ namespace NitroController.Frontend.ViewModels
         {
             if (App.MediaSession is not null)
                 App.MediaSession.AutoShowOnTrackChange = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.MediaFlyoutAutoShowOnTrackChange = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
@@ -531,7 +531,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnSelectedModeToastPositionChanged(string value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             string cfgVal = ModeToastLabelToConfig(value);
             try
             {
@@ -542,7 +542,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnSelectedModeToastDurationChanged(string value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             int ms = ModeToastDurationLabelToMs(value);
             try
             {
@@ -562,7 +562,7 @@ namespace NitroController.Frontend.ViewModels
         partial void OnIsAdaptiveIdlePollingEnabledChanged(bool value)
         {
             NitroController.Core.Services.TelemetryCoordinator.AdaptiveIdlePollingEnabled = value;
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.AdaptiveIdlePolling = value);
@@ -574,7 +574,7 @@ namespace NitroController.Frontend.ViewModels
         partial void OnIsKeepAwakeEnabledChanged(bool value)
         {
             NitroController.Battery.KeepAwakeController.SetUserKeepAwake(value);
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.KeepAwakeEnabled = value);
@@ -585,7 +585,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsShowCpuTempInTrayEnabledChanged(bool value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.ShowCpuTempInTray = value);
@@ -597,7 +597,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsModeFlashEnabledChanged(bool value)
         {
-            if (_disposed || _isRestoringSession) return;
+            if (_disposed) return;
             try
             {
                 NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.ModeFlashEnabled = value);

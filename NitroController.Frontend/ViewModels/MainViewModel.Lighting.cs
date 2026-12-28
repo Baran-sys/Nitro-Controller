@@ -64,7 +64,7 @@ namespace NitroController.Frontend.ViewModels
 
         partial void OnIsKeyboardLightingOffChanged(bool value)
         {
-            if (_disposed || _isRestoringSession || _suppressKeyboardOffChanged) return;
+            if (_disposed || _suppressKeyboardOffChanged) return;
             if (!value) _isBatteryLightingSuppressed = false;
             try
             {
@@ -789,17 +789,19 @@ namespace NitroController.Frontend.ViewModels
 
         private void ScheduleKeyboardLightingCommit()
         {
-            if (_disposed || _isRestoringSession || _isLoadingLighting || _isApplyingLighting)
+            if (_disposed || _isLoadingLighting || _isApplyingLighting)
                 return;
             _pendingKeyboardLighting = true;
+            if (_isRestoringSession) return; // FinishRestoredSession sends it.
             _lightingDebouncer.Debounce(FlushLightingCommits);
         }
 
         private void ScheduleCoverLightingCommit()
         {
-            if (_disposed || _isRestoringSession || _isLoadingLighting || _isApplyingLighting)
+            if (_disposed || _isLoadingLighting || _isApplyingLighting)
                 return;
             _pendingCoverLighting = true;
+            if (_isRestoringSession) return;
             _lightingDebouncer.Debounce(FlushLightingCommits);
         }
 

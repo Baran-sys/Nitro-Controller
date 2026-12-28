@@ -418,7 +418,8 @@ public partial class MainViewModel
             NotifyModeSelectionsChanged();
             await RestoreFansAfterTuningAsync(applyGpuLimits || modeSelected, modeBefore);
             bool boostOk = await ApplyCpuBoostForModeAsync(mode);
-            if (persist)
+            // Turned off meanwhile: the switch has already cleared the saved limits.
+            if (persist && IsHardwareTuningEnabled)
             {
                 int boost = CpuBoostModeForMode(mode);
                 bool saveCpu = persistApplySwitches && applyCpuLimits;
@@ -468,7 +469,23 @@ public partial class MainViewModel
             try { ActivePowerMode = await Task.Run(() => _hw.CurrentPowerMode); UpdateModeName(ActivePowerMode); NotifyModeSelectionsChanged(); await RestoreFansAfterTuningAsync(applyGpuLimits, modeBefore); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             return false;
         }
-        finally { IsBusy = false; ExitModeSwitchGate(); }
+        finally
+        {
+            IsBusy = false;
+            ExitModeSwitchGate();
+            // The switch found nothing to undo yet when it was turned off before these limits were written.
+            if (!IsHardwareTuningEnabled) await ReleaseTuningAppliedWhileTurningOffAsync();
+        }
+    }
+
+    private async Task ReleaseTuningAppliedWhileTurningOffAsync()
+    {
+        await Task.Run(() =>
+        {
+            if (IsGpuClockTuningAvailable) Gpu.NvidiaGpuControl.Shared.ResetClocks();
+            if (!IsGpuProfileTuningAvailable) Gpu.NvidiaGpuControl.Shared.ResetGpuClockCeiling();
+        });
+        await RestoreStaticCpuLimitsAfterDisableAsync();
     }
 
     /// <summary>

@@ -49,6 +49,12 @@ public class CliCommandResultTests
             LiveBatteryLimit = limitMode;
             return true;
         }
+        public ManualResetEventSlim? HoldPowerSource;
+        PowerSourceKind IHardwareService.GetPowerSource()
+        {
+            HoldPowerSource?.Wait(TimeSpan.FromSeconds(5));
+            return PowerSourceKind.Ac;
+        }
         bool IHardwareService.SetTemporaryBatteryChargeLimit(int limitMode) { LiveBatteryLimit = limitMode; return true; }
     }
 
@@ -139,6 +145,41 @@ public class CliCommandResultTests
         {
             Assert.IsTrue(FanCurveStorage.Save(0x00, quiet) && FanCurveStorage.Save(0x04, performance), "Later tests need the old fan settings back.");
         }
+    });
+
+    [TestMethod]
+    public void ChangesDuringARestore_AreNotLost() => RunWithDispatcher(async () =>
+    {
+        var service = ConfigurationService.Instance;
+        var before = service.GetCurrent();
+        try
+        {
+            var hw = new SwitchableHardware();
+            var vm = new MainViewModel(hw);
+            await Task.Delay(100);
+            using var hold = new ManualResetEventSlim();
+            hw.HoldPowerSource = hold;
+            vm.PrimaryDisplayExternalProvider = () => false;
+            var restore = vm.RestoreSessionSettingsAsync("import");
+            await Task.Delay(50);
+
+            vm.IsWindowPinned = !before.General.WindowPinned;
+            vm.ToggleAutoRefreshRate();
+            vm.IsKeyboardLightingOff = !before.Lighting.Keyboard.IsOff;
+            vm.ApplyPowerSourceTransition(PowerSourceKind.Battery);
+            hold.Set();
+            await restore;
+            // Also wait for the refresh rate change, which would keep its lease when this test's dispatcher ends first.
+            for (int i = 0; i < 200 && (vm.IsAcConnected || (vm.IsAutoRefreshRateEnabled && vm.CurrentRefreshRate != 60)); i++) await Task.Delay(10);
+            await Task.Delay(100);
+
+            var after = service.GetCurrent();
+            Assert.AreEqual(!before.General.WindowPinned, after.General.WindowPinned);
+            Assert.AreEqual(!before.Display.AutoRefreshRate, after.Display.AutoRefreshRate);
+            Assert.AreEqual(!before.Lighting.Keyboard.IsOff, after.Lighting.Keyboard.IsOff);
+            Assert.IsFalse(vm.IsAcConnected, "The charger was unplugged meanwhile.");
+        }
+        finally { service.Save(before); }
     });
 
     [TestMethod]
