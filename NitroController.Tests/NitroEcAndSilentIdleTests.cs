@@ -881,10 +881,15 @@ public class NitroEcAndSilentIdleTests
                     Summary: "Direct-EC 100-step PWM verified (ANV16-71 EC 1.08, 0 RPM supported).",
                     DetailedReport: "OK"));
 
+            ConfigurationService.Instance.Update(c => c.Fans.Calibration =
+                new FanCalibrationData { CalibratedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc) });
             using var vm = new MainViewModel(hw);
+            DateTime before = DateTime.UtcNow;
             var result = await vm.RunFanCalibrationAsync();
 
             Assert.IsTrue(result.Success, result.Message);
+            Assert.IsGreaterThanOrEqualTo(before, ConfigurationService.Instance.GetCurrent().Fans.Calibration!.CalibratedAtUtc!.Value,
+                "The date must be that of this calibration, not of the one before it.");
             Assert.AreEqual(1, hw.VerifyCalls);
             Assert.AreEqual(0, hw.WmiSetSpeedCalls, "Successful Direct-EC verification must skip slow WMI step sweep.");
             Assert.IsTrue(vm.IsDirectEcFanControlSupported);

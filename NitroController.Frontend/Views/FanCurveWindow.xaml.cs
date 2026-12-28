@@ -227,8 +227,9 @@ public partial class FanCurveWindow : Window
         if (cal is not { IsCalibrated: true })
             return LocalizationService.Translate("Not calibrated - click Calibrate Fans");
 
-        string stamp = cal.CalibratedAtUtc.HasValue
-            ? cal.CalibratedAtUtc.Value.ToLocalTime().ToString("g")
+        // Direct-EC calibrations saved by versions up to 3.7.2 can hold the empty date.
+        string stamp = cal.CalibratedAtUtc is { } calibratedAt && calibratedAt > DateTime.MinValue
+            ? calibratedAt.ToLocalTime().ToString("g")
             : LocalizationService.Translate("calibrated");
         string baseText = LocalizationService.Format(
             "Calibrated ({0}): {1}, {2}",

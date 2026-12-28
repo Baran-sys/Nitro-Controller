@@ -1432,6 +1432,9 @@ public class FanCalibrationAndModelTests
         cal.ManualZeroGpuRpm = 1790;
         string manualZeroText = NitroController.Frontend.Views.FanCurveWindow.FormatCalibrationStatusSummary(cal);
         Assert.Contains("Idle: Manual 0% (~1800/1790 RPM)", manualZeroText);
+
+        cal.CalibratedAtUtc = DateTime.MinValue;
+        Assert.DoesNotContain("0001", NitroController.Frontend.Views.FanCurveWindow.FormatCalibrationStatusSummary(cal));
     }
 
     [TestMethod]
