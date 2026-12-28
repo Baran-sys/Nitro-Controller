@@ -183,7 +183,7 @@ public sealed class FanGuardHost : IDisposable
         {
             _cts?.Dispose();
             _cts = new CancellationTokenSource();
-            _server = new NamedPipeServerStream(_pipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            _server = CreatePipe(_pipeName);
             _childProcess = StartProcess(exe, $"--fanguard {Environment.ProcessId} {_pipeName}");
 
             if (_childProcess is null)
@@ -204,6 +204,17 @@ public sealed class FanGuardHost : IDisposable
             AppLogger.Log($"[FanGuard] Could not start watchdog: {ex.Message}");
             CleanupChildLocked();
             return false;
+        }
+    }
+
+    /// <summary>Windows can hold the pipe of the previous child for a moment after it was closed.</summary>
+    private static NamedPipeServerStream CreatePipe(string name)
+    {
+        const int maxAttempts = 10;
+        for (int attempt = 1; ; attempt++)
+        {
+            try { return new NamedPipeServerStream(name, PipeDirection.Out, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous); }
+            catch (IOException) when (attempt < maxAttempts) { Thread.Sleep(20); }
         }
     }
 

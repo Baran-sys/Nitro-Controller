@@ -32,8 +32,9 @@ public class FanTextTranslationTests
         vm.RefreshLocalizedText();
         string automation = vm.AutomationStatusSummary;
         string modeKey = vm.ModeKeyBindingSummary;
-        var raised = new List<string?>();
-        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        // The view model also raises changes from background work.
+        var raised = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+        vm.PropertyChanged += (_, e) => raised.Enqueue(e.PropertyName);
         LocalizationService.SetLanguage("tr-TR", persist: false);
         vm.RefreshLocalizedText();
         CollectionAssert.IsSubsetOf(new[] { nameof(vm.OneTimeFullChargeActionText), nameof(vm.LearnModeKeyActionText),
