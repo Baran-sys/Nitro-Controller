@@ -759,6 +759,31 @@ namespace NitroController.Frontend.ViewModels
             await Services.UpdateCheckService.CheckForUpdatesAsync(isManualCheck: true);
         }
 
+        /// <summary>
+        /// Shows everything the settings file now says. A value left as it was would be written over the imported one by
+        /// the next save, at the latest when the app closes. The tuning switch stays: limits of another laptop are not applied unasked.
+        /// </summary>
+        internal void ReloadImportedSettings()
+        {
+            _lightingDebouncer.Cancel(); // An edit still waiting to be saved belongs to the old settings.
+            LoadCoverLightingSettings();
+            LoadRgbSettings();
+            LoadSelectedLightingDevice();
+            LoadTuningProfilesFromJson();
+            LoadSessionPreferences();
+            ReloadGameProfiles();
+            var general = ConfigurationService.Instance.GetCurrent().General;
+            LocalizationService.SetLanguage(general.Language);
+            LoadModeKeyBinding(general);
+            IsAutomationEnabled = general.AutomationEnabled;
+            _automationEngine.ResetState();
+            RefreshAutomationStatusSummary(general.AutomationRules?.Count ?? 0);
+            InitializeGHelperFeatures();
+            OnPropertyChanged(nameof(IsGlobalModeCycleHotkeyEnabled));
+            OnPropertyChanged(nameof(SelectedHibernateAfterBatteryOption));
+            OnPropertyChanged(nameof(SelectedBatteryBacklightTimeoutOption));
+        }
+
         [RelayCommand]
         public async Task ImportSettingsAsync()
         {
@@ -777,7 +802,8 @@ namespace NitroController.Frontend.ViewModels
                     IsBusy = true;
                     DiagnosticMessage = "Importing settings...";
                     await Task.Run(() => NitroController.Core.Configuration.ConfigurationService.Instance.ImportFromFile(ofd.FileName));
-                    LoadSessionPreferences();
+                    ReloadImportedSettings();
+                    OverlayBridge.StartIfNeeded();
                     // Before anything is restored, so an imported Safe Mode closes the drivers first.
                     bool safeModeApplied = ApplyImportedSafeMode();
                     await RestoreSessionSettingsAsync("import");

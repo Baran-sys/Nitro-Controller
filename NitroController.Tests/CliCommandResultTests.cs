@@ -163,6 +163,52 @@ public class CliCommandResultTests
     });
 
     [TestMethod]
+    public void ImportedSettings_AreNotOverwrittenByTheOldOnes() => RunWithDispatcher(async () =>
+    {
+        var service = ConfigurationService.Instance;
+        var before = service.GetCurrent();
+        try
+        {
+            var vm = new MainViewModel(new SwitchableHardware());
+            vm.InitializeGameMode();
+            await Task.Yield();
+            service.Update(cfg =>
+            {
+                cfg.Games = new() { Enabled = false, Profiles = [new GameProfile { ExecutablePath = @"C:\Games\imported.exe", PowerMode = 4 }] };
+                cfg.General.AutomationEnabled = true;
+                cfg.General.AutomationRules = [];
+                cfg.General.CustomModeKeyScanCode = 0x55;
+                cfg.General.GlobalModeCycleHotkeyEnabled = !before.General.GlobalModeCycleHotkeyEnabled;
+                cfg.Lighting.Keyboard.Zone1ColorHex = "#123456";
+                cfg.Lighting.Keyboard.Brightness = 50;
+                cfg.Lighting.Cover.ColorHex = "#654321";
+                cfg.Tuning.Quiet.CpuPl1Watts = 33;
+            });
+
+            vm.ReloadImportedSettings();
+
+            Assert.AreEqual(@"C:\Games\imported.exe", vm.GameProfiles.Single().ExecutablePath);
+            Assert.IsTrue(vm.IsAutomationEnabled);
+            Assert.AreEqual(!before.General.GlobalModeCycleHotkeyEnabled, vm.IsGlobalModeCycleHotkeyEnabled);
+            Assert.AreEqual(0x55, NitroController.Frontend.Services.KeyboardHook.CustomModeKeyScanCode);
+            Assert.AreEqual(33, vm.CustomQuietPl1);
+
+            vm.Dispose(); // Closing saves what the app shows.
+            var after = service.GetCurrent();
+            Assert.AreEqual("#123456", after.Lighting.Keyboard.Zone1ColorHex);
+            Assert.AreEqual(50, after.Lighting.Keyboard.Brightness);
+            Assert.AreEqual("#654321", after.Lighting.Cover.ColorHex);
+            Assert.HasCount(1, after.Games!.Profiles);
+        }
+        finally
+        {
+            service.Save(before);
+            NitroController.Frontend.Services.KeyboardHook.CustomModeKeyScanCode = before.General.CustomModeKeyScanCode;
+            NitroController.Frontend.Services.KeyboardHook.GlobalModeCycleHotkeyEnabled = before.General.GlobalModeCycleHotkeyEnabled;
+        }
+    });
+
+    [TestMethod]
     public void Exit_AnswersFirst_ThenClosesTheApp() => RunWithDispatcher(async () =>
     {
         var vm = new MainViewModel(new SwitchableHardware());
