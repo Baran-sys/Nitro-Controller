@@ -65,6 +65,7 @@ public sealed class WpfFanCurveControl : FrameworkElement
     public event EventHandler? Edited;
     public event EventHandler? SelectionChanged;
     public event EventHandler<(int Celsius, int Duty)>? PointAddRequested;
+    public event EventHandler<int>? PointRemoveRequested;
 
     private bool _editingPoint, _dragging;
     private Point _dragOrigin;
@@ -383,7 +384,12 @@ public sealed class WpfFanCurveControl : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (!IsEnabled || !BeginPointEdit(e.GetPosition(this))) return;
+        if (!IsEnabled) return;
+        if (!BeginPointEdit(e.GetPosition(this)))
+        {
+            if (e.ClickCount == 2) e.Handled = RequestPoint(e.GetPosition(this));
+            return;
+        }
         Focus(); CaptureMouse(); e.Handled = true;
     }
 
@@ -406,18 +412,23 @@ public sealed class WpfFanCurveControl : FrameworkElement
         base.OnMouseRightButtonDown(e);
         if (!IsEnabled || _editingPoint || IsMouseCaptured) return;
         Point p = e.GetPosition(this);
-        if (!Plot.Contains(p)) return;
         int hit = HitPoint(p);
         if (hit >= 0)
         {
-            SelectedIndex = hit;
+            Focus();
+            PointRemoveRequested?.Invoke(this, hit);
             e.Handled = true;
             return;
         }
-        if (PointCount >= FanCurveProfile.StageCount - 1) return;
+        e.Handled = RequestPoint(p);
+    }
+
+    private bool RequestPoint(Point p)
+    {
+        if (!Plot.Contains(p) || PointCount >= FanCurveProfile.StageCount - 1) return false;
         Focus();
         PointAddRequested?.Invoke(this, (XToCelsius(p.X), YToDuty(p.Y)));
-        e.Handled = true;
+        return true;
     }
 
     protected override void OnLostMouseCapture(MouseEventArgs e)
@@ -438,6 +449,11 @@ public sealed class WpfFanCurveControl : FrameworkElement
         if (PointCount == 0 || _editingPoint) return;
         if (e.Key == Key.Left) SelectedIndex = SelectedIndex < 0 ? 0 : Math.Max(0, SelectedIndex - 1);
         else if (e.Key == Key.Right) SelectedIndex = SelectedIndex < 0 ? 0 : Math.Min(PointCount - 1, SelectedIndex + 1);
+        else if (e.Key == Key.Delete)
+        {
+            if (SelectedIndex < 0) return;
+            PointRemoveRequested?.Invoke(this, SelectedIndex);
+        }
         else if (e.Key is Key.Up or Key.Down)
         {
             if (SelectedIndex < 0) return;

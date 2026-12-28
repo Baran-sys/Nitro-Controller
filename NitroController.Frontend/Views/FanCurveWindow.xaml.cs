@@ -53,6 +53,7 @@ public partial class FanCurveWindow : Window
         Curve.Edited += (_, _) => OnCurveEdited();
         Curve.SelectionChanged += (_, _) => SyncSelectedStage();
         Curve.PointAddRequested += (_, pt) => OnPointAddRequested(pt.Celsius, pt.Duty);
+        Curve.PointRemoveRequested += (_, index) => OnPointRemoveRequested(index);
         UpdateEditor();
         UpdateCalibrationStatus();
         ConstrainWindowHeight();
@@ -631,6 +632,20 @@ public partial class FanCurveWindow : Window
         SyncCurve();
         Curve.SelectedIndex = insertedVisible;
         SaveDraft();
+    }
+
+    private void OnPointRemoveRequested(int index)
+    {
+        if (_loading || _applying || CustomOption.IsChecked != true) return;
+
+        var cal = GetActiveCalibration();
+        EnsureActivePointsInitialized(cal);
+        if (!_profile.TryRemovePoint(_gpu, index, cal)) return;
+
+        Curve.SelectedIndex = -1;
+        SyncCurve();
+        SaveDraft();
+        SyncPresetSelection();
     }
 
     private FanStage? SelectedStage

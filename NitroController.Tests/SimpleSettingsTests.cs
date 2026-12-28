@@ -108,6 +108,13 @@ public sealed class SimpleSettingsTests
                 auto.IsChecked = true;
                 CollectionAssert.AreEqual(own, curve.Temperatures.ToArray(), "The user's own curve must come back.");
                 Assert.IsFalse(cool.IsChecked);
+
+                custom.IsChecked = true;
+                curve.SelectedIndex = 1;
+                curve.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(window)!, 0, System.Windows.Input.Key.Delete) { RoutedEvent = UIElement.KeyDownEvent });
+                CollectionAssert.AreEqual(own.Where((_, i) => i != 1).ToArray(), curve.Temperatures.ToArray(), "Delete removes the selected point.");
+                Assert.AreEqual(-1, curve.SelectedIndex);
             }
             finally { window.Close(); }
         });

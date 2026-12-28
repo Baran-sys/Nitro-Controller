@@ -256,6 +256,18 @@ public sealed class FanCurveProfile
         return true;
     }
 
+    /// <summary>A curve needs a cool and a hot end, so the last two points stay.</summary>
+    public const int MinimumPoints = 2;
+
+    public bool TryRemovePoint(bool gpu, int index, FanCalibrationData? calibration)
+    {
+        var pts = gpu ? GpuPoints : CpuPoints;
+        if (pts.Count <= MinimumPoints || index < 0 || index >= pts.Count) return false;
+        pts.RemoveAt(index);
+        SyncStagesFromPoints(calibration);
+        return true;
+    }
+
     public void SyncStagesFromPoints(FanCalibrationData? calibration = null)
     {
         if (Stages == null || Stages.Length < StageCount)
