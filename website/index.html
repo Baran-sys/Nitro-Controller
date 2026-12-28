@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nitro-Controller: NitroSense Alternative &amp; Acer Fan Control</title>
-<meta name="description" content="Free, open-source NitroSense alternative for Windows. Fan curves, power modes, GPU mode and keyboard light on Acer Nitro and Predator. 0 RPM fans on the AN515-58.">
+<meta name="description" content="Free, open-source NitroSense alternative for Windows. Fan curves, power modes, GPU mode and keyboard light on Acer Nitro and Predator. 0 RPM fans on supported models.">
 <link rel="canonical" href="https://baran-sys.github.io/Nitro-Controller/">
 <link rel="alternate" hreflang="en" href="https://baran-sys.github.io/Nitro-Controller/">
 <link rel="alternate" hreflang="tr" href="https://baran-sys.github.io/Nitro-Controller/tr/">
@@ -35,7 +35,7 @@
       "@type": "SoftwareApplication",
       "@id": "https://baran-sys.github.io/Nitro-Controller/#app",
       "name": "Nitro-Controller",
-      "description": "Free, open-source NitroSense alternative for Windows. Fan curves, power modes, GPU mode and keyboard light on Acer Nitro and Predator. 0 RPM fans on the AN515-58.",
+      "description": "Free, open-source NitroSense alternative for Windows. Fan curves, power modes, GPU mode and keyboard light on Acer Nitro and Predator. 0 RPM fans on supported models.",
       "url": "https://baran-sys.github.io/Nitro-Controller/",
       "image": "https://baran-sys.github.io/Nitro-Controller/images/logo-256.png",
       "screenshot": "https://baran-sys.github.io/Nitro-Controller/images/dashboard.webp",
@@ -62,58 +62,18 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "Is there an open-source alternative to NitroSense or PredatorSense?",
+          "name": "Why do the fans on my Nitro never stop?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Nitro-Controller is a free, MIT-licensed Windows app. It covers power modes, fan control, keyboard light, the battery charge limit and GPU modes, depending on what your laptop's firmware offers."
+            "text": "Acer's factory settings rarely let them. On the AN515-58 with EC 2.12, for example, the CPU fan starts at 45 °C in Balanced mode and stops only after the CPU cools to 32 °C. In normal use it almost never gets that cool, so the fan keeps running at 1,800 RPM or more."
           }
         },
         {
           "@type": "Question",
-          "name": "Can I set a custom fan curve on an Acer Nitro 5?",
+          "name": "How do I turn on 0 RPM?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Yes. Each power mode has its own curve for the CPU fan and the GPU fan. This is tested on the Nitro 5 AN515-58."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Why do the fans on my Nitro AN515-58 never stop?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "In the factory Balanced mode of EC 2.12, the CPU fan starts at 45 °C and stops only after the CPU cools to 32 °C. In normal use it almost never gets that cool, so the fan keeps running at 1,800 RPM or more."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "How do I get 0 RPM fans on the Nitro AN515-58?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Open Fans, choose Custom and run Calibrate Fans. Then set Idle Fan Behavior to \"0 RPM (Fan Stop)\" under Idle & Noise and press Apply. The fans stop while the laptop is cool and start again as it warms up. If it gets too hot, the app overrides your settings and speeds them up. In sleep and when you close the app, the fans go back to Acer's automatic mode. This is confirmed on EC 2.12."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Can I limit battery charging to 80%?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Yes, if your laptop's firmware supports it. Acer's firmware offers only 80% or 100%, nothing in between."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Why does Windows SmartScreen warn me?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Because the exe is not code-signed. Download it only from the GitHub releases page and compare its SHA-256 checksum with the one published there."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Is it safe with anti-cheat?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "No tool can promise that. Turn on Anti-Cheat Safe Mode before you play protected games. It unloads the kernel drivers the app uses."
+            "text": "On a supported model, open Fans, choose Custom and run Calibrate Fans. Then set Idle Fan Behavior to \"0 RPM (Fan Stop)\" under Idle & Noise and press Apply. The fans stop while the laptop is cool and start again as it warms up. If it gets too hot, the app overrides your settings and speeds them up. In sleep and when you close the app, the fans go back to Acer's automatic mode."
           }
         },
         {
@@ -122,22 +82,6 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "No, there is no telemetry. The app contacts GitHub to look for a new version when it starts, and to download the PawnIO driver if you choose to install it."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Does it work on Linux?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "No. It runs on 64-bit Windows 10 and 11 only."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Is this an official Acer app?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "No. It is an independent project, not affiliated with Acer."
           }
         }
       ]
@@ -167,7 +111,7 @@
   <div class="wrap intro">
     <div>
       <h1>Control your Acer Nitro or Predator without NitroSense</h1>
-      <p class="lead">Nitro-Controller is a free, open-source Windows app for fans, power modes, GPU mode and keyboard light. On the Nitro 5 AN515-58 it can also stop the fans completely.</p>
+      <p class="lead">Nitro-Controller is a free, open-source Windows app for fans, power modes, GPU mode and keyboard light. On <a href="#laptops">supported models</a> it can also stop the fans completely.</p>
       <p class="actions">
         <a class="button" href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">Download latest release</a>
         <a href="https://github.com/Baran-sys/Nitro-Controller">Source code on GitHub</a>
@@ -175,7 +119,7 @@
       <p class="small">Windows 10 and 11, 64-bit. MIT license. Not made by Acer.</p>
     </div>
     <div class="shot">
-      <img src="images/dashboard.webp" width="569" height="441" alt="Main window on a Nitro AN515-58: buttons for Quiet, Balanced, Performance and Turbo, for the GPU mode and for the screen refresh rate, with live temperature and fan speed.">
+      <img src="images/dashboard.webp" width="569" height="441" alt="Main window: buttons for Quiet, Balanced, Performance and Turbo, for the GPU mode and for the screen refresh rate, with live temperature and fan speed.">
     </div>
   </div>
 
@@ -221,7 +165,7 @@
           <p>Colors per zone, brightness, and the effects Static, Breathing, Wave, Zoom and Neon. The light can go off together with the display, or whenever you run on battery.</p>
           <h3>Battery and screen</h3>
           <ul>
-            <li>Stop charging at 80%, with a one-time 100% charge for travel.</li>
+            <li>Stop charging at 80%, with a one-time 100% charge for travel. Acer's firmware offers nothing in between.</li>
             <li>Drop the screen to 60 Hz on battery and go back to the full rate when plugged in.</li>
             <li>Turn LCD Overdrive on or off, if the panel has it.</li>
           </ul>
@@ -240,7 +184,7 @@
     <div class="wrap">
       <h2 id="laptops-title">Supported laptops</h2>
       <table>
-        <caption>Models the app recognizes</caption>
+        <caption>Recognized models</caption>
         <tbody>
           <tr><th scope="row">Acer Nitro</th><td>Nitro 5 (AN515), Nitro 16 (AN16), Nitro 17 (AN17), Nitro V 15 (ANV15), Nitro V 16 (ANV16, ANV16S), Nitro Lite (NL16)</td></tr>
           <tr><th scope="row">Acer Predator</th><td>Predator Helios (PH315, PH317, PH717, PH16, PH18, PHN16, PHN16S)</td></tr>
@@ -249,21 +193,16 @@
         </tbody>
       </table>
 
-      <p>"Recognized" means the app knows the model and asks its firmware what it can do. It does not mean every feature was tested on it. For 0 RPM fans there are three levels:</p>
-      <div class="levels">
-        <div>
-          <h3>Tested, with 0 RPM</h3>
-          <p>Nitro 5 AN515-58 (board Jimny_ADH, EC 2.12)</p>
-        </div>
-        <div>
-          <h3>0 RPM possible, not tested by us</h3>
-          <p>AN515-45, AN515-55, AN515-57, AN515-58 (EC 2.10, 2.14), AN517-54, AN517-55, AN16-51, ANV16-41, ANV16-71, PH315-55, PH317-56, PHN16-71, PHN16-72. Specific EC versions only. It stays off until your laptop passes a self-test.</p>
-        </div>
-        <div>
-          <h3>No 0 RPM</h3>
-          <p>All other models above. Their fans are controlled through Acer's own firmware interface.</p>
-        </div>
-      </div>
+      <table>
+        <caption>Direct EC fan control and 0 RPM</caption>
+        <tbody>
+          <tr><th scope="row">Nitro 5</th><td>AN515-45 (EC 1.11), AN515-55 (2.05), AN515-57 (1.18, 1.20), AN515-58 (2.10, 2.12, 2.14), AN517-54 (1.20), AN517-55 (2.12)</td></tr>
+          <tr><th scope="row">Nitro 16</th><td>AN16-51 (EC 1.05)</td></tr>
+          <tr><th scope="row">Nitro V 16</th><td>ANV16-41 (EC 1.09), ANV16-71 (1.08)</td></tr>
+          <tr><th scope="row">Predator Helios</th><td>PH315-55 (EC 1.10), PH317-56 (1.10), PHN16-71 (1.15), PHN16-72 (1.10)</td></tr>
+        </tbody>
+      </table>
+      <p>On these models the app can control the fans directly, below Acer's own minimum speed and down to 0 RPM. The EC version must match. We tested it on the AN515-58 with EC 2.12; everywhere else it stays off until your laptop passes the app's self-test. All other recognized models use Acer's own fan interface, without 0 RPM.</p>
       <p>Tried it on another model? <a href="https://github.com/Baran-sys/Nitro-Controller/issues">Open an issue</a> with your model, BIOS version and what works.</p>
     </div>
   </section>
@@ -275,8 +214,7 @@
         <li><strong>The exe is not code-signed.</strong> Windows SmartScreen may warn you when you start it. Every release lists SHA-256 checksums, so you can <a href="#install">check your download</a>, and you can build the app from source.</li>
         <li><strong>It needs administrator rights.</strong> Windows allows access to the fan and power hardware only with them.</li>
         <li><strong>Some features use kernel drivers.</strong> Direct fan control, 0 RPM and CPU power limits need them. An anti-cheat may block such drivers or refuse to start a game; FACEIT is known to block PawnIO. Turn on Anti-Cheat Safe Mode before protected games. It unloads the drivers, and those features are off while it is on. No tool can promise that it will never be flagged.</li>
-        <li><strong>Only one model has been tested.</strong> That is the Nitro 5 AN515-58. On other laptops, expect differences.</li>
-        <li><strong>It is not an Acer product.</strong> Nitro-Controller is an independent project and is not affiliated with Acer.</li>
+        <li><strong>Not every model has been tested.</strong> Features depend on your laptop's firmware, so expect differences.</li>
       </ul>
     </div>
   </section>
@@ -300,44 +238,16 @@
     <div class="wrap faq">
       <h2 id="faq-title">Questions and answers</h2>
       <div>
-        <h3>Is there an open-source alternative to NitroSense or PredatorSense?</h3>
-        <p>Yes. Nitro-Controller is a free, MIT-licensed Windows app. It covers power modes, fan control, keyboard light, the battery charge limit and GPU modes, depending on what your laptop's firmware offers.</p>
+        <h3>Why do the fans on my Nitro never stop?</h3>
+        <p>Acer's factory settings rarely let them. On the AN515-58 with EC 2.12, for example, the CPU fan starts at 45 °C in Balanced mode and stops only after the CPU cools to 32 °C. In normal use it almost never gets that cool, so the fan keeps running at 1,800 RPM or more.</p>
       </div>
       <div>
-        <h3>Can I set a custom fan curve on an Acer Nitro 5?</h3>
-        <p>Yes. Each power mode has its own curve for the CPU fan and the GPU fan. This is tested on the Nitro 5 AN515-58.</p>
-      </div>
-      <div>
-        <h3>Why do the fans on my Nitro AN515-58 never stop?</h3>
-        <p>In the factory Balanced mode of EC 2.12, the CPU fan starts at 45 °C and stops only after the CPU cools to 32 °C. In normal use it almost never gets that cool, so the fan keeps running at 1,800 RPM or more.</p>
-      </div>
-      <div>
-        <h3>How do I get 0 RPM fans on the Nitro AN515-58?</h3>
-        <p>Open Fans, choose Custom and run Calibrate Fans. Then set Idle Fan Behavior to "0 RPM (Fan Stop)" under Idle &amp; Noise and press Apply. The fans stop while the laptop is cool and start again as it warms up. If it gets too hot, the app overrides your settings and speeds them up. In sleep and when you close the app, the fans go back to Acer's automatic mode. This is confirmed on EC 2.12.</p>
-      </div>
-      <div>
-        <h3>Can I limit battery charging to 80%?</h3>
-        <p>Yes, if your laptop's firmware supports it. Acer's firmware offers only 80% or 100%, nothing in between.</p>
-      </div>
-      <div>
-        <h3>Why does Windows SmartScreen warn me?</h3>
-        <p>Because the exe is not code-signed. Download it only from the GitHub releases page and compare its SHA-256 checksum with the one published there.</p>
-      </div>
-      <div>
-        <h3>Is it safe with anti-cheat?</h3>
-        <p>No tool can promise that. Turn on Anti-Cheat Safe Mode before you play protected games. It unloads the kernel drivers the app uses.</p>
+        <h3>How do I turn on 0 RPM?</h3>
+        <p>On a <a href="#laptops">supported model</a>, open Fans, choose Custom and run Calibrate Fans. Then set Idle Fan Behavior to "0 RPM (Fan Stop)" under Idle &amp; Noise and press Apply. The fans stop while the laptop is cool and start again as it warms up. If it gets too hot, the app overrides your settings and speeds them up. In sleep and when you close the app, the fans go back to Acer's automatic mode.</p>
       </div>
       <div>
         <h3>Does it collect data?</h3>
         <p>No, there is no telemetry. The app contacts GitHub to look for a new version when it starts, and to download the PawnIO driver if you choose to install it.</p>
-      </div>
-      <div>
-        <h3>Does it work on Linux?</h3>
-        <p>No. It runs on 64-bit Windows 10 and 11 only.</p>
-      </div>
-      <div>
-        <h3>Is this an official Acer app?</h3>
-        <p>No. It is an independent project, not affiliated with Acer.</p>
       </div>
     </div>
   </section>

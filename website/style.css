@@ -305,23 +305,6 @@ caption {
   text-align: start;
 }
 
-.levels {
-  display: grid;
-  gap: 1rem;
-  margin: 1.5rem 0;
-}
-
-.levels > div {
-  padding: 1.1rem 1.25rem;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-
-.levels p {
-  margin: 0;
-}
-
 .limits {
   padding: 0;
   list-style: none;
@@ -382,10 +365,6 @@ footer {
     grid-template-columns: 24rem 1fr;
     gap: 3.5rem;
     margin-top: 3.5rem;
-  }
-
-  .levels {
-    grid-template-columns: repeat(3, 1fr);
   }
 }
 

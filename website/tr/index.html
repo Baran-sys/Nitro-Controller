@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nitro-Controller: NitroSense Alternatifi, Acer Fan Kontrolü</title>
-<meta name="description" content="Windows için ücretsiz ve açık kaynaklı NitroSense alternatifi. Acer Nitro ve Predator'da fan eğrisi, güç modu, GPU modu ve klavye ışığı. AN515-58'de 0 RPM fan.">
+<meta name="description" content="Windows için ücretsiz ve açık kaynaklı NitroSense alternatifi. Acer Nitro ve Predator'da fan eğrisi, güç modu, GPU modu ve klavye ışığı. Desteklenen modellerde 0 RPM fan.">
 <link rel="canonical" href="https://baran-sys.github.io/Nitro-Controller/tr/">
 <link rel="alternate" hreflang="en" href="https://baran-sys.github.io/Nitro-Controller/">
 <link rel="alternate" hreflang="tr" href="https://baran-sys.github.io/Nitro-Controller/tr/">
@@ -35,7 +35,7 @@
       "@type": "SoftwareApplication",
       "@id": "https://baran-sys.github.io/Nitro-Controller/#app",
       "name": "Nitro-Controller",
-      "description": "Windows için ücretsiz ve açık kaynaklı NitroSense alternatifi. Acer Nitro ve Predator'da fan eğrisi, güç modu, GPU modu ve klavye ışığı. AN515-58'de 0 RPM fan.",
+      "description": "Windows için ücretsiz ve açık kaynaklı NitroSense alternatifi. Acer Nitro ve Predator'da fan eğrisi, güç modu, GPU modu ve klavye ışığı. Desteklenen modellerde 0 RPM fan.",
       "url": "https://baran-sys.github.io/Nitro-Controller/tr/",
       "image": "https://baran-sys.github.io/Nitro-Controller/images/logo-256.png",
       "screenshot": "https://baran-sys.github.io/Nitro-Controller/images/dashboard.webp",
@@ -62,58 +62,18 @@
       "mainEntity": [
         {
           "@type": "Question",
-          "name": "NitroSense veya PredatorSense'in açık kaynaklı alternatifi var mı?",
+          "name": "Nitro'mun fanları neden hiç durmuyor?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Evet. Nitro-Controller, MIT lisanslı ücretsiz bir Windows uygulamasıdır. Laptobunun donanım yazılımının sunduğuna göre güç modlarını, fan kontrolünü, klavye ışığını, pil şarj sınırını ve GPU modlarını kapsar."
+            "text": "Acer'ın fabrika ayarı buna pek izin vermiyor. Örneğin EC 2.12'li AN515-58'de CPU fanı Dengeli modda 45 °C'de çalışmaya başlar ve ancak CPU 32 °C'ye inince durur. Normal kullanımda laptop neredeyse hiç bu kadar soğumaz, bu yüzden fan 1.800 RPM veya üstünde dönmeye devam eder."
           }
         },
         {
           "@type": "Question",
-          "name": "Acer Nitro 5'te özel fan eğrisi ayarlayabilir miyim?",
+          "name": "0 RPM'i nasıl açarım?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Evet. Her güç modunun CPU ve GPU fanı için ayrı eğrisi vardır. Nitro 5 AN515-58'de denendi."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Nitro AN515-58'imin fanları neden hiç durmuyor?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "EC 2.12'nin fabrika Dengeli modunda CPU fanı 45 °C'de çalışmaya başlar ve ancak CPU 32 °C'ye inince durur. Normal kullanımda laptop neredeyse hiç bu kadar soğumaz, bu yüzden fan 1.800 RPM veya üstünde dönmeye devam eder."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Nitro AN515-58'de fanları 0 RPM'e nasıl indiririm?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Fanlar penceresini aç, Özel'i seç ve Fanları Kalibre Et'i çalıştır. Sonra \"Boşta Çalışma ve Ses\" altında Boşta Fan Davranışı'nı \"0 RPM (Fan Durdur)\" yap ve Uygula'ya bas. Laptop serinken fanlar durur, ısınınca yeniden döner. Fazla ısınırsa uygulama ayarını geçersiz sayıp fanları hızlandırır. Uyku modunda ve uygulama kapanınca fanlar Acer'ın otomatik moduna döner. EC 2.12'de doğrulandı."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Pil şarjını %80 ile sınırlayabilir miyim?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Laptobunun donanım yazılımı destekliyorsa evet. Acer'ın donanım yazılımı yalnızca %80 veya %100 sunar, arası yoktur."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Windows SmartScreen neden uyarıyor?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Çünkü exe dosyası kod imzalı değil. Yalnızca GitHub sürümler sayfasından indir ve SHA-256 değerini orada yayımlananla karşılaştır."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Anti-cheat ile kullanmak güvenli mi?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Hiçbir araç buna söz veremez. Korumalı oyunlardan önce Anti-Cheat Güvenli Modu'nu aç. Bu mod, uygulamanın kullandığı çekirdek sürücülerini bellekten kaldırır."
+            "text": "Desteklenen bir modelde Fanlar penceresini aç, Özel'i seç ve Fanları Kalibre Et'i çalıştır. Sonra \"Boşta Çalışma ve Ses\" altında Boşta Fan Davranışı'nı \"0 RPM (Fan Durdur)\" yap ve Uygula'ya bas. Laptop serinken fanlar durur, ısınınca yeniden döner. Fazla ısınırsa uygulama ayarını geçersiz sayıp fanları hızlandırır. Uyku modunda ve uygulama kapanınca fanlar Acer'ın otomatik moduna döner."
           }
         },
         {
@@ -122,22 +82,6 @@
           "acceptedAnswer": {
             "@type": "Answer",
             "text": "Hayır, telemetri yok. Uygulama açılışta yeni sürüm var mı diye GitHub'a bakar. PawnIO sürücüsünü kurmayı seçersen onu da GitHub'dan indirir."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Linux'ta çalışır mı?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Hayır. Yalnızca 64 bit Windows 10 ve 11'de çalışır."
-          }
-        },
-        {
-          "@type": "Question",
-          "name": "Resmî bir Acer uygulaması mı?",
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": "Hayır. Bağımsız bir projedir, Acer ile bağlantısı yoktur."
           }
         }
       ]
@@ -167,7 +111,7 @@
   <div class="wrap intro">
     <div>
       <h1>Acer Nitro veya Predator'ını NitroSense olmadan yönet</h1>
-      <p class="lead">Nitro-Controller fanları, güç modlarını, GPU modunu ve klavye ışığını yöneten ücretsiz, açık kaynaklı bir Windows uygulamasıdır. Nitro 5 AN515-58'de fanları tamamen durdurabilir.</p>
+      <p class="lead">Nitro-Controller fanları, güç modlarını, GPU modunu ve klavye ışığını yöneten ücretsiz, açık kaynaklı bir Windows uygulamasıdır. <a href="#laptops">Desteklenen modellerde</a> fanları tamamen durdurabilir.</p>
       <p class="actions">
         <a class="button" href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">Son sürümü indir</a>
         <a href="https://github.com/Baran-sys/Nitro-Controller">GitHub'da kaynak kodu</a>
@@ -175,7 +119,7 @@
       <p class="small">Windows 10 ve 11, 64 bit. MIT lisansı. Acer ürünü değildir.</p>
     </div>
     <div class="shot">
-      <img src="../images/dashboard.webp" width="569" height="441" alt="Nitro AN515-58 üzerinde ana pencere: Quiet, Balanced, Performance ve Turbo düğmeleri, GPU modu, ekran yenileme hızı, anlık sıcaklık ve fan devri.">
+      <img src="../images/dashboard.webp" width="569" height="441" alt="Ana pencere: Quiet, Balanced, Performance ve Turbo düğmeleri, GPU modu, ekran yenileme hızı, anlık sıcaklık ve fan devri.">
     </div>
   </div>
 
@@ -221,7 +165,7 @@
           <p>Bölge bölge renk, parlaklık ve Static, Breathing, Wave, Zoom, Neon efektleri. Işık ekranla birlikte veya pile geçince kapanabilir.</p>
           <h3>Pil ve ekran</h3>
           <ul>
-            <li>Şarjı %80'de durdur; seyahat için tek seferlik %100 şarj var.</li>
+            <li>Şarjı %80'de durdur; seyahat için tek seferlik %100 şarj var. Acer'ın donanım yazılımı ara değer sunmuyor.</li>
             <li>Pilde ekranı 60 Hz'e düşür, fişe takınca tam hıza dön.</li>
             <li>Panel destekliyorsa LCD Overdrive'ı aç veya kapat.</li>
           </ul>
@@ -240,7 +184,7 @@
     <div class="wrap">
       <h2 id="laptops-title">Desteklenen laptoplar</h2>
       <table>
-        <caption>Uygulamanın tanıdığı modeller</caption>
+        <caption>Tanınan modeller</caption>
         <tbody>
           <tr><th scope="row">Acer Nitro</th><td>Nitro 5 (AN515), Nitro 16 (AN16), Nitro 17 (AN17), Nitro V 15 (ANV15), Nitro V 16 (ANV16, ANV16S), Nitro Lite (NL16)</td></tr>
           <tr><th scope="row">Acer Predator</th><td>Predator Helios (PH315, PH317, PH717, PH16, PH18, PHN16, PHN16S)</td></tr>
@@ -249,21 +193,16 @@
         </tbody>
       </table>
 
-      <p>"Tanır" demek, uygulama modeli bilir ve donanım yazılımına neler yapabildiğini sorar demektir. Her özelliğin o modelde denendiği anlamına gelmez. 0 RPM fan için üç seviye var:</p>
-      <div class="levels">
-        <div>
-          <h3>Denendi, 0 RPM çalışıyor</h3>
-          <p>Nitro 5 AN515-58 (anakart Jimny_ADH, EC 2.12)</p>
-        </div>
-        <div>
-          <h3>0 RPM olabilir, biz denemedik</h3>
-          <p>AN515-45, AN515-55, AN515-57, AN515-58 (EC 2.10, 2.14), AN517-54, AN517-55, AN16-51, ANV16-41, ANV16-71, PH315-55, PH317-56, PHN16-71, PHN16-72. Yalnızca belirli EC sürümleri. Laptobun kendi testini geçene kadar kapalı kalır.</p>
-        </div>
-        <div>
-          <h3>0 RPM yok</h3>
-          <p>Yukarıdaki diğer bütün modeller. Fanları Acer'ın kendi donanım yazılımı arayüzüyle yönetilir.</p>
-        </div>
-      </div>
+      <table>
+        <caption>Doğrudan EC fan kontrolü ve 0 RPM</caption>
+        <tbody>
+          <tr><th scope="row">Nitro 5</th><td>AN515-45 (EC 1.11), AN515-55 (2.05), AN515-57 (1.18, 1.20), AN515-58 (2.10, 2.12, 2.14), AN517-54 (1.20), AN517-55 (2.12)</td></tr>
+          <tr><th scope="row">Nitro 16</th><td>AN16-51 (EC 1.05)</td></tr>
+          <tr><th scope="row">Nitro V 16</th><td>ANV16-41 (EC 1.09), ANV16-71 (1.08)</td></tr>
+          <tr><th scope="row">Predator Helios</th><td>PH315-55 (EC 1.10), PH317-56 (1.10), PHN16-71 (1.15), PHN16-72 (1.10)</td></tr>
+        </tbody>
+      </table>
+      <p>Bu modellerde uygulama fanları doğrudan yönetebilir: Acer'ın en düşük hızının altına, 0 RPM'e kadar inebilir. EC sürümünün de uyması gerekir. Biz EC 2.12'li AN515-58'de denedik; diğerlerinde laptobun uygulamanın kendi testini geçene kadar kapalı kalır. Tanınan diğer modeller Acer'ın kendi fan arayüzünü kullanır, onlarda 0 RPM yoktur.</p>
       <p>Başka bir modelde mi denedin? Modelini, BIOS sürümünü ve nelerin çalıştığını <a href="https://github.com/Baran-sys/Nitro-Controller/issues">GitHub'da bildir</a>.</p>
     </div>
   </section>
@@ -275,8 +214,7 @@
         <li><strong>Exe dosyası kod imzalı değil.</strong> Açarken Windows SmartScreen uyarı verebilir. Her sürümde SHA-256 değerleri yayımlanır. <a href="#install">İndirdiğin dosyayı kontrol edebilir</a> veya uygulamayı kaynak koddan derleyebilirsin.</li>
         <li><strong>Yönetici izni ister.</strong> Windows, fan ve güç donanımına yalnızca bu izinle erişim verir.</li>
         <li><strong>Bazı özellikler çekirdek sürücüsü kullanır.</strong> Doğrudan fan kontrolü, 0 RPM ve CPU güç sınırları için gereklidir. Anti-cheat yazılımları bu sürücüleri engelleyebilir veya oyunu başlatmayabilir; FACEIT'in PawnIO'yu engellediği biliniyor. Korumalı oyunlardan önce Anti-Cheat Güvenli Modu'nu aç. Bu mod sürücüleri bellekten kaldırır ve açık olduğu sürece bu özellikler çalışmaz. Hiçbir araç asla işaretlenmeyeceğine söz veremez.</li>
-        <li><strong>Denenen tek model var.</strong> O da Nitro 5 AN515-58. Diğer laptoplarda farklılık bekle.</li>
-        <li><strong>Acer ürünü değildir.</strong> Nitro-Controller bağımsız bir projedir ve Acer ile bağlantısı yoktur.</li>
+        <li><strong>Her model denenmedi.</strong> Özellikler laptobunun donanım yazılımına bağlıdır, farklılık olabilir.</li>
       </ul>
     </div>
   </section>
@@ -300,44 +238,16 @@
     <div class="wrap faq">
       <h2 id="faq-title">Sık sorulan sorular</h2>
       <div>
-        <h3>NitroSense veya PredatorSense'in açık kaynaklı alternatifi var mı?</h3>
-        <p>Evet. Nitro-Controller, MIT lisanslı ücretsiz bir Windows uygulamasıdır. Laptobunun donanım yazılımının sunduğuna göre güç modlarını, fan kontrolünü, klavye ışığını, pil şarj sınırını ve GPU modlarını kapsar.</p>
+        <h3>Nitro'mun fanları neden hiç durmuyor?</h3>
+        <p>Acer'ın fabrika ayarı buna pek izin vermiyor. Örneğin EC 2.12'li AN515-58'de CPU fanı Dengeli modda 45 °C'de çalışmaya başlar ve ancak CPU 32 °C'ye inince durur. Normal kullanımda laptop neredeyse hiç bu kadar soğumaz, bu yüzden fan 1.800 RPM veya üstünde dönmeye devam eder.</p>
       </div>
       <div>
-        <h3>Acer Nitro 5'te özel fan eğrisi ayarlayabilir miyim?</h3>
-        <p>Evet. Her güç modunun CPU ve GPU fanı için ayrı eğrisi vardır. Nitro 5 AN515-58'de denendi.</p>
-      </div>
-      <div>
-        <h3>Nitro AN515-58'imin fanları neden hiç durmuyor?</h3>
-        <p>EC 2.12'nin fabrika Dengeli modunda CPU fanı 45 °C'de çalışmaya başlar ve ancak CPU 32 °C'ye inince durur. Normal kullanımda laptop neredeyse hiç bu kadar soğumaz, bu yüzden fan 1.800 RPM veya üstünde dönmeye devam eder.</p>
-      </div>
-      <div>
-        <h3>Nitro AN515-58'de fanları 0 RPM'e nasıl indiririm?</h3>
-        <p>Fanlar penceresini aç, Özel'i seç ve Fanları Kalibre Et'i çalıştır. Sonra "Boşta Çalışma ve Ses" altında Boşta Fan Davranışı'nı "0 RPM (Fan Durdur)" yap ve Uygula'ya bas. Laptop serinken fanlar durur, ısınınca yeniden döner. Fazla ısınırsa uygulama ayarını geçersiz sayıp fanları hızlandırır. Uyku modunda ve uygulama kapanınca fanlar Acer'ın otomatik moduna döner. EC 2.12'de doğrulandı.</p>
-      </div>
-      <div>
-        <h3>Pil şarjını %80 ile sınırlayabilir miyim?</h3>
-        <p>Laptobunun donanım yazılımı destekliyorsa evet. Acer'ın donanım yazılımı yalnızca %80 veya %100 sunar, arası yoktur.</p>
-      </div>
-      <div>
-        <h3>Windows SmartScreen neden uyarıyor?</h3>
-        <p>Çünkü exe dosyası kod imzalı değil. Yalnızca GitHub sürümler sayfasından indir ve SHA-256 değerini orada yayımlananla karşılaştır.</p>
-      </div>
-      <div>
-        <h3>Anti-cheat ile kullanmak güvenli mi?</h3>
-        <p>Hiçbir araç buna söz veremez. Korumalı oyunlardan önce Anti-Cheat Güvenli Modu'nu aç. Bu mod, uygulamanın kullandığı çekirdek sürücülerini bellekten kaldırır.</p>
+        <h3>0 RPM'i nasıl açarım?</h3>
+        <p><a href="#laptops">Desteklenen bir modelde</a> Fanlar penceresini aç, Özel'i seç ve Fanları Kalibre Et'i çalıştır. Sonra "Boşta Çalışma ve Ses" altında Boşta Fan Davranışı'nı "0 RPM (Fan Durdur)" yap ve Uygula'ya bas. Laptop serinken fanlar durur, ısınınca yeniden döner. Fazla ısınırsa uygulama ayarını geçersiz sayıp fanları hızlandırır. Uyku modunda ve uygulama kapanınca fanlar Acer'ın otomatik moduna döner.</p>
       </div>
       <div>
         <h3>Veri topluyor mu?</h3>
         <p>Hayır, telemetri yok. Uygulama açılışta yeni sürüm var mı diye GitHub'a bakar. PawnIO sürücüsünü kurmayı seçersen onu da GitHub'dan indirir.</p>
-      </div>
-      <div>
-        <h3>Linux'ta çalışır mı?</h3>
-        <p>Hayır. Yalnızca 64 bit Windows 10 ve 11'de çalışır.</p>
-      </div>
-      <div>
-        <h3>Resmî bir Acer uygulaması mı?</h3>
-        <p>Hayır. Bağımsız bir projedir, Acer ile bağlantısı yoktur.</p>
       </div>
     </div>
   </section>
