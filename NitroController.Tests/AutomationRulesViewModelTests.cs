@@ -71,8 +71,12 @@ public class AutomationRulesViewModelTests
     public void HandWrittenRules_AreShownToo()
     {
         ConfigurationService.Instance.Update(cfg => cfg.General.AutomationRules =
-            [new() { Trigger = AutomationTriggerType.BatteryPower, Action = AutomationActionType.SleepDgpu }, new()]);
-        Assert.HasCount(2, Model().Rules);
+            [new() { Trigger = AutomationTriggerType.BatteryPower, Action = AutomationActionType.SleepDgpu }, new(), null!,
+             new() { Trigger = (AutomationTriggerType)99, Action = (AutomationActionType)99, ActionParameter = null! }]);
+        var model = Model();
+        Assert.HasCount(3, model.Rules);
+        model.RemoveCommand.Execute(model.Rules[2]);
+        Assert.HasCount(2, model.Rules);
     }
 
     [TestMethod]

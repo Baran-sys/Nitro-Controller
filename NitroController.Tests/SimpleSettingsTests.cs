@@ -349,6 +349,44 @@ public sealed class SimpleSettingsTests
         finally { window.Close(); }
     });
 
+    [TestMethod]
+    public void DiagnosticsWindow_ShowsAFailedProbe_AndRunsOneReportAtATime() => RunIsolated(nameof(DiagnosticsWindow_ShowsAFailedProbe_AndRunsOneReportAtATime), () =>
+    {
+        LocalizationService.SetLanguage("en-US", persist: false);
+        var window = new DiagnosticsWindow(new FailingProbe()) { Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            var buttons = (StackPanel)window.FindName("ReportButtons");
+            var status = (TextBlock)window.FindName("StatusText");
+            Assert.IsTrue(PumpUntil(() => buttons.IsEnabled && status.Text.Contains("ready", StringComparison.Ordinal)), status.Text);
+
+            var probe = buttons.Children.OfType<Button>().Single(b => Equals(b.Content, "EC Probe"));
+            window.Dispatcher.Invoke(() => probe.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)));
+            Assert.IsFalse(buttons.IsEnabled, "No second report while one is being made.");
+            Assert.IsTrue(PumpUntil(() => buttons.IsEnabled));
+            Assert.AreEqual("Diagnostics failed: no answer", status.Text);
+        }
+        finally { window.Close(); }
+    });
+
+    private sealed class FailingProbe : MockHardwareService, IHardwareService
+    {
+        string IHardwareService.BuildEcProbeReport() =>
+            new StackTrace().ToString().Contains("BuildSanitizedReport", StringComparison.Ordinal) ? "" : throw new InvalidOperationException("no answer");
+    }
+
+    private static bool PumpUntil(Func<bool> done)
+    {
+        var watch = Stopwatch.StartNew();
+        while (!done() && watch.Elapsed < TimeSpan.FromSeconds(20))
+        {
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            Thread.Sleep(10);
+        }
+        return done();
+    }
+
     private static void Snapshot(Window window, string name)
     {
         if (Environment.GetEnvironmentVariable("NITRO_SNAPSHOT_DIR") is not { Length: > 0 } dir) return;

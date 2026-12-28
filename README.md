@@ -113,8 +113,8 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 
 | Series | Recognized Models |
 | :--- | :--- |
-| **Acer Nitro** | Nitro 5 (`AN515`), Nitro 16 (`AN16`), Nitro 17 (`AN17`), Nitro V 15 (`ANV15`), Nitro V 16 (`ANV16`, `ANV16S`) |
-| **Acer Predator** | Predator Helios (`PH16`, `PH18`, `PHN16`, `PHN16S`) |
+| **Acer Nitro** | Nitro 5 (`AN515`, `AN517`), Nitro 16 (`AN16`), Nitro 17 (`AN17`), Nitro V 15 (`ANV15`), Nitro V 16 (`ANV16`, `ANV16S`) |
+| **Acer Predator** | Predator Helios (`PH315`, `PH317`, `PH717`, `PH16`, `PH18`, `PHN16`, `PHN16S`) |
 | **CPUs** | Intel Core 10th–14th Gen & Core Ultra · AMD Ryzen Mobile |
 | **GPUs** | NVIDIA GeForce GTX / RTX Laptop GPUs + Intel / AMD iGPUs |
 | **Languages** | English (`en-US`), Türkçe (`tr-TR`), 简体中文 (`zh-CN`), हिन्दी (`hi-IN`), Español (`es-ES`), Français (`fr-FR`) |
@@ -183,6 +183,7 @@ No. It is an independent project, not affiliated with Acer. Acer, Nitro, Predato
 | **Nitro / Predator + `R`** | Toggle in-game HUD overlay |
 | `NitroController.exe --mode <quiet\|balanced\|performance\|turbo\|eco>` | Switch mode (works with or without the app running) |
 | `NitroController.exe --fan <auto\|max>` | Switch fan mode (works with or without the app running) |
+| `NitroController.exe --rgb <on\|off>` / `--brightness <0..100>` | Keyboard light and brightness of the running app |
 | `NitroController.exe --battery-limit <80\|100>` | Set battery charge cap (options can be combined) |
 | `NitroController.exe --safe-mode <on\|off>` / `--exit` | Switch Anti-Cheat Safe Mode / close the running app and return the fans to the firmware |
 | `NitroController.exe --status` / `--status --json` | Show the mode, fans, and temperatures of the running app / the same as one line of JSON for scripts |
@@ -192,7 +193,7 @@ No. It is an independent project, not affiliated with Acer. Acer, Nitro, Predato
 
 ## Architecture
 
-Built with **.NET 10** and **C# 13**:
+Built with **.NET 10** and **C# 14**:
 - **`NitroController.Core`** — Hardware abstraction layer, Acer WMI & Compal Direct-EC PWM controllers, NVML/NVAPI GPU control, PawnIO MSR/SMU telemetry, SmartBoost engine, `DisplayPowerWatcher`, `FanGuardWatchdog`, fan calibration, and cubic spline solvers.
 - **`NitroController.Frontend`** — Modern WPF UI (CommunityToolkit MVVM), Windows 11 DWM Acrylic/Mica/Aero blur & WinUI 3 solid fallback, native OSD toasts & SMTC Media Flyout, and 6-language localization.
 - **`NitroController.Overlay`** — Injection-free Win32/DWM borderless HUD with ETW FPS and frametime graph.
