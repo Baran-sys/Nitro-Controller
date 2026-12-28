@@ -393,6 +393,23 @@ public class FanModeRuntimeTests
     }
 
     [TestMethod]
+    public void FanLog_TakesThePlugStateFromThePowerSource_NotFromTheFanReading()
+    {
+        var vm = Create(new RecordingFans());
+        bool? Logged() => (bool?)typeof(MainViewModel).GetProperty("PluggedInForLog", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(vm);
+        var source = typeof(MainViewModel).GetField("_currentPowerSource", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        source.SetValue(vm, PowerSourceKind.Unknown);
+        Assert.IsNull(Logged());
+        source.SetValue(vm, PowerSourceKind.Ac);
+        vm.IsAcConnected = true;
+        Assert.IsTrue(Logged());
+        source.SetValue(vm, PowerSourceKind.Battery);
+        vm.IsAcConnected = false;
+        Assert.IsFalse(Logged());
+    }
+
+    [TestMethod]
     public void ThermalEmergency_OverridesAutoModeAt95CpuOr87Gpu_AndRestoresAutoOnCooldown()
     {
         var hardware = new RecordingFans();

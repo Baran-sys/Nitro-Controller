@@ -2260,11 +2260,14 @@ public partial class MainViewModel
             cpuClockMhz: snap.CpuClockMhz ?? snap.CpuActiveFrequencyMhz,
             pl1W: snap.CpuPl1Watts,
             pl2W: snap.CpuPl2Watts,
-            onAc: telemetry.IsAcConnected,
+            // The fan loop's own reading has no battery data; the power source events do.
+            onAc: PluggedInForLog,
             batteryPct: battPct,
             ecLatencyMs: _hw.LastEcSensorLatencyMs,
             externalTools: NitroController.Core.Diagnostics.ExternalMonitorDetector.FormatToolsSummary());
     }
+
+    private bool? PluggedInForLog => _currentPowerSource == PowerSourceKind.Unknown ? null : IsAcConnected;
 
     private bool UpdateDustDefenderLock(DateTime nowUtc)
     {
