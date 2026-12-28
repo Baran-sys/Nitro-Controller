@@ -340,10 +340,16 @@ namespace NitroController.Frontend.ViewModels
                 return _pendingHardwareMode != 0xFF || _modeSwitchCooldownActive;
         }
 
+        // The mode ApplyModeSwitchAsync is applying; the displayed mode only follows when the laptop accepted it.
+        private byte? _directSwitchMode;
+
         internal byte PeekPendingOrActiveMode()
         {
             lock (ModeSwitchSync)
-                return _pendingHardwareMode != 0xFF ? _pendingHardwareMode : ActivePowerMode;
+            {
+                if (_pendingHardwareMode != 0xFF) return _pendingHardwareMode;
+                return _directSwitchMode ?? ActivePowerMode;
+            }
         }
 
         private byte? _modeBeforeTurboToggle;
@@ -400,20 +406,23 @@ namespace NitroController.Frontend.ViewModels
         /// <summary>Applies a mode immediately. Returns false when the hardware did not accept it.</summary>
         internal async Task<bool> ApplyModeSwitchAsync(byte mode, bool applyCustomLimits = true)
         {
+            lock (ModeSwitchSync) _directSwitchMode = mode;
             CancelPendingModeSwitch();
             if (!await TryEnterModeSwitchGateAsync()) return false;
             try
             {
                 bool applied = await ApplyModeSwitchCoreAsync(mode, applyCustomLimits);
+                // A mode chosen in the meantime stays pending: it is newer and waits for the gate.
                 lock (ModeSwitchSync)
-                {
                     _lastAppliedHardwareMode = applied ? mode : (byte)0xFF;
-                    _pendingHardwareMode = 0xFF;
-                    _modeSwitchCooldownActive = false;
-                }
                 return applied;
             }
-            finally { ExitModeSwitchGate(); }
+            finally
+            {
+                lock (ModeSwitchSync)
+                    if (_directSwitchMode == mode) _directSwitchMode = null;
+                ExitModeSwitchGate();
+            }
         }
 
         private void CancelPendingModeSwitch()

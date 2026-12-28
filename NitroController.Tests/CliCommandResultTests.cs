@@ -16,9 +16,13 @@ public class CliCommandResultTests
         private byte _mode = 0x01;
         public bool ChangesModeAnyway;
         public byte Mode => _mode;
+        public ManualResetEventSlim? HoldSwitch;
+        public readonly ManualResetEventSlim SwitchStarted = new();
 
         bool IHardwareService.SetPowerMode(byte mode)
         {
+            SwitchStarted.Set();
+            HoldSwitch?.Wait(TimeSpan.FromSeconds(5));
             if (!AcceptMode)
             {
                 if (ChangesModeAnyway) _mode = mode;
@@ -72,6 +76,30 @@ public class CliCommandResultTests
         for (int i = 0; i < 60 && hw.Mode != 0x00; i++) await Task.Delay(100);
 
         Assert.AreEqual((byte)0x00, hw.Mode);
+    });
+
+    [TestMethod]
+    [DataRow((byte)0x05, DisplayName = "Another mode")]
+    [DataRow((byte)0x00, DisplayName = "The mode that is still shown")]
+    public void AModeChosenDuringAProfileSwitch_IsAppliedAfterIt(byte chosen) => RunWithDispatcher(async () =>
+    {
+        var hw = new SwitchableHardware();
+        var vm = new MainViewModel(hw);
+        Assert.IsTrue(await vm.ApplyModeSwitchAsync(0x00));
+
+        // Plugging in applies the profile; an automation rule or a click asks for a mode before it is done.
+        using var hold = new ManualResetEventSlim();
+        hw.SwitchStarted.Reset();
+        hw.HoldSwitch = hold;
+        Task<bool> profile = vm.ApplyModeSwitchAsync(0x04);
+        for (int i = 0; i < 100 && !hw.SwitchStarted.IsSet; i++) await Task.Delay(10);
+        Assert.IsTrue(hw.SwitchStarted.IsSet);
+        Task choice = vm.SetModeAsync(chosen);
+        hold.Set();
+        await Task.WhenAll(profile, choice);
+
+        Assert.AreEqual(chosen, hw.Mode);
+        Assert.AreEqual(chosen, vm.ActivePowerMode);
     });
 
     [TestMethod]
