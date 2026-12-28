@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -341,8 +342,20 @@ namespace NitroController.Frontend.ViewModels
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.MediaFlyoutAutoShowOnTrackChange = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
+        // One at a time and in the order asked for, or the laptop may keep an older choice than the one shown.
+        private readonly SemaphoreSlim _batteryLimitGate = new(1, 1);
+
+        private async Task InBatteryLimitOrderAsync(Func<Task> change)
+        {
+            await _batteryLimitGate.WaitAsync();
+            try { await change(); }
+            finally { _batteryLimitGate.Release(); }
+        }
+
         [RelayCommand]
-        public async Task ToggleOneTimeFullChargeAsync()
+        public Task ToggleOneTimeFullChargeAsync() => InBatteryLimitOrderAsync(ToggleOneTimeFullChargeCoreAsync);
+
+        private async Task ToggleOneTimeFullChargeCoreAsync()
         {
             if (_disposed) return;
             bool enable = !IsOneTimeFullChargeActive;
@@ -761,10 +774,11 @@ namespace NitroController.Frontend.ViewModels
 
         /// <summary>
         /// Shows everything the settings file now says. A value left as it was would be written over the imported one by
-        /// the next save, at the latest when the app closes. The tuning switch stays: limits of another laptop are not applied unasked.
+        /// the next save, at the latest when the app closes. The tuning switch stays as it is, also after a restart: limits of another laptop are not applied unasked.
         /// </summary>
         internal void ReloadImportedSettings()
         {
+            ConfigurationService.Instance.Update(cfg => cfg.General.HardwareTuningEnabled = IsHardwareTuningEnabled);
             _lightingDebouncer.Cancel(); // An edit still waiting to be saved belongs to the old settings.
             LoadCoverLightingSettings();
             LoadRgbSettings();
@@ -802,6 +816,8 @@ namespace NitroController.Frontend.ViewModels
                     IsBusy = true;
                     DiagnosticMessage = "Importing settings...";
                     await Task.Run(() => NitroController.Core.Configuration.ConfigurationService.Instance.ImportFromFile(ofd.FileName));
+                    bool tuningStaysOff = !IsHardwareTuningEnabled
+                        && ConfigurationService.Instance.GetCurrent().General.HardwareTuningEnabled;
                     ReloadImportedSettings();
                     _ = Task.Run(RefreshLcdOverdriveState);
                     OverlayBridge.StartIfNeeded();
@@ -809,7 +825,9 @@ namespace NitroController.Frontend.ViewModels
                     bool safeModeApplied = ApplyImportedSafeMode();
                     await RestoreSessionSettingsAsync("import");
                     DiagnosticMessage = safeModeApplied
-                        ? "Settings imported successfully."
+                        ? tuningStaysOff
+                            ? "Settings imported. Tuning stays off; check the limits before you turn it on."
+                            : "Settings imported successfully."
                         : LocalizationService.Translate("Anti-Cheat Safe Mode could not be changed because the fans are still in use. Set fans to Auto and try again.");
                 }
             }
@@ -930,7 +948,9 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public async Task ToggleBatteryLimitAsync()
+        public Task ToggleBatteryLimitAsync() => InBatteryLimitOrderAsync(ToggleBatteryLimitCoreAsync);
+
+        private async Task ToggleBatteryLimitCoreAsync()
         {
             if (_disposed) return;
             bool enabled = !IsBatteryLimitEnabled;
@@ -948,7 +968,9 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public async Task SetBatteryLimitPercentAsync(object? param)
+        public Task SetBatteryLimitPercentAsync(object? param) => InBatteryLimitOrderAsync(() => SetBatteryLimitPercentCoreAsync(param));
+
+        private async Task SetBatteryLimitPercentCoreAsync(object? param)
         {
             int percent = param switch
             {

@@ -42,7 +42,13 @@ public class CliCommandResultTests
         bool IHardwareService.SetFanMode(byte cpuMode, byte gpuMode) => AcceptFans;
 
         public volatile int LiveBatteryLimit = -1;
-        bool IHardwareService.SetBatteryChargeLimit(int limitMode) { LiveBatteryLimit = limitMode; return true; }
+        public int FirstBatteryWriteDelayMs;
+        bool IHardwareService.SetBatteryChargeLimit(int limitMode)
+        {
+            System.Threading.Thread.Sleep(System.Threading.Interlocked.Exchange(ref FirstBatteryWriteDelayMs, 0));
+            LiveBatteryLimit = limitMode;
+            return true;
+        }
         bool IHardwareService.SetTemporaryBatteryChargeLimit(int limitMode) { LiveBatteryLimit = limitMode; return true; }
     }
 
@@ -136,6 +142,27 @@ public class CliCommandResultTests
     });
 
     [TestMethod]
+    public void BatteryLimit_TheLastOfTwoQuickChoicesWins() => RunWithDispatcher(async () =>
+    {
+        bool saved = ConfigurationService.Instance.GetCurrent().Battery.ChargeLimitEnabled;
+        try
+        {
+            var hw = new SwitchableHardware { FirstBatteryWriteDelayMs = 200 };
+            var vm = new MainViewModel(hw) { IsBatteryLimitEnabled = true };
+            hw.FirstBatteryWriteDelayMs = 200;
+            await Task.WhenAll(vm.SetBatteryLimitPercentAsync(100), vm.SetBatteryLimitPercentAsync(80));
+            Assert.AreEqual(1, hw.LiveBatteryLimit);
+            Assert.IsTrue(vm.IsBatteryLimitEnabled);
+
+            hw.FirstBatteryWriteDelayMs = 200;
+            await Task.WhenAll(vm.ToggleBatteryLimitAsync(), vm.ToggleBatteryLimitAsync());
+            Assert.AreEqual(1, hw.LiveBatteryLimit, "Off and on again.");
+            Assert.IsTrue(vm.IsBatteryLimitEnabled);
+        }
+        finally { ConfigurationService.Instance.Update(cfg => cfg.Battery.ChargeLimitEnabled = saved); }
+    });
+
+    [TestMethod]
     [DataRow("toggle")]
     [DataRow("percent")]
     [DataRow("full charge done")]
@@ -183,6 +210,7 @@ public class CliCommandResultTests
                 cfg.Lighting.Keyboard.Brightness = 50;
                 cfg.Lighting.Cover.ColorHex = "#654321";
                 cfg.Tuning.Quiet.CpuPl1Watts = 33;
+                cfg.General.HardwareTuningEnabled = true;
             });
 
             vm.ReloadImportedSettings();
@@ -192,6 +220,7 @@ public class CliCommandResultTests
             Assert.AreEqual(!before.General.GlobalModeCycleHotkeyEnabled, vm.IsGlobalModeCycleHotkeyEnabled);
             Assert.AreEqual(0x55, NitroController.Frontend.Services.KeyboardHook.CustomModeKeyScanCode);
             Assert.AreEqual(33, vm.CustomQuietPl1);
+            Assert.AreEqual(vm.IsHardwareTuningEnabled, service.GetCurrent().General.HardwareTuningEnabled);
 
             vm.Dispose(); // Closing saves what the app shows.
             var after = service.GetCurrent();

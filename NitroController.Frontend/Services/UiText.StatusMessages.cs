@@ -1031,6 +1031,12 @@ internal static partial class UiText
             hi: "सेटिंग्स निर्यात हुईं।",
             es: "Ajustes exportados correctamente.",
             fr: "Paramètres exportés.");
+        AddAll("Settings imported. Tuning stays off; check the limits before you turn it on.",
+            tr: "Ayarlar içe aktarıldı. İnce ayar kapalı kalır; açmadan önce sınırları kontrol edin.",
+            zh: "设置已导入。调校保持关闭；开启前请检查各项限制。",
+            hi: "सेटिंग्स आयात हो गईं। ट्यूनिंग बंद रहेगी; चालू करने से पहले सीमाएँ जाँचें।",
+            es: "Configuración importada. El ajuste sigue desactivado; revisa los límites antes de activarlo.",
+            fr: "Paramètres importés. Le réglage reste désactivé ; vérifiez les limites avant de l’activer.");
         AddAll("Settings imported successfully.",
             tr: "Ayarlar içe aktarıldı.",
             zh: "设置导入成功。",
