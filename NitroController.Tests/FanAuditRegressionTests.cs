@@ -72,6 +72,12 @@ public class FanAuditRegressionTests
             return true;
         }
 
+        public bool SetFanSpeedsWithManualZero(byte cpuPercentage, byte gpuPercentage, bool cpuManualZero, bool gpuManualZero)
+        {
+            Calls.Add($"zero:{cpuManualZero}/{gpuManualZero}");
+            return true;
+        }
+
         public bool SetFanSpeeds(byte cpuPercentage, byte gpuPercentage)
         {
             Calls.Add($"speed:{cpuPercentage}/{gpuPercentage}");
@@ -820,10 +826,11 @@ public class FanAuditRegressionTests
         Warm(65, 8);
         Assert.IsTrue(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
 
-        // Lasting warmth commands the gentle floor (15/15), NOT directEc:auto.
+        // Lasting CPU warmth commands the gentle floor for the CPU fan only, NOT directEc:auto.
         Warm(65, 5);
         Assert.IsFalse(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
-        CollectionAssert.Contains(hw.Calls, "directEc:15/15");
+        CollectionAssert.Contains(hw.Calls, "directEc:15/0");
+        CollectionAssert.DoesNotContain(hw.Calls, "directEc:15/15");
         CollectionAssert.DoesNotContain(hw.Calls, "directEc:auto");
         Assert.AreEqual(FanOverrideReason.WarmIdle, vm.ActiveFanOverrideReason, "The window must say why the fans turn.");
 
@@ -853,6 +860,56 @@ public class FanAuditRegressionTests
         // 6. A really hot reading does not wait.
         Warm(86, 1);
         Assert.IsFalse(GetField<bool>(vm, "_directEcZeroRpmAllowed"));
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void GpuFan_StaysOffWhileOnlyTheCpuIsWarm(bool directEc)
+    {
+        var cal = CreateAn51558Calibration();
+        cal.ManualZeroStopsFans = true;
+        var hw = new FakeBridgeHardware { CurrentPowerMode = 0x04, DirectEcSupported = directEc };
+        long tickMs = 1000;
+        DateTime utc = new(2026, 12, 28, 10, 0, 0, DateTimeKind.Utc);
+        var vm = CreateVm(hw, cal, () => tickMs, () => utc);
+        SetField(vm, "_runningFanProfileMode", (byte)0x04);
+        var profile = new FanCurveProfile
+        {
+            ControlMode = FanControlMode.Custom,
+            UseDirectEcFanControl = directEc,
+            AllowZeroRpmSilentIdle = true,
+            UseEcAutoBelowMin = true,
+            RampUpSeconds = 1,
+            RampDownSeconds = 1,
+            CpuPoints = [new(40, 5000), new(90, 6200)],
+            GpuPoints = [new(75, 0), new(80, 3000), new(87, 6200)]
+        };
+        SetField(vm, "_runningFanProfile", profile);
+
+        bool GpuOff(int cpu, int gpu)
+        {
+            for (int i = 0; i < 15; i++)
+            {
+                tickMs += 1000;
+                utc = utc.AddSeconds(1);
+                Invoke(vm, "ProcessFanCurves", MakeTelemetry(cpu, gpu, 2500, 0));
+            }
+            return directEc
+                ? GetField<byte?>(vm, "_sentDirectEcGpuLevel") == 0 && GetField<byte?>(vm, "_sentDirectEcCpuLevel") > 0
+                : GetField<bool>(vm, "_sentGpuManualZero");
+        }
+
+        Assert.IsTrue(GpuOff(50, 40), "Cool.");
+        Assert.IsTrue(GpuOff(74, 45), "Only the CPU is warm.");
+        Assert.IsTrue(GpuOff(74, 0), "The GPU sleeps.");
+        Assert.IsFalse(GpuOff(80, 45), "A hot CPU needs both fans.");
+        Assert.IsFalse(GpuOff(75, 45), "Not yet cool enough to stop again.");
+        Assert.IsTrue(GpuOff(70, 45), "Cool enough again.");
+        Assert.IsFalse(GpuOff(60, 60), "A warm GPU needs its fan.");
+        Assert.IsTrue(GpuOff(60, 50), "The GPU has cooled down.");
+        profile.AllowZeroRpmSilentIdle = false;
+        Assert.IsFalse(GpuOff(60, 45), "0 RPM was not chosen.");
     }
 
     [TestMethod]

@@ -137,7 +137,7 @@
                             </Expander.Header>
                             <StackPanel>
                                 <controls:SettingDropdownRow x:Name="IdleBehaviorRow" Title="Idle Fan Behavior"
-                                    ToolTip="Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM."
+                                    ToolTip="Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM. Each fan follows its own curve, so the GPU fan can stop alone."
                                     DropdownWidth="175" Margin="0,0,0,2"/>
                                 <controls:AdvancedOnly>
                                     <StackPanel>
