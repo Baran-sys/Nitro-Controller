@@ -291,20 +291,14 @@ namespace NitroController.Frontend.Views
             }
         }
 
-        private void SyncCoverPresetSelection(MainViewModel vm)
+        /// <summary>The list entry with this color; "Custom" (first) for any other color, Predator (second) when none was chosen yet.</summary>
+        internal static int CoverPresetIndex(string? hexColor, IReadOnlyList<string?> tags)
         {
-            if (ComboCoverPresets == null) return;
-
-            // Default logo theme is Predator (index 1 after Custom).
-            int targetIndex = 1;
-            string hex = (vm.CoverHexColor ?? string.Empty).Trim();
-            for (int i = 1; i < ComboCoverPresets.Items.Count; i++)
+            string hex = (hexColor ?? string.Empty).Trim();
+            if (hex.Length == 0) return 1;
+            for (int i = 1; i < tags.Count; i++)
             {
-                if (ComboCoverPresets.Items[i] is not ComboBoxItem { Tag: string tag } ||
-                    string.Equals(tag, "Custom", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                string presetHex = tag switch
+                string presetHex = tags[i] switch
                 {
                     "Predator" => "#00AEC7",
                     "Fire" => "#FF0033",
@@ -323,15 +317,17 @@ namespace NitroController.Frontend.Views
                     "Vapor" => "#FF71CE",
                     _ => string.Empty
                 };
-                if (!string.IsNullOrEmpty(presetHex) &&
-                    string.Equals(hex, presetHex, StringComparison.OrdinalIgnoreCase))
-                {
-                    targetIndex = i;
-                    break;
-                }
-                if (i == 1 && string.IsNullOrEmpty(hex))
-                    targetIndex = 1;
+                if (string.Equals(hex, presetHex, StringComparison.OrdinalIgnoreCase)) return i;
             }
+            return 0;
+        }
+
+        private void SyncCoverPresetSelection(MainViewModel vm)
+        {
+            if (ComboCoverPresets == null) return;
+
+            var tags = ComboCoverPresets.Items.Cast<object>().Select(i => (i as ComboBoxItem)?.Tag as string).ToList();
+            int targetIndex = CoverPresetIndex(vm.CoverHexColor, tags);
 
             if (ComboCoverPresets.SelectedIndex != targetIndex)
                 ComboCoverPresets.SelectedIndex = targetIndex;
