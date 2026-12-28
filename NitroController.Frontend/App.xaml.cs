@@ -363,6 +363,7 @@ namespace NitroController.Frontend
             if (e.Args.Any(a => string.Equals(a, "--apply-lighting", StringComparison.OrdinalIgnoreCase)))
             {
                 ApplyBootLightingHeadless();
+                Services.BootRuntimeCache.RemoveOlderVersions(Environment.ProcessPath, AppContext.BaseDirectory);
                 Shutdown(0);
                 return;
             }
@@ -433,10 +434,6 @@ namespace NitroController.Frontend
             }
 
             bool isUpdatedRestart = e.Args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
-            if (isUpdatedRestart)
-            {
-                Services.UpdateCheckService.CleanupPreviousBackupExecutable();
-            }
 
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Deactivated += (_, _) =>
@@ -610,6 +607,8 @@ namespace NitroController.Frontend
             }
 
             _startupCompleted = true;
+            // Only now: a version that fails to start must leave the previous exe in place.
+            _ = Task.Run(() => Services.UpdateInstaller.CleanUpLeftoversAsync(Environment.ProcessPath, TimeSpan.FromSeconds(2)));
         }
 
         private static bool TryAcquireSingleInstanceMutex(int maxWaitMs)

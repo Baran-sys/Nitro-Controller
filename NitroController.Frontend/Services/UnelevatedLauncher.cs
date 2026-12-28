@@ -35,18 +35,31 @@ internal static class UnelevatedLauncher
             return Task.FromResult(false);
         }
 
+        return RunOnDesktopAsync(path, Path.GetDirectoryName(path) ?? "", "TurboKey: program");
+    }
+
+    /// <summary>Opens a web page in the user's browser, which would otherwise run as administrator too.</summary>
+    public static Task<bool> OpenWebPageAsync(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? page) || page.Scheme != Uri.UriSchemeHttps)
+            return Task.FromResult(false);
+        return RunOnDesktopAsync(page.AbsoluteUri, "", $"Web page {page.AbsoluteUri}");
+    }
+
+    private static Task<bool> RunOnDesktopAsync(string target, string workingDirectory, string description)
+    {
         // Explorer's COM objects need an STA thread; a busy Explorer must not block the UI.
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             try
             {
-                OpenThroughDesktop(path);
+                OpenThroughDesktop(target, workingDirectory);
                 result.SetResult(true);
             }
             catch (Exception ex)
             {
-                AppLogger.Error($"TurboKey: program could not be opened through the desktop: {ex.Message}");
+                AppLogger.Error($"{description} could not be opened through the desktop: {ex.Message}");
                 result.SetResult(false);
             }
         }) { IsBackground = true, Name = "NitroControllerUnelevatedLauncher" };
@@ -55,7 +68,7 @@ internal static class UnelevatedLauncher
         return result.Task;
     }
 
-    private static void OpenThroughDesktop(string path)
+    private static void OpenThroughDesktop(string target, string workingDirectory)
     {
         var windows = (IShellWindows)new ShellWindows();
         object location = 0; // CSIDL_DESKTOP
@@ -70,7 +83,7 @@ internal static class UnelevatedLauncher
         dynamic folderView = browser.QueryActiveShellView().GetItemObject(ViewBackground, ref dispatch);
 
         AllowSetForegroundWindow(AnyProcess); // Let the program come to the front.
-        folderView.Application.ShellExecute(path, "", Path.GetDirectoryName(path) ?? "", "open", ShowNormal);
+        folderView.Application.ShellExecute(target, "", workingDirectory, "open", ShowNormal);
     }
 
     [DllImport("user32.dll")]

@@ -202,13 +202,9 @@ namespace NitroController.Frontend.Services
                 catch (Exception moveEx)
                 {
                     // Roll back immediately so the user is never left without NitroController.exe.
-                    try
-                    {
-                        if (!File.Exists(currentExePath) && File.Exists(backupPath))
-                            File.Move(backupPath, currentExePath);
-                    }
-                    catch (Exception ignored) { AppLogger.Ignored(ignored); }
-                    error = $"Update replacement failed (rolled back): {moveEx.Message}";
+                    error = UpdateInstaller.RestoreBackup(currentExePath, out string restoreError)
+                        ? $"Update replacement failed (rolled back): {moveEx.Message}"
+                        : $"Update replacement failed: {moveEx.Message} {restoreError}";
                     return false;
                 }
             }
@@ -219,17 +215,28 @@ namespace NitroController.Frontend.Services
             }
         }
 
-        public static void CleanupPreviousBackupExecutable()
+        /// <summary>
+        /// Starts the exe that was just put in place. If Windows refuses it, the previous version comes back:
+        /// this instance has already released the hardware and is about to exit either way.
+        /// </summary>
+        private static void StartInstalledVersion(string exe, FileStream verified)
         {
+            var start = new ProcessStartInfo { FileName = exe, Arguments = "--updated", UseShellExecute = true };
             try
             {
-                string? exe = Environment.ProcessPath;
-                if (string.IsNullOrWhiteSpace(exe)) return;
-                string backup = exe + ".old";
-                if (File.Exists(backup))
-                    File.Delete(backup);
+                using var started = Process.Start(start);
+                return;
             }
-            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            catch (Exception ex) { AppLogger.Error($"[Updater] The new version failed to start: {ex.Message}"); }
+
+            verified.Dispose();
+            if (!UpdateInstaller.RestoreBackup(exe, out string error))
+            {
+                AppLogger.Error($"[Updater] {error}");
+                return;
+            }
+            try { using var previous = Process.Start(start); }
+            catch (Exception ex) { AppLogger.Error($"[Updater] The previous version failed to start: {ex.Message}"); }
         }
 
         /// <summary>
@@ -238,21 +245,22 @@ namespace NitroController.Frontend.Services
         /// </summary>
         public static async Task TryPromptPendingUpdateAsync()
         {
-            PendingUpdateInfo? pending;
-            lock (_pendingLock)
-            {
-                if (_pendingUpdate is null || _pendingPromptShown)
-                    return;
-                _pendingPromptShown = true;
-                pending = _pendingUpdate;
-                _pendingUpdate = null;
-            }
-
+            // Before the queued update is taken: a check that is still running must not make it disappear.
             if (Interlocked.CompareExchange(ref _checkInFlight, 1, 0) != 0)
                 return;
 
             try
             {
+                PendingUpdateInfo? pending;
+                lock (_pendingLock)
+                {
+                    if (_pendingUpdate is null || _pendingPromptShown)
+                        return;
+                    _pendingPromptShown = true;
+                    pending = _pendingUpdate;
+                    _pendingUpdate = null;
+                }
+
                 await PromptAndInstallUpdateAsync(pending, isManualCheck: false);
             }
             catch (Exception ex)
@@ -352,7 +360,8 @@ namespace NitroController.Frontend.Services
 
                 bool canAutoInstall = exeDownloadUrl is not null && expectedSha256 is not null
                     && !string.IsNullOrWhiteSpace(Environment.ProcessPath)
-                    && IsUpdatableExeName(Path.GetFileName(Environment.ProcessPath));
+                    && IsUpdatableExeName(Path.GetFileName(Environment.ProcessPath))
+                    && !UpdateInstaller.IsLink(Environment.ProcessPath);
 
                 var info = new PendingUpdateInfo(latestTag, releaseUrl, exeDownloadUrl, expectedSha256, canAutoInstall);
 
@@ -442,7 +451,7 @@ namespace NitroController.Frontend.Services
 
             string currentExe = Environment.ProcessPath!;
             string safeTag = SanitizeFileToken(info.LatestTag);
-            string stagedExe = Path.Combine(Path.GetDirectoryName(currentExe)!, $"NitroController.{safeTag}.staged.exe");
+            string stagedExe = UpdateInstaller.StagedPathFor(currentExe, safeTag);
 
             using var cts = new CancellationTokenSource(DownloadTimeout);
             Views.CustomModalDialog? progressDialog = null;
@@ -486,6 +495,8 @@ namespace NitroController.Frontend.Services
                     {
                         await fs.WriteAsync(buffer.AsMemory(0, read), cts.Token);
                         downloaded += read;
+                        if (downloaded > MaxPlausibleExeBytes)
+                            throw new InvalidDataException("The download is larger than any real release.");
 
                         long now = Environment.TickCount64;
                         if (now - lastUiTicks >= 100 || (totalBytes.HasValue && downloaded >= totalBytes.Value))
@@ -529,6 +540,19 @@ namespace NitroController.Frontend.Services
                     return;
                 }
 
+                // Checked again in its final place and kept locked until it runs: between the first check and
+                // the move, another program could have swapped the file.
+                using FileStream? installed = UpdateInstaller.OpenVerified(currentExe, info.ExpectedSha256!);
+                if (installed is null)
+                {
+                    bool restored = UpdateInstaller.RestoreBackup(currentExe, out string restoreError);
+                    AppLogger.Error($"[Updater] Refused update {info.LatestTag}: the file changed after it was checked. {(restored ? "Rolled back." : restoreError)}");
+                    await CloseDialogAsync(progressDialog);
+                    progressDialog = null;
+                    OpenSafeReleaseUrl(info.ReleaseUrl);
+                    return;
+                }
+
                 await CloseDialogAsync(progressDialog);
                 progressDialog = null;
 
@@ -540,19 +564,7 @@ namespace NitroController.Frontend.Services
                 });
 
                 // The hardware is already shut down here, so this process must end even if the new one cannot start.
-                try
-                {
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = currentExe,
-                        Arguments = "--updated",
-                        UseShellExecute = true
-                    });
-                }
-                catch (Exception startEx)
-                {
-                    AppLogger.Error($"[Updater] The updated version could not be started: {startEx.Message}");
-                }
+                StartInstalledVersion(currentExe, installed);
                 Application.Current.Dispatcher.Invoke(() => Application.Current.Shutdown(0));
             }
             catch (OperationCanceledException)
@@ -589,12 +601,7 @@ namespace NitroController.Frontend.Services
 
         private static void OpenSafeReleaseUrl(string url)
         {
-            string target = IsAllowedReleasePageUrl(url) ? url : ReleasesUrl;
-            try
-            {
-                using var _ = Process.Start(new ProcessStartInfo { FileName = target, UseShellExecute = true });
-            }
-            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+            _ = UnelevatedLauncher.OpenWebPageAsync(IsAllowedReleasePageUrl(url) ? url : ReleasesUrl);
         }
 
         private static async Task ShowUpToDateNoticeAsync()

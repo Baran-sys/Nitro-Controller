@@ -20,6 +20,7 @@ public static class PawnIoSetupService
 {
     private const string PawnIoReleasesApi = "https://api.github.com/repos/namazso/PawnIO.Setup/releases/latest";
     private const string PawnIoWebsiteUrl = "https://pawnio.eu/";
+    private const long MaxInstallerBytes = 100L * 1024 * 1024;
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(5);
     private static readonly HttpClient MetadataHttpClient = CreateHttpClient(TimeSpan.FromSeconds(20));
     private static readonly HttpClient DownloadHttpClient = CreateHttpClient(Timeout.InfiniteTimeSpan);
@@ -189,7 +190,7 @@ public static class PawnIoSetupService
         if (Interlocked.CompareExchange(ref _installInFlight, 1, 0) != 0)
             return false;
 
-        string? installerPath = null;
+        AdminOnlyPath.TemporaryFolder? folder = null;
         Views.CustomModalDialog? progressDialog = null;
         using var cts = new CancellationTokenSource(DownloadTimeout);
 
@@ -202,9 +203,10 @@ public static class PawnIoSetupService
                 return false;
             }
 
-            string tempDir = Path.Combine(Path.GetTempPath(), "Nitro-Controller");
-            Directory.CreateDirectory(tempDir);
-            installerPath = Path.Combine(tempDir, $"PawnIO_setup_{Environment.ProcessId}.exe");
+            // The installer runs as administrator and loads DLLs from its own folder first, so neither the
+            // file nor the folder may be within reach of other programs.
+            folder = AdminOnlyPath.CreateTemporaryFolder();
+            string installerPath = folder.Combine("PawnIO_setup.exe");
 
             progressDialog = await Application.Current.Dispatcher.InvokeAsync(() =>
             {
@@ -241,6 +243,8 @@ public static class PawnIoSetupService
                 {
                     await dest.WriteAsync(buffer.AsMemory(0, read), cts.Token);
                     downloaded += read;
+                    if (downloaded > MaxInstallerBytes)
+                        throw new InvalidDataException("The PawnIO download is larger than any real installer.");
                     long now = Environment.TickCount64;
                     if (now - lastUiTicks >= 100 || (totalBytes.HasValue && downloaded >= totalBytes.Value))
                     {
@@ -260,10 +264,15 @@ public static class PawnIoSetupService
 
             progressDialog?.UpdateProgress(100, LocalizationService.Translate("Verifying digital signature..."), indeterminate: true);
 
-            if (!VerifyAuthenticodeSignature(installerPath, out string signer, out string verifyError))
+            bool trusted = VerifyAuthenticodeSignature(installerPath, out string signer, out string verifyError);
+            if (trusted && !PawnIoInstallerSigner.IsExpected(signer))
+            {
+                trusted = false;
+                verifyError = $"Signed by someone else ({signer}).";
+            }
+            if (!trusted)
             {
                 AppLogger.Error($"PawnIoSetupService: Refused to launch unverified PawnIO installer: {verifyError}");
-                try { File.Delete(installerPath); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 await CloseDialogAsync(progressDialog);
                 progressDialog = null;
                 OpenManualDownloadPage();
@@ -284,32 +293,29 @@ public static class PawnIoSetupService
             if (process is not null)
                 await process.WaitForExitAsync();
 
-            try { File.Delete(installerPath); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-
             if (PawnIoModule.RefreshAvailability())
             {
                 AppLogger.Log("PawnIoSetupService: PawnIO installation verified live.");
                 return true;
             }
 
-            AppLogger.Log("PawnIoSetupService: Installer exited but PawnIOLib.dll was not detected yet.");
+            AppLogger.Log($"PawnIoSetupService: Installer exited (code {process?.ExitCode}) but PawnIOLib.dll was not detected yet.");
             return false;
         }
         catch (OperationCanceledException)
         {
             AppLogger.Log("PawnIoSetupService: PawnIO download cancelled or timed out.");
-            if (installerPath is not null) try { File.Delete(installerPath); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             return false;
         }
         catch (Exception ex)
         {
             AppLogger.Error($"PawnIoSetupService: Automatic PawnIO setup failed ({ex.Message}); opening official page.");
-            if (installerPath is not null) try { File.Delete(installerPath); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             OpenManualDownloadPage();
             return false;
         }
         finally
         {
+            folder?.Dispose();
             await CloseDialogAsync(progressDialog);
             Interlocked.Exchange(ref _installInFlight, 0);
         }
@@ -360,14 +366,7 @@ public static class PawnIoSetupService
         return null;
     }
 
-    private static void OpenManualDownloadPage()
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo { FileName = PawnIoWebsiteUrl, UseShellExecute = true });
-        }
-        catch (Exception ignored) { AppLogger.Ignored(ignored); }
-    }
+    private static void OpenManualDownloadPage() => _ = UnelevatedLauncher.OpenWebPageAsync(PawnIoWebsiteUrl);
 
     // WinTrust P/Invoke for Authenticode verification of downloaded PawnIO installer.
     private const uint WTD_UI_NONE = 2;

@@ -8,6 +8,7 @@ internal static partial class UiText
         AddLightingSettings();
         AddNitroFanControls();
         AddPawnIoSetup();
+        AddStartupSafety();
         AddPhase2Localization();
         AddV360Localization();
         AddCompetitiveFeaturesLocalization();

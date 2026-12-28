@@ -217,6 +217,12 @@ public class V351RemediationTests
         Assert.IsFalse(StartupTaskService.IsPathTrustedForSystemTask(userDesktop));
         Assert.IsFalse(StartupTaskService.IsPathTrustedForSystemTask(tempPath));
         Assert.IsFalse(StartupTaskService.IsPathTrustedForSystemTask(null));
+
+        // An exe that Windows itself put there must pass, or the boot lighting task is never registered at all.
+        string windowsOwn = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "Internet Explorer", "iexplore.exe");
+        if (File.Exists(windowsOwn))
+            Assert.IsTrue(StartupTaskService.IsPathTrustedForSystemTask(windowsOwn));
     }
 
     [TestMethod]

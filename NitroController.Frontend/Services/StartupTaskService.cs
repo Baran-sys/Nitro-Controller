@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Security;
-using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Xml.Linq;
@@ -52,13 +51,18 @@ namespace NitroController.Frontend.Services
             Registration.MigrateLegacyTask();
             bool ok = Registration.ReconcileExisting();
             if (ok)
+            {
                 SetBootLightingEnabled(true);
+                if (IsStartupExeReplaceable())
+                    AppLogger.Log("[Startup] Nitro-Controller starts with administrator rights from a folder that other programs can change. Installing it in Program Files is safer.");
+            }
             return ok;
         }
 
         public static string BuildBootLightingTaskXml(string exePath)
         {
-            string command = SecurityElement.Escape(exePath) ?? exePath;
+            string command = SecurityElement.Escape(AdminOnlyPath.SystemTool("cmd.exe"));
+            string arguments = SecurityElement.Escape(BootRuntimeCache.BuildCommandLine(exePath, "--apply-lighting"));
             string workingDirectory = SecurityElement.Escape(Path.GetDirectoryName(exePath)) ?? "";
             return $"""
                 <?xml version="1.0" encoding="UTF-16"?>
@@ -94,7 +98,7 @@ namespace NitroController.Frontend.Services
                   <Actions Context="Author">
                     <Exec>
                       <Command>{command}</Command>
-                      <Arguments>--apply-lighting</Arguments>
+                      <Arguments>{arguments}</Arguments>
                       <WorkingDirectory>{workingDirectory}</WorkingDirectory>
                     </Exec>
                   </Actions>
@@ -103,9 +107,9 @@ namespace NitroController.Frontend.Services
         }
 
         /// <summary>
-        /// Prevents Local Privilege Escalation (LPE) to NT AUTHORITY\SYSTEM:
-        /// returns true ONLY if <paramref name="exePath"/> lives inside Program Files and its
-        /// directory ACL does not grant write/modify rights to non-admin users (BUILTIN\Users or Everyone).
+        /// Prevents Local Privilege Escalation (LPE) to NT AUTHORITY\SYSTEM: returns true ONLY if
+        /// <paramref name="exePath"/> lives inside Program Files and neither the exe nor any folder on
+        /// the way to it can be changed without administrator rights.
         /// </summary>
         public static bool IsPathTrustedForSystemTask(string? exePath)
         {
@@ -116,45 +120,24 @@ namespace NitroController.Frontend.Services
             try { fullPath = Path.GetFullPath(exePath); }
             catch { return false; }
 
-            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-            bool underProgramFiles = (!string.IsNullOrEmpty(pf) && fullPath.StartsWith(pf.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
-                || (!string.IsNullOrEmpty(pf86) && fullPath.StartsWith(pf86.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
-            if (!underProgramFiles)
-                return false;
+            string[] roots =
+            [
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+            ];
+            return roots.Any(root => !string.IsNullOrEmpty(root)
+                && fullPath.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
+                && AdminOnlyPath.IsProtected(fullPath, root));
+        }
 
-            string? dir = Path.GetDirectoryName(fullPath);
-            if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir))
-                return false;
-
-            try
-            {
-                var acl = new DirectoryInfo(dir).GetAccessControl();
-                var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-                var everyoneSid = new SecurityIdentifier(WellKnownSidType.WorldSid, null);
-                var authUsersSid = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
-
-                const FileSystemRights unsafeRights =
-                    FileSystemRights.Write | FileSystemRights.WriteData | FileSystemRights.AppendData |
-                    FileSystemRights.Modify | FileSystemRights.FullControl | FileSystemRights.ChangePermissions |
-                    FileSystemRights.TakeOwnership;
-
-                foreach (FileSystemAccessRule rule in acl.GetAccessRules(true, true, typeof(SecurityIdentifier)))
-                {
-                    if (rule.AccessControlType != AccessControlType.Allow) continue;
-                    if (rule.IdentityReference is not SecurityIdentifier sid) continue;
-                    if (sid == usersSid || sid == everyoneSid || sid == authUsersSid)
-                    {
-                        if ((rule.FileSystemRights & unsafeRights) != 0)
-                            return false;
-                    }
-                }
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
+        /// <summary>
+        /// True when the startup task would run, with administrator rights and without asking, an exe that
+        /// any program of the user can replace. Startup still works there; the user is only told.
+        /// </summary>
+        public static bool IsStartupExeReplaceable()
+        {
+            string? exe = GetAppExecutablePath();
+            return exe is not null && !IsPathTrustedForSystemTask(exe);
         }
 
         public static bool SetBootLightingEnabled(bool enable)
@@ -165,6 +148,8 @@ namespace NitroController.Frontend.Services
                 {
                     _ = RunSchtasks($"/Delete /F /TN \"{LegacyBootLightingTaskName}\"");
                     var deleted = RunSchtasks($"/Delete /F /TN \"{BootLightingTaskName}\"");
+                    string? installed = GetAppExecutablePath();
+                    if (IsPathTrustedForSystemTask(installed)) BootRuntimeCache.Remove(installed!);
                     return deleted.ExitCode == 0;
                 }
 
@@ -172,7 +157,7 @@ namespace NitroController.Frontend.Services
                 if (string.IsNullOrWhiteSpace(exe) || !Path.IsPathFullyQualified(exe) || !File.Exists(exe))
                     return false;
 
-                if (!IsPathTrustedForSystemTask(exe))
+                if (!IsPathTrustedForSystemTask(exe) || !BootRuntimeCache.CanBeLaunched(exe))
                 {
                     AppLogger.Log($"[Security] Skipped SYSTEM boot-lighting task registration because '{exe}' is outside an Admin-protected Program Files directory (LPE protection).");
                     // Remove any previously registered unsafe SYSTEM task if one existed.
@@ -181,20 +166,14 @@ namespace NitroController.Frontend.Services
                     return false;
                 }
 
-                string path = Path.Combine(Path.GetTempPath(), $"Nitro-Controller-bootlighting-{Guid.NewGuid():N}.xml");
-                try
+                var result = CreateTask(RunSchtasks, BootLightingTaskName, BuildBootLightingTaskXml(exe));
+                if (result.ExitCode != 0)
                 {
-                    File.WriteAllText(path, BuildBootLightingTaskXml(exe), Encoding.Unicode);
-                    var result = RunSchtasks($"/Create /F /TN \"{BootLightingTaskName}\" /XML \"{path}\"");
-                    if (result.ExitCode != 0)
-                    {
-                        AppLogger.Error($"Boot lighting task registration failed: {result.Output}");
-                        return false;
-                    }
-                    _ = RunSchtasks($"/Delete /F /TN \"{LegacyBootLightingTaskName}\"");
-                    return true;
+                    AppLogger.Error($"Boot lighting task registration failed: {result.Output}");
+                    return false;
                 }
-                finally { try { File.Delete(path); } catch (Exception ignored) { AppLogger.Ignored(ignored); } }
+                _ = RunSchtasks($"/Delete /F /TN \"{LegacyBootLightingTaskName}\"");
+                return true;
             }
             catch (Exception ex)
             {
@@ -256,6 +235,18 @@ namespace NitroController.Frontend.Services
         }
 
         internal readonly record struct SchtasksResult(int ExitCode, string Output);
+
+        /// <summary>
+        /// schtasks reads the definition from a file and registers whatever stands in it with administrator or
+        /// SYSTEM rights, so the file must not be somewhere another program can edit it in between.
+        /// </summary>
+        private static SchtasksResult CreateTask(Func<string, SchtasksResult> run, string name, string xml)
+        {
+            using var folder = AdminOnlyPath.CreateTemporaryFolder();
+            string path = folder.Combine("task.xml");
+            File.WriteAllText(path, xml, Encoding.Unicode);
+            return run($"/Create /F /TN \"{name}\" /XML \"{path}\"");
+        }
 
         // All reads/repairs/toggles share a lock, so an in-flight repair cannot recreate a deleted task.
         internal sealed class StartupTaskRegistration(
@@ -333,11 +324,9 @@ namespace NitroController.Frontend.Services
             private bool Register(string exe, string user)
             {
                 if (!Path.IsPathFullyQualified(exe) || !File.Exists(exe)) return false;
-                string path = Path.Combine(Path.GetTempPath(), $"Nitro-Controller-startup-{Guid.NewGuid():N}.xml");
                 try
                 {
-                    File.WriteAllText(path, BuildLogonTaskXml(exe, user), Encoding.Unicode);
-                    var result = run($"/Create /F /TN \"{TaskName}\" /XML \"{path}\"");
+                    var result = CreateTask(run, TaskName, BuildLogonTaskXml(exe, user));
                     if (result.ExitCode != 0)
                     {
                         AppLogger.Error($"Startup task registration failed: {result.Output}");
@@ -356,7 +345,6 @@ namespace NitroController.Frontend.Services
                     return true;
                 }
                 catch (Exception ex) { AppLogger.Error($"Startup task registration failed: {ex}"); return false; }
-                finally { try { File.Delete(path); } catch (Exception ignored) { AppLogger.Ignored(ignored); } }
             }
         }
 
@@ -458,7 +446,7 @@ namespace NitroController.Frontend.Services
             {
                 using var proc = Process.Start(new ProcessStartInfo
                 {
-                    FileName = "schtasks.exe",
+                    FileName = AdminOnlyPath.SystemTool("schtasks.exe"),
                     Arguments = arguments,
                     UseShellExecute = false,
                     CreateNoWindow = true,
