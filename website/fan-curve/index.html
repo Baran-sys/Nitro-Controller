@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Acer Nitro Fan Curve and 0 RPM Fans: How to Set Them</title>
+<meta name="description" content="Set a custom fan curve on an Acer Nitro or Predator laptop without NitroSense, and let the fans stop at idle on supported models.">
+<link rel="canonical" href="https://baran-sys.github.io/Nitro-Controller/fan-curve/">
+<link rel="alternate" hreflang="en" href="https://baran-sys.github.io/Nitro-Controller/fan-curve/">
+<link rel="alternate" hreflang="tr" href="https://baran-sys.github.io/Nitro-Controller/tr/fan-egrisi/">
+<link rel="alternate" hreflang="x-default" href="https://baran-sys.github.io/Nitro-Controller/fan-curve/">
+<link rel="icon" href="../favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="stylesheet" href="../style.css">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0e1013" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Nitro-Controller">
+<meta property="og:title" content="Acer Nitro Fan Curve and 0 RPM Fans: How to Set Them">
+<meta property="og:description" content="Set a custom fan curve on an Acer Nitro or Predator laptop without NitroSense, and let the fans stop at idle on supported models.">
+<meta property="og:url" content="https://baran-sys.github.io/Nitro-Controller/fan-curve/">
+<meta property="og:image" content="https://baran-sys.github.io/Nitro-Controller/images/social-card.png">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Nitro-Controller",
+      "item": "https://baran-sys.github.io/Nitro-Controller/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Set a fan curve on an Acer Nitro or Predator",
+      "item": "https://baran-sys.github.io/Nitro-Controller/fan-curve/"
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../images/logo-64.png" width="32" height="32" alt="">Nitro-Controller</a>
+    <nav>
+      <a href="../#features">All features</a>
+    </nav>
+    <a class="lang" href="../tr/fan-egrisi/" lang="tr" hreflang="tr">Türkçe</a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+  <article class="wrap guide">
+      <h1>Set a fan curve on an Acer Nitro or Predator</h1>
+      <p class="lead">Nitro-Controller gives every power mode its own curve for the CPU fan and the GPU fan. On <a href="../#laptops">supported models</a>, the fans can also stop at idle.</p>
+      <div class="shot"><img src="../images/fan-curve.webp" width="619" height="652" alt="Fan window with a custom CPU fan curve: the fan stays at 0% up to 60 °C and rises to 87% at 94 °C."></div>
+      <h2>Set a fan curve</h2>
+      <ol>
+        <li><a href="../#install">Install Nitro-Controller</a> and start it as administrator.</li>
+        <li>Open <strong>Fans</strong>, pick the power mode you want to change, and choose <strong>Custom</strong>.</li>
+        <li>Pick a ready-made curve (<strong>Quiet</strong>, <strong>Balanced</strong> or <strong>Cool</strong>), or drag the points yourself. Double-click the chart to add a point; right-click a point to remove it.</li>
+        <li>Press <strong>Test Curve</strong> to hear it for 10 seconds, then <strong>Apply</strong> to keep it.</li>
+      </ol>
+      <p>Run <strong>Calibrate Fans</strong> once. It measures how fast your fans really turn, so the speeds in the curve match your laptop.</p>
+      <h2>Turn on 0 RPM</h2>
+      <ol>
+        <li>Check that your laptop and its EC version are on the <a href="../#laptops">list of supported models</a>.</li>
+        <li>In <strong>Fans</strong>, choose <strong>Custom</strong> and run <strong>Calibrate Fans</strong>. This includes the self-test that unlocks direct fan control.</li>
+        <li>Under <strong>Idle &amp; Noise</strong>, set <strong>Idle Fan Behavior</strong> to <strong>0 RPM (Fan Stop)</strong> and press <strong>Apply</strong>.</li>
+      </ol>
+      <p>Both fans can stop at about 61 °C CPU and 54 °C GPU or below. They start again at 65 °C CPU or 58 °C GPU.</p>
+      <h2>Why the fans never stop with Acer's settings</h2>
+      <p>On the AN515-58 with EC 2.12, for example, the CPU fan starts at 45 °C in Balanced mode and stops only after the CPU cools to 32 °C. In normal use it almost never gets that cool, so the fan keeps running at 1,800 RPM or more.</p>
+      <h2>If the fans still turn</h2>
+      <ul>
+        <li>Look at <strong>Active Rule</strong> in the Fans window. It says why the fans are running.</li>
+        <li>Your curve must reach 0% at idle temperatures.</li>
+        <li>Anti-Cheat Safe Mode turns direct fan control off, and 0 RPM with it.</li>
+      </ul>
+      <h2>What happens when it gets hot</h2>
+      <p>At 95 °C CPU or 87 °C GPU, both fans go to full speed, whatever your curve says. If the app stops responding, a separate helper process gives the fans back to Acer's automatic control. The same happens in sleep and when you close the app.</p>
+      <p class="actions"><a class="button" href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">Download latest release</a> <span class="small">Free and open source, for Windows 10 and 11.</span></p>
+  </article>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><a href="https://github.com/Baran-sys/Nitro-Controller">GitHub</a> · <a href="https://github.com/Baran-sys/Nitro-Controller/issues">Report a problem</a> · <a href="https://github.com/Baran-sys/Nitro-Controller/blob/main/LICENSE">MIT license</a></p>
+    <p>Nitro-Controller started as a fork of <a href="https://github.com/hammadzaigham/PreySense">PreySense</a> by Hammad Ahmed and is now developed separately.</p>
+    <p>Acer, Nitro, Predator, NitroSense and PredatorSense are trademarks of Acer. This page uses no cookies and no trackers.</p>
+  </div>
+</footer>
+</body>
+</html>

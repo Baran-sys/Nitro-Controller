@@ -332,6 +332,18 @@ caption {
   margin: 0;
 }
 
+.guide {
+  padding-block: 3rem 4rem;
+}
+
+.guide h2 {
+  margin-top: 2.5rem;
+}
+
+.guide .shot {
+  max-width: 24rem;
+}
+
 footer {
   border-top: 1px solid var(--line);
   padding-block: 2rem 3rem;
