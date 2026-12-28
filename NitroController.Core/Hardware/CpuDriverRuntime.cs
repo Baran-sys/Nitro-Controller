@@ -64,6 +64,18 @@ public static class CpuDriverRuntime
     }
 
     /// <summary>
+    /// Applies the stored Safe Mode choice at start-up. Settings that cannot be read count as "on":
+    /// a command-line run must not load the driver for someone who may have turned it off.
+    /// </summary>
+    public static void ApplyStoredSafeMode(Func<bool> readStored)
+    {
+        bool safe = true;
+        try { safe = readStored(); }
+        catch (Exception ex) { AppLogger.Error($"[AntiCheatSafeMode] Settings could not be read, so the driver stays off: {ex.Message}"); }
+        if (safe) ApplyAntiCheatSafeMode(true);
+    }
+
+    /// <summary>
     /// Applies Anti-Cheat Safe Mode (pure userspace). When enabled, immediately disposes any
     /// active kernel driver handles without permanently marking the runtime disposed so toggling
     /// back off later allows clean reinitialization.

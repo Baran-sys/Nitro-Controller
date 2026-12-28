@@ -355,8 +355,8 @@ namespace NitroController.Frontend
             // Enforce Anti-Cheat Safe Mode (pure userspace) BEFORE any hardware or driver initialization.
             try
             {
-                if (NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AntiCheatSafeMode)
-                    NitroController.Core.Hardware.CpuDriverRuntime.ApplyAntiCheatSafeMode(true);
+                NitroController.Core.Hardware.CpuDriverRuntime.ApplyStoredSafeMode(
+                    () => NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AntiCheatSafeMode);
             }
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
 
