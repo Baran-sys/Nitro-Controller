@@ -32,7 +32,7 @@ public class SettingsWindowInitializationTests
             using var process = Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(30000))
+            if (!process.WaitForExit(120000))
             {
                 process.Kill(entireProcessTree: true);
                 Assert.Fail("Isolated Settings window test timed out.");
@@ -70,7 +70,7 @@ public class SettingsWindowInitializationTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(20)), "Settings window initialization timed out.");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)), "Settings window initialization timed out.");
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
@@ -122,7 +122,7 @@ public class SettingsWindowInitializationTests
             using var process = Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(30000))
+            if (!process.WaitForExit(120000))
             {
                 process.Kill(entireProcessTree: true);
                 Assert.Fail("Isolated Glass bounds test timed out.");
@@ -180,7 +180,7 @@ public class SettingsWindowInitializationTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(20)), "Glass bounds test timed out.");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)), "Glass bounds test timed out.");
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 }

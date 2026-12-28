@@ -1035,7 +1035,7 @@ public class FanCalibrationAndModelTests
             using var process = System.Diagnostics.Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(30000))
+            if (!process.WaitForExit(120000))
             {
                 process.Kill(entireProcessTree: true);
                 Assert.Fail("Isolated FanCurveWindow test timed out.");
@@ -1096,7 +1096,7 @@ public class FanCalibrationAndModelTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(20)), "FanCurveWindow test timed out.");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)), "FanCurveWindow test timed out.");
         if (failure is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }

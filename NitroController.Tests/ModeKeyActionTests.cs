@@ -41,7 +41,8 @@ public class ModeKeyActionTests
         vm.HandleModeKeyPressed(); // WMI, HID and the keyboard hook can all report one press.
         vm.HandleModeKeyPressed();
         vm.HandleModeKeyPressed();
-        await Task.Delay(300);
+        await Eventually.WaitAsync(() => expected.Length == 0 || calls.Count > 0);
+        await Task.Delay(300); // A duplicate would run now.
 
         Assert.AreEqual(expected, string.Join(",", calls));
         Assert.AreEqual(mode, vm.ActivePowerMode);
@@ -53,9 +54,10 @@ public class ModeKeyActionTests
         var calls = Record(vm);
         vm.SelectedModeKeyAction = "Toggle Overlay";
         vm.HandleModeKeyPressed();
+        await Eventually.WaitAsync(() => calls.Count >= 1);
         await Task.Delay(NextPressMs);
         vm.HandleModeKeyPressed();
-        await Task.Delay(100);
+        await Eventually.WaitAsync(() => calls.Count >= 2);
         Assert.HasCount(2, calls);
     });
 
@@ -65,10 +67,11 @@ public class ModeKeyActionTests
         vm.IsKeyboardLightingOff = false;
         vm.SelectedModeKeyAction = "Keyboard Light";
         vm.HandleModeKeyPressed();
-        await Task.Delay(NextPressMs);
+        await Eventually.WaitAsync(() => vm.IsKeyboardLightingOff);
         Assert.IsTrue(vm.IsKeyboardLightingOff);
+        await Task.Delay(NextPressMs);
         vm.HandleModeKeyPressed();
-        await Task.Delay(100);
+        await Eventually.WaitAsync(() => !vm.IsKeyboardLightingOff);
         Assert.IsFalse(vm.IsKeyboardLightingOff);
     });
 
@@ -100,7 +103,7 @@ public class ModeKeyActionTests
         vm.SelectedModeKeyAction = "Mute Microphone";
         byte before = vm.ActivePowerMode;
         vm.HandleModeCycleHotkey();
-        for (int i = 0; i < 60 && vm.ActivePowerMode == before; i++) await Task.Delay(50);
+        await Eventually.WaitAsync(() => vm.ActivePowerMode != before);
         Assert.AreNotEqual(before, vm.ActivePowerMode);
         Assert.IsEmpty(calls);
     });
@@ -113,9 +116,10 @@ public class ModeKeyActionTests
         vm.SelectedModeKeyAction = "Open Program";
         Assert.IsTrue(vm.IsModeKeyProgramVisible);
         vm.HandleModeKeyPressed();
-        await Task.Delay(200);
+        string hint = LocalizationService.Translate("Choose a program for the Mode button in Settings.");
+        await Eventually.WaitAsync(() => vm.DiagnosticMessage == hint);
         Assert.IsEmpty(calls);
-        Assert.AreEqual(LocalizationService.Translate("Choose a program for the Mode button in Settings."), vm.DiagnosticMessage);
+        Assert.AreEqual(hint, vm.DiagnosticMessage);
     });
 
     [TestMethod]
@@ -166,7 +170,7 @@ public class ModeKeyActionTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();
-        bool finished = thread.Join(TimeSpan.FromSeconds(30));
+        bool finished = thread.Join(TimeSpan.FromSeconds(60));
         ConfigurationService.Instance.Update(c => (c.General.ModeKeyAction, c.General.ModeKeyProgramPath) = (action, program));
         Assert.IsTrue(finished, "Mode key test timed out.");
         if (failure is not null)

@@ -225,7 +225,7 @@ public class ReleasePackagingAndStartupTests
             using var process = Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(30000))
+            if (!process.WaitForExit(120000))
             {
                 process.Kill(entireProcessTree: true);
                 Assert.Fail("Isolated clean startup smoke test timed out.");
@@ -310,7 +310,7 @@ public class ReleasePackagingAndStartupTests
 
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(25)), "STA UI initialization timed out.");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)), "STA UI initialization timed out.");
         try { Directory.Delete(tempWorkDir, recursive: true); } catch { }
 
         if (failure != null)

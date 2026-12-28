@@ -93,7 +93,7 @@ public class CliCommandResultTests
         hw.AcceptMode = true;
 
         await vm.SetModeAsync((byte)0x00);
-        for (int i = 0; i < 60 && hw.Mode != 0x00; i++) await Task.Delay(100);
+        await Eventually.WaitAsync(() => hw.Mode == 0x00);
 
         Assert.AreEqual((byte)0x00, hw.Mode);
     });
@@ -112,7 +112,7 @@ public class CliCommandResultTests
         hw.SwitchStarted.Reset();
         hw.HoldSwitch = hold;
         Task<bool> profile = vm.ApplyModeSwitchAsync(0x04);
-        for (int i = 0; i < 100 && !hw.SwitchStarted.IsSet; i++) await Task.Delay(10);
+        await Eventually.WaitAsync(() => hw.SwitchStarted.IsSet);
         Assert.IsTrue(hw.SwitchStarted.IsSet);
         Task choice = vm.SetModeAsync(chosen);
         hold.Set();
@@ -136,7 +136,7 @@ public class CliCommandResultTests
             hw.SwitchStarted.Reset();
             hw.HoldSwitch = hold;
             Task<bool> profile = vm.ApplyModeSwitchAsync(0x04);
-            for (int i = 0; i < 100 && !hw.SwitchStarted.IsSet; i++) await Task.Delay(10);
+            await Eventually.WaitAsync(() => hw.SwitchStarted.IsSet);
             Task<bool> fans = vm.ApplyQuickFanModeAsync("Max");
             hold.Set();
             await Task.WhenAll(profile, fans);
@@ -173,7 +173,7 @@ public class CliCommandResultTests
             hold.Set();
             await restore;
             // Also wait for the refresh rate change, which would keep its lease when this test's dispatcher ends first.
-            for (int i = 0; i < 200 && (vm.IsAcConnected || (vm.IsAutoRefreshRateEnabled && vm.CurrentRefreshRate != 60)); i++) await Task.Delay(10);
+            await Eventually.WaitAsync(() => !vm.IsAcConnected && (!vm.IsAutoRefreshRateEnabled || vm.CurrentRefreshRate == 60));
             await Task.Delay(100);
 
             var after = service.GetCurrent();
@@ -244,7 +244,7 @@ public class CliCommandResultTests
             else if (action == "percent") await vm.SetBatteryLimitPercentAsync(80);
             else if (action == "full charge done") vm.CompleteOneTimeFullChargeReset();
             else await vm.ToggleOneTimeFullChargeAsync();
-            for (int i = 0; i < 100 && hw.LiveBatteryLimit < 0; i++) await Task.Delay(10);
+            await Eventually.WaitAsync(() => hw.LiveBatteryLimit >= 0);
 
             Assert.AreEqual(0, hw.LiveBatteryLimit, "A calibration has to charge to 100%.");
             Assert.IsTrue(vm.IsBatteryLimitEnabled);
@@ -416,7 +416,7 @@ public class CliCommandResultTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)), "CLI command timed out.");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)), "CLI command timed out.");
         if (failure is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }

@@ -332,7 +332,7 @@ public class V35ThermalAndBugFixTests
         };
 
         await vm.ApplyModeSwitchAsync(0x05);
-        await Task.Delay(120);
+        await Eventually.WaitAsync(() => vm.ActivePowerMode == 0x01 && vm.DiagnosticMessage.Contains("reverted", StringComparison.OrdinalIgnoreCase));
 
         Assert.AreEqual((byte)0x01, vm.ActivePowerMode, "Silent EC revert from Turbo to Balanced must sync ActivePowerMode.");
         Assert.Contains("reverted", vm.DiagnosticMessage, StringComparison.OrdinalIgnoreCase);

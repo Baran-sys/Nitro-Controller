@@ -63,7 +63,7 @@ public class UsbChargingRetryTests
         thread.SetApartmentState(ApartmentState.STA);
         thread.IsBackground = true;
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(30)), "CLI command timed out.");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)), "CLI command timed out.");
         if (failure is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
     }

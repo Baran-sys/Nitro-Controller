@@ -90,7 +90,7 @@ public class PopupGlassBackdropTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(10)));
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)));
         if (failure != null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }

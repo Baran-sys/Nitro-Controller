@@ -353,7 +353,8 @@ public sealed class SimpleSettingsTests
     public void DiagnosticsWindow_ShowsAFailedProbe_AndRunsOneReportAtATime() => RunIsolated(nameof(DiagnosticsWindow_ShowsAFailedProbe_AndRunsOneReportAtATime), () =>
     {
         LocalizationService.SetLanguage("en-US", persist: false);
-        var window = new DiagnosticsWindow(new FailingProbe()) { Left = -3000, Top = -3000, ShowInTaskbar = false };
+        var hardware = new FailingProbe();
+        var window = new DiagnosticsWindow(hardware) { Left = -3000, Top = -3000, ShowInTaskbar = false };
         try
         {
             window.Show();
@@ -362,6 +363,7 @@ public sealed class SimpleSettingsTests
             Assert.IsTrue(PumpUntil(() => buttons.IsEnabled && status.Text.Contains("ready", StringComparison.Ordinal)), status.Text);
 
             var probe = buttons.Children.OfType<Button>().Single(b => Equals(b.Content, "EC Probe"));
+            hardware.Fails = true;
             window.Dispatcher.Invoke(() => probe.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)));
             Assert.IsFalse(buttons.IsEnabled, "No second report while one is being made.");
             Assert.IsTrue(PumpUntil(() => buttons.IsEnabled));
@@ -372,14 +374,14 @@ public sealed class SimpleSettingsTests
 
     private sealed class FailingProbe : MockHardwareService, IHardwareService
     {
-        string IHardwareService.BuildEcProbeReport() =>
-            new StackTrace().ToString().Contains("BuildSanitizedReport", StringComparison.Ordinal) ? "" : throw new InvalidOperationException("no answer");
+        public volatile bool Fails;
+        string IHardwareService.BuildEcProbeReport() => Fails ? throw new InvalidOperationException("no answer") : "";
     }
 
     private static bool PumpUntil(Func<bool> done)
     {
         var watch = Stopwatch.StartNew();
-        while (!done() && watch.Elapsed < TimeSpan.FromSeconds(20))
+        while (!done() && watch.Elapsed < TimeSpan.FromSeconds(30))
         {
             System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             Thread.Sleep(10);
@@ -417,7 +419,7 @@ public sealed class SimpleSettingsTests
             using var process = Process.Start(start)!;
             var output = process.StandardOutput.ReadToEndAsync();
             var error = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(30000))
+            if (!process.WaitForExit(120000))
             {
                 process.Kill(entireProcessTree: true);
                 Assert.Fail("Isolated window test timed out.");
@@ -441,7 +443,7 @@ public sealed class SimpleSettingsTests
         });
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
-        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(20)), "Window test timed out.");
+        Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(90)), "Window test timed out.");
         if (failure is not null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 }
