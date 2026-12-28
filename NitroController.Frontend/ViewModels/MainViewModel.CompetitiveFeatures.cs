@@ -642,6 +642,10 @@ namespace NitroController.Frontend.ViewModels
             AutomationStatusSummary = $"{state} ({ruleCount})";
         }
 
+        internal Func<bool?> ExternalDisplayProvider { get; set; } = NitroController.Helpers.ExternalDisplay.IsConnected;
+
+        internal bool IsExternalDisplayConnected() => ExternalDisplayProvider() ?? HasMultipleMonitors;
+
         public void EvaluateAutomationRules(bool forceReevaluate = false)
         {
             if (_disposed || !IsAutomationEnabled)
@@ -666,7 +670,8 @@ namespace NitroController.Frontend.ViewModels
                 runningProcesses = SnapshotRunningProcesses();
             }
 
-            bool hasExternalMonitor = HasMultipleMonitors;
+            bool hasExternalMonitor = rules.Any(r => r is { Enabled: true, Trigger: AutomationTriggerType.ExternalMonitorConnected })
+                && IsExternalDisplayConnected();
 
             var context = new AutomationContext(
                 IsOnAcPower: IsAcConnected,
