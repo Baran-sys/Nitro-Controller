@@ -62,5 +62,6 @@ Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChang
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Nitro-Controller"""; Flags: runhidden; RunOnceId: "RemoveMainTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Nitro-Controller Boot Lighting"""; Flags: runhidden; RunOnceId: "RemoveBootLightingTask"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Nitro-Controller Fan Guard"""; Flags: runhidden; RunOnceId: "RemoveFanGuardTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""PreySense"""; Flags: runhidden; RunOnceId: "RemoveOldMainTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""PreySenseBootLighting"""; Flags: runhidden; RunOnceId: "RemoveOldBootLightingTask"

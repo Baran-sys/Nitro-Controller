@@ -24,7 +24,21 @@ internal sealed class FanGuardChildProcess(Process process) : IFanGuardChild
     public void Kill() => process.Kill();
     public void Dispose() => process.Dispose();
 
-    public static IFanGuardChild? Start(string exe, string arguments)
+    /// <summary>Prefers a watchdog that outlives a forced end of this process and everything it started.</summary>
+    public static IFanGuardChild? StartIndependent(string exe, string arguments) =>
+        FirstStarted(exe, arguments, FanGuardTaskLauncher.Start, Start);
+
+    internal static IFanGuardChild? FirstStarted(string exe, string arguments, params Func<string, string, IFanGuardChild?>[] ways)
+    {
+        foreach (var way in ways)
+        {
+            if (way(exe, arguments) is { } child)
+                return child;
+        }
+        return null;
+    }
+
+    private static IFanGuardChild? Start(string exe, string arguments)
     {
         var process = Process.Start(new ProcessStartInfo
         {
@@ -111,7 +125,7 @@ public sealed class FanGuardHost : IDisposable
     private volatile bool _sleeping;
     private bool _disposed;
 
-    internal Func<string, string, IFanGuardChild?> StartProcess { get; set; } = FanGuardChildProcess.Start;
+    internal Func<string, string, IFanGuardChild?> StartProcess { get; set; } = FanGuardChildProcess.StartIndependent;
     // A cold start at logon can take far longer than the usual second.
     internal int ConnectTimeoutMs { get; set; } = 30_000;
     // Retry quickly at first, then keep trying at a rate that costs nothing.
