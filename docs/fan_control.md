@@ -1,97 +1,146 @@
 # Custom fans
 
-The Fans button in the main-window footer opens the themed fan editor. Eco,
-Quiet, Balanced, Performance and Turbo each save one independent choice: Auto,
-Max or Custom. Auto uses firmware policy; Max directly selects Acer's hardware
-Max mode; Custom uses percentage curves and Fan Control Delay. Max is not a
-custom-curve setting. The curve editor appears only for Custom, and switching
-to Auto or Max preserves its saved points. New modes default to Auto.
+The Fans button in the main-window footer opens the fan editor. Eco, Quiet,
+Balanced, Performance and Turbo each save one independent choice: Auto, Max or
+Custom. Auto uses firmware policy; Max selects Acer's hardware Max mode; Custom
+follows your own curve. The curve editor appears only for Custom, and switching
+to Auto or Max keeps its saved points. New modes default to Auto.
 
-Save persists drafts; Apply also activates the selected performance mode. Fan
-settings follow performance-mode change events. Custom control uses the shared
-one-second temperature loop. Opening Fans again activates the existing window.
-Only current-schema configuration is loaded; v1 files are not migrated.
+**Save** stores your changes. **Apply** stores them and also switches to the mode
+you are editing. **Test Curve** runs the edited curve for 10 seconds. Fan settings
+follow performance-mode changes.
 
-Custom mode follows EC-style stages, with at most 12 runtime slots. Each stage
-stores separate CPU/GPU exit temperatures and duty percentages. Reaching either
-exit temperature advances to the next stage. Both sensors must fall below the
-previous stage's exit temperatures to retreat. The shared Fan Control Delay
-(0–5 seconds) applies to changes in either direction.
+## Curves
 
-`127` is the EC disabled-transition sentinel, not an actual target temperature.
-A stage with both temperatures set to `127` is the terminal plateau: its duty
-still runs, but no hotter stage can be reached. Older files stored all 12 EC
-slots, including unreachable filler plateaus and the unused final max-RPM slot.
-JSON now stores only the reachable stages, including the terminal plateau.
-Loading expands them to 12 runtime slots with disabled tail transitions; no
-reachable duty or threshold is removed. Custom writes send only the evaluated
-duty percentages through Acer WMI, not the EC stage array.
+Each mode has one CPU curve and one GPU curve. A curve is a list of points: a
+temperature from 30 to 100 °C and a fan speed in RPM. Between points the target
+follows a monotone cubic spline, so the speed never dips while the temperature
+rises. Points are sorted when loaded, and a hotter point is never allowed to be
+slower than a cooler one.
 
-The graph plots the duty entered at each temperature transition for the selected
-sensor and continues flat at the last reachable duty. CPU and GPU tabs can have
-different point counts because a disabled CPU trip may still have an active GPU
-trip. Viewing or switching tabs does not rewrite the curve. The follower commands
-both fans at the higher of the stage's two saved duties. Missing GPU temperature
-leaves CPU alone to drive transitions; missing CPU temperature skips the update.
-Opening the editor requests no telemetry. There is no separate emergency override.
+The two fans have separate targets. If the GPU temperature is unavailable, for
+example because the GPU is asleep, the GPU fan has no target of its own. It joins
+in about 200 RPM below the CPU fan once the CPU reaches 78 °C, and stops helping
+at 72 °C.
 
-The visible main window requests CPU/GPU temperatures and fan RPMs; hiding it removes that demand. The visible overlay requests only its
-selected metrics. Custom mode reads only temperatures to follow the curve,
-regardless of window visibility; Auto and Max do not request sensors.
-Custom control never requests fan RPM or other metric reads. Before accessing
-NVIDIA temperature APIs, the sampler checks Windows-maintained device power
-data. It skips sleeping or unknown-power-state adapters without constructing
-the GPU client.
-Mode-change events and explicit profile application select the running profile;
-fan evaluation does not query the firmware power mode on every sample.
-Missing CPU temperature skips the update and preserves the last confirmed command.
-Missing GPU temperature uses CPU temperature alone.
-Startup applies the selected fan policy once; there is no unconditional five-second reapply.
-A rejected fan write pauses automatic writes until the profile is explicitly
-applied again or the mode changes; it does not switch to Auto or retry every five
-seconds. Exiting the app still releases software fan control to firmware Auto.
-There is no periodic fan-PWM keepalive.
+In the editor, double-click the chart to add a point. Right-click a point, or
+select it and press Delete, to remove it.
 
-The editor supports duty percentages and estimated RPM (`duty × 6400 / 100`).
-These are command estimates, not RPM feedback. Actual RPM telemetry elsewhere
-in the app is unchanged.
+### Ready-made curves
 
-## Audio latency considerations
+The Fans window offers three curves: **Quiet**, **Balanced**, and **Cool**.
+Speeds are shares of the fan's own (calibrated) top speed, and every curve
+reaches full speed before the default hard override (93 °C CPU, 86 °C GPU).
+Picking one only loads it into the editor. It takes effect with **Apply** or
+**Test Curve**, and your 0 RPM and Direct-EC choices stay as they are.
 
-The v1.4.0 WMI fan writer resends identical Custom targets after its five-second
-suppression period, calling SetFanBehavior again and then writing both fan
-speeds. The current writer skips unchanged targets indefinitely, changes behavior
-only when entering a different fan mode, and writes only the fan whose target
-changed. The single one-second telemetry loop is guarded against overlapping
-polls; it runs on a worker rather than doing hardware calls on the UI thread.
-There is no fine-grained percentage ramp or fan keepalive loop.
+### Starting curves
 
-These choices reduce firmware calls, but do not establish the cause of reported
-v1.4 audio problems. The Acer ACPI WMI path can invoke SMI firmware handlers;
-running that call on a worker does not remove firmware latency. A comparable
-audio workload in firmware Auto and Custom, with an interrupt/scheduling trace,
-is needed on an affected machine before claiming an audio fix. See Microsoft's
+A mode without a saved curve starts from a built-in curve derived from decoded
+Acer EC fan tables. There is a separate set for the Nitro AN515-58; Quiet and Eco
+share one table. These are a starting point, not a copy of the firmware's
+behavior. Firmware **Auto** remains the way to run Acer's own fan policy.
+
+## Smoothing
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| Ramp up | 2 s | How fast the fan may speed up, 0–10 s. A short median filter removes single-sample temperature spikes; it is off when this is 0. |
+| Ramp down | 4 s | How fast the fan may slow down, 0–10 s. |
+| Cooldown dwell | 3 s | How long the temperature must stay lower before the fan slows down, 0–10 s. |
+| Hysteresis | 2 °C | Temperature drop needed before the fan slows down, 0–5 °C. |
+| Minimum speed (`MinRpmFloor`) | 1800 RPM | Lowest speed the curve asks for, 0–4000 RPM. By default the fan is handed back to firmware Auto below it. |
+
+The controller reads the actual fan speeds and corrects the duty slowly until
+the real speed matches the target. **Acoustic Fan Balancing** raises the slower
+fan when the other one runs much faster, may slow the faster one a little, and
+keeps them at least 200 RPM apart so that they do not hum against each other.
+
+## 0 RPM and Direct-EC
+
+Acer's own fan interface (WMI) accepts a duty percentage. On many models it
+cannot go below what firmware Auto wants, so 0 RPM is allowed there only if
+calibration showed that a zero command really stops the fans, and only below
+55 °C CPU and 48 °C GPU.
+
+**Direct EC Smooth Fan Control** drives the fans through the embedded controller
+instead. It is offered only for the exact models and EC versions listed in
+`CompalDirectEcFanController.Profiles`. The Nitro AN515-58 with EC 2.12 is
+enabled directly; every other profile must first pass a self-test on your laptop.
+It needs the bundled kernel driver, so Anti-Cheat Safe Mode turns it off.
+
+With Direct-EC, 0 RPM must also be allowed for the mode. The fans may stop at
+about 61 °C CPU and 54 °C GPU or below, and start again at 65 °C CPU or 58 °C GPU.
+
+The GPU fan can stay off while only the CPU is warm. It starts when the GPU
+reaches 58 °C or, because the heatpipes are shared, when the CPU reaches 78 °C.
+It may stop again at 54 °C GPU and 72 °C CPU. A GPU that has just fallen asleep
+counts as warm for another 30 seconds.
+
+If the fans turn although the curve asks for 0 RPM, **Active Rule** in the Fans
+window says why.
+
+## Safety
+
+The app checks temperatures while a Custom curve runs, and in Auto while Smart
+Boost is on. Otherwise Acer's firmware alone is in charge in Auto and Max.
+
+- **Hard override:** at 93 °C CPU or 86 °C GPU (adjustable, 75–100 and 68–95 °C)
+  the delays and ramps are skipped, so the fan goes straight to its curve speed.
+- **Emergency:** both fans go to full speed when the CPU reaches 95 °C or the GPU
+  87 °C for three samples, or at once at 100 °C or 91 °C. It ends at 88 °C
+  CPU and 80 °C GPU.
+- **Stopped-fan guard:** if a fan reports 0 RPM for 4 seconds while the CPU is at
+  72 °C or the GPU at 68 °C, Direct-EC control is released. At 85 °C or 80 °C
+  this happens after 2 seconds and a 90% duty is written.
+- **Lost sensor:** after three missing CPU temperature readings, the fans return
+  to firmware Auto and the app shows a notice.
+- **Failed write:** a rejected fan write is retried at once, then again after
+  2 seconds. If that fails too, the app shows a notice and tries every 10 seconds. A speed that stays away from its target is
+  also written again.
+- **App stops responding:** while the app controls the fans, a separate
+  `FanGuard` process returns them to Auto if the app's heartbeat is missing for
+  5 seconds. Exiting the app returns them to Auto as well.
+
+Identical targets are not rewritten on a timer. Writes pause while Dust Defender
+runs. The Fans window warns when another monitoring tool may be using the EC.
+
+## Calibration
+
+Calibration measures how fast your fans really turn at each duty. On hardware
+listed for Direct-EC it runs the Direct-EC self-test first, and enables Direct-EC
+for all modes if that passes. Otherwise it steps through 0–100% duty, then goes
+back down at the low end to find the lowest speed that keeps the fans turning.
+It stops if the CPU reaches 85 °C or the GPU 80 °C, and restores the previous
+performance mode. Without calibration, RPM and duty are converted with the
+model's default top speed.
+
+## Telemetry
+
+Custom mode and the fan editor request CPU and GPU temperatures and both fan
+speeds. Before asking the NVIDIA driver, the sampler checks Windows' own device
+power data and leaves a sleeping GPU alone. See [Telemetry](telemetry.md).
+
+## Audio latency
+
+Acer's WMI calls can run firmware code that briefly delays the whole system. The
+app therefore skips unchanged targets and makes its hardware calls on a worker
+thread. This reduces firmware calls; it does not prove the cause of any
+particular audio problem. See Microsoft's
 [audio latency explanation](https://microsoft.github.io/MIDI/kb/dpc-latency/).
 
 ## JSON storage
 
-Per-mode fan curves persist under `Fans.{Quiet|Eco|Balanced|Performance|Turbo}` in
-`nitro-controller.json` as `ControlMode`, `RampUpSeconds`, and `Stages` of
-`{ CpuTempC, GpuTempC, CpuDutyPercent, GpuDutyPercent }` (stored per sensor; both fans apply the higher duty).
-`ControlMode` stores Auto (0), Max (1), or Custom (2).
-Reset supplies the selected mode's app preset. Existing saved curves take priority.
+Fan curves are stored under `Fans.{Quiet|Eco|Balanced|Performance|Turbo}` in
+`nitro-controller.json`:
 
-Custom presets start from recovered ZBJ-KQ EC 1.08 stage tables. Quiet and Eco share
-the same table. Duties are approximate: Acer Custom accepts percent, not RPM feedback.
-Firmware Auto remains the authentic EC policy.
+- `ControlMode`: Auto (0), Max (1) or Custom (2).
+- `Cpu` and `Gpu`: lists of `{ TempC, Rpm }` points.
+- `RampUpSeconds`, `RampDownSeconds`, `CooldownDwellSeconds`,
+  `HysteresisCelsius`, `IdleStopHysteresisCelsius`, `MinRpmFloor`.
+- `UseDirectEcFanControl`, `AllowZeroRpmSilentIdle`, `UseEcAutoBelowMin`,
+  `SafeQuietIdleBase`, `AcousticFanBalancing`.
 
-## Factory Auto vs Custom
-
-Firmware **Auto** remains the way to run Acer's coupled factory fan policy.
-Custom curves use derived percentage presets or user edits; they are not a
-byte-for-byte recreation of the EC table. Acer's live fan-table getter does not
-export usable temperature/duty points on this chassis.
-
-## Ready-made curves
-
-The Fans window offers three curves: **Quiet**, **Balanced**, and **Cool**. Speeds are shares of the fan's own (calibrated) top speed, and every curve reaches full speed before the default safety override (93 °C CPU, 86 °C GPU). Picking one only loads it into the editor. It takes effect with **Apply** or **Test Curve**, and your 0 RPM, Direct-EC, and sensor choices stay as they are.
+`Stages` is the older format. It is still read and converted to `Cpu` and `Gpu`
+points. The hard override temperatures, calibration results and the Direct-EC
+self-test result are stored directly under `Fans`.
