@@ -67,6 +67,7 @@ public partial class FanCurveWindow : Window
             var currentLimits = Vm.HardwareService.GetThermalLimits();
             HardOverrideCpuRow.Value = currentLimits.EffectiveHardOverrideCpuTempC;
             HardOverrideGpuRow.Value = currentLimits.EffectiveHardOverrideGpuTempC;
+            MarkGeneralSettingsSaved();
             RefreshDirectEcControlPresentation();
             _loading = false;
             LoadProfile();
@@ -956,6 +957,7 @@ public partial class FanCurveWindow : Window
         });
         _drafts.Clear();
         _beforePreset.Clear();
+        MarkGeneralSettingsSaved();
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e)
