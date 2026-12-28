@@ -59,6 +59,7 @@ public partial class MainViewModel
     private byte? _sentDirectEcCpuLevel;
     private byte? _sentDirectEcGpuLevel;
     private bool _directEcZeroRpmAllowed = true;
+    private bool _gpuFanStopAllowed = true;
     private long? _directEcZeroWarmSinceMs;
     private FanCalibrationData? _cachedDirectEcSourceCal;
     private DateTime? _cachedDirectEcSourceCalAtUtc;
@@ -459,6 +460,7 @@ public partial class MainViewModel
         _consecutiveCpuTempMisses = 0;
         _sensorLossFailsafeActive = false;
         _directEcZeroRpmAllowed = true;
+        _gpuFanStopAllowed = true;
         _directEcZeroWarmSinceMs = null;
         _cachedDirectEcSourceCal = null;
         _cachedDirectEcSourceCalAtUtc = null;
@@ -1244,6 +1246,19 @@ public partial class MainViewModel
                 }
             }
 
+            // The GPU fan may stay off while only the CPU is warm. The heatpipes are shared, so a hot CPU still starts it.
+            int stopCpuTemp = useCustomSpikeFilter && _fanFollower.LastMedianCpuTemp > 0 ? _fanFollower.LastMedianCpuTemp : telemetry.CpuTemp;
+            int stopGpuTemp = useCustomSpikeFilter && gpuTemp > 0 && _fanFollower.LastMedianGpuTemp > 0 ? _fanFollower.LastMedianGpuTemp : gpuTemp;
+            if (stopCpuTemp >= 78 || telemetry.CpuTemp >= 90 || stopGpuTemp >= 58 || gpuTemp >= 70)
+                _gpuFanStopAllowed = false;
+            else if (stopCpuTemp is > 0 and <= 72 && telemetry.CpuTemp <= 76 && stopGpuTemp <= 54)
+                _gpuFanStopAllowed = true;
+            bool gpuFanMayStop = _runningFanProfile.AllowZeroRpmSilentIdle
+                && _runningFanProfile.UseEcAutoBelowMin
+                && !_fanFollower.EmergencyActive
+                && stopCpuTemp > 0
+                && _gpuFanStopAllowed;
+
             // Opt-in 80-step Direct-EC PWM path (verified Compal AN515-58 EC 2.12 only; thermal/exit/suspend guarded).
             if (useDirectEc)
             {
@@ -1305,7 +1320,7 @@ public partial class MainViewModel
                         }
                         else if (_directEcOverrideActive)
                         {
-                            ApplyDirectEcLevelsLocked(gentleQuietLevel, gentleQuietLevel, mode, telemetry, cal, nowUtc);
+                            ApplyDirectEcLevelsLocked(gentleQuietLevel, gpuFanMayStop ? (byte)0 : gentleQuietLevel, mode, telemetry, cal, nowUtc);
                         }
                         else
                         {
@@ -1332,7 +1347,7 @@ public partial class MainViewModel
                         : (allowZeroHere ? (byte)0 : gentleQuietLevel);
                     byte targetGpuLvl = gpu > 0
                         ? NitroController.Core.Hardware.CompalDirectEcFanController.DutyPercentToLevel(gpu, maxDirectLevel)
-                        : (allowZeroHere ? (byte)0 : gentleQuietLevel);
+                        : (gpuFanMayStop ? (byte)0 : gentleQuietLevel);
 
                     ApplyDirectEcLevelsLocked(targetCpuLvl, targetGpuLvl, mode, telemetry, cal, nowUtc);
                     return;
@@ -1363,12 +1378,11 @@ public partial class MainViewModel
                 && gpu > 0
                 && telemetry.CpuTemp < 75;
             bool wantGpuManualZero = !wantManualZero
-                && canUseManualZero
                 && _fanFollower.LastGpuEcAuto
                 && gpu == 0
                 && cpu > 0
-                && telemetry.CpuTemp < 75
-                && (gpuTemp <= 0 || gpuTemp < 55);
+                && ((gpuFanMayStop && cal is { ManualZeroStopsFans: true })
+                    || (canUseManualZero && telemetry.CpuTemp < 75 && (gpuTemp <= 0 || gpuTemp < 55)));
 
             ForgetOverSpeedAttemptsOnceSettled(telemetry);
             bool forceOverSpeedUnlatch = !_fanFollower.EmergencyActive

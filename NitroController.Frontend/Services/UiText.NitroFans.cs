@@ -22,7 +22,7 @@ internal static partial class UiText
             acousticBalanceTitle: "声学风扇平衡（交叉散热）",
             acousticBalanceTip: "非对称提升较慢风扇转速以辅助共享热管散热，并柔和降低峰值风扇转速以减少噪音，保持 200 RPM 防拍频差并在高温时解除降速（CPU ≥ 88°C / GPU ≥ 82°C）。",
             idleBehaviorTitle: "待机风扇行为",
-            idleBehaviorTip: "选择曲线目标为 0 RPM 时风扇的行为：真正的 0 RPM 停转（支持时）、静音 EC 自动或最低手动转速。",
+            idleBehaviorTip: "选择曲线目标为 0 RPM 时风扇的行为：真正的 0 RPM 停转（支持时）、静音 EC 自动或最低手动转速。每个风扇都有自己的曲线，因此可以只停 GPU 风扇。",
             idleOptZero: "0 RPM（停转）",
             idleOptAuto: "静音 EC 自动",
             idleOptMinManual: "最低手动转速",
@@ -44,7 +44,7 @@ internal static partial class UiText
             acousticBalanceTitle: "ध्वनिक फैन संतुलन (क्रॉस-कूलिंग)",
             acousticBalanceTip: "साझा हीटपाइप पर कूलिंग में सहायता हेतु धीमे पंखे को बढ़ाता है और कम शोर हेतु शीर्ष RPM को हल्का कम करता है; 200 RPM अंतर व उच्च तापमान सुरक्षा (CPU ≥ 88°C / GPU ≥ 82°C) बनाए रखता है।",
             idleBehaviorTitle: "आइडल फैन व्यवहार",
-            idleBehaviorTip: "कर्व 0 RPM लक्षित होने पर पंखे का व्यवहार चुनें: वास्तविक 0 RPM स्टॉप (समर्थित होने पर), साइलेंट EC ऑटो, या न्यूनतम मैनुअल RPM।",
+            idleBehaviorTip: "कर्व 0 RPM लक्षित होने पर पंखे का व्यवहार चुनें: वास्तविक 0 RPM स्टॉप (समर्थित होने पर), साइलेंट EC ऑटो, या न्यूनतम मैनुअल RPM। हर पंखे का अपना कर्व है, इसलिए केवल GPU पंखा भी रुक सकता है।",
             idleOptZero: "0 RPM (फैन बंद)",
             idleOptAuto: "साइलेंट EC ऑटो",
             idleOptMinManual: "न्यूनतम मैनुअल RPM",
@@ -66,7 +66,7 @@ internal static partial class UiText
             acousticBalanceTitle: "Equilibrio acústico de ventiladores",
             acousticBalanceTip: "Eleva asimétricamente el ventilador más lento para ayudar en los heatpipes compartidos y reduce suavemente el pico de RPM manteniendo un desfase de 200 RPM y protección térmica (CPU ≥ 88°C / GPU ≥ 82°C).",
             idleBehaviorTitle: "Comportamiento en reposo",
-            idleBehaviorTip: "Elige qué hacen los ventiladores cuando la curva apunta a 0 RPM: parada real a 0 RPM (si es compatible), EC Auto silencioso o RPM manual mínimo.",
+            idleBehaviorTip: "Elige qué hacen los ventiladores cuando la curva apunta a 0 RPM: parada real a 0 RPM (si es compatible), EC Auto silencioso o RPM manual mínimo. Cada ventilador sigue su propia curva, así que puede pararse solo el de la GPU.",
             idleOptZero: "0 RPM (Parada)",
             idleOptAuto: "EC Auto silencioso",
             idleOptMinManual: "RPM manual mínimo",
@@ -88,7 +88,7 @@ internal static partial class UiText
             acousticBalanceTitle: "Équilibrage acoustique des ventilateurs",
             acousticBalanceTip: "Augmente asymétriquement le ventilateur le plus lent pour aider les caloducs partagés et réduit légèrement le pic RPM avec un décalage de 200 RPM et une sécurité thermique (CPU ≥ 88°C / GPU ≥ 82°C).",
             idleBehaviorTitle: "Comportement au repos",
-            idleBehaviorTip: "Choisissez le comportement des ventilateurs à 0 tr/min : arrêt réel à 0 tr/min (si pris en charge), EC Auto silencieux ou tr/min manuel minimal.",
+            idleBehaviorTip: "Choisissez le comportement des ventilateurs à 0 tr/min : arrêt réel à 0 tr/min (si pris en charge), EC Auto silencieux ou tr/min manuel minimal. Chaque ventilateur suit sa propre courbe : celui du GPU peut donc s'arrêter seul.",
             idleOptZero: "0 tr/min (Arrêt)",
             idleOptAuto: "EC Auto silencieux",
             idleOptMinManual: "Tr/min manuel minimal",
@@ -110,7 +110,7 @@ internal static partial class UiText
             acousticBalanceTitle: "Akustik Fan Dengeleme (Çapraz Soğutma)",
             acousticBalanceTip: "Ortak ısı borularında soğutmaya destek olmak için yavaş fanı hızlandırır ve daha sessiz çalışma için tepe devrini hafifçe düşürür. Uğultuyu önlemek için fanlar arasında 200 RPM fark bırakır; yüksek sıcaklıkta (CPU ≥ 88°C / GPU ≥ 82°C) devir düşürmeyi bırakır.",
             idleBehaviorTitle: "Boşta Fan Davranışı",
-            idleBehaviorTip: "Eğri 0 RPM hedeflediğinde fanların ne yapacağını seçin: gerçek 0 RPM durdurma (destekleniyorsa), sessiz EC Auto veya minimum manuel devir.",
+            idleBehaviorTip: "Eğri 0 RPM hedeflediğinde fanların ne yapacağını seçin: gerçek 0 RPM durdurma (destekleniyorsa), sessiz EC Auto veya minimum manuel devir. Her fanın kendi eğrisi vardır, yani yalnız GPU fanı da durabilir.",
             idleOptZero: "0 RPM (Fan Durdur)",
             idleOptAuto: "Sessiz EC Auto",
             idleOptMinManual: "Min. Manuel Devir",
@@ -183,7 +183,7 @@ internal static partial class UiText
         table["Acoustic Fan Balancing (Cross-Cooling)"] = acousticBalanceTitle;
         table["Asymmetrically raises the slower fan to assist cooling across shared heatpipes and gently trims peak fan RPM for quieter acoustics, keeping a 200 RPM anti-beat offset and disengaging trim at high temperatures (CPU ≥ 88°C / GPU ≥ 82°C)."] = acousticBalanceTip;
         table["Idle Fan Behavior"] = idleBehaviorTitle;
-        table["Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM."] = idleBehaviorTip;
+        table["Choose what fans do when the curve targets 0 RPM: true 0 RPM stop (when supported), silent EC Auto, or minimum manual RPM. Each fan follows its own curve, so the GPU fan can stop alone."] = idleBehaviorTip;
         table["0 RPM (Fan Stop)"] = idleOptZero;
         table["Silent EC Auto"] = idleOptAuto;
         table["Minimum Manual RPM"] = idleOptMinManual;
