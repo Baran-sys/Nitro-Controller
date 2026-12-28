@@ -21,7 +21,8 @@ public static class GitHubIssueReportBuilder
         string? biosVersion,
         string? ecVersion,
         DeviceVerificationResult? verification,
-        IEnumerable<string>? recentAutoAdaptLines = null)
+        IEnumerable<string>? recentAutoAdaptLines = null,
+        string? fanLogSummary = null)
     {
         var sb = new StringBuilder(1024);
 
@@ -99,6 +100,15 @@ public static class GitHubIssueReportBuilder
         else
         {
             sb.AppendLine("_No recent `[AutoAdapt]` log lines captured._");
+        }
+
+        if (!string.IsNullOrWhiteSpace(fanLogSummary))
+        {
+            sb.AppendLine();
+            sb.AppendLine("### Fan Log Summary");
+            sb.AppendLine("```text");
+            sb.AppendLine(fanLogSummary.Trim());
+            sb.AppendLine("```");
         }
 
         sb.AppendLine();

@@ -122,6 +122,25 @@ namespace NitroController.Frontend.ViewModels
         /// <summary>Closes the app the same way as Exit in the menu, so the fans go back to the firmware.</summary>
         internal Action? ExitRequested { get; set; }
 
+        /// <summary>One line with fixed English names, for scripts. A value that is not being measured is null, never 0.</summary>
+        private string StatusJson(HardwareTelemetry fanLoop)
+        {
+            static int? Known(int value, int smallest) => value >= smallest ? value : null;
+            return System.Text.Json.JsonSerializer.Serialize(new
+            {
+                mode = NitroController.Mode.ProfileManager.ModeToProfileName((byte)ActivePowerMode),
+                fan = GetActiveFanControlModeLabel(),
+                cpuTempC = Known(fanLoop.CpuTemp, 1),
+                gpuTempC = Known(fanLoop.GpuTemp, 1),
+                cpuFanRpm = Known(fanLoop.CpuRpm, 0),
+                gpuFanRpm = Known(fanLoop.GpuRpm, 0),
+                safeMode = IsAntiCheatSafeModeEnabled,
+                pluggedIn = PluggedInForLog,
+                keyboardLight = !IsKeyboardLightingOff,
+                brightness = RgbBrightness
+            });
+        }
+
         public async Task<string> ExecuteCliCommandAsync(CliCommand cmd)
         {
             if (cmd is null)
@@ -141,6 +160,7 @@ namespace NitroController.Frontend.ViewModels
                         case CliCommandKind.Status:
                             // The window's own texts are empty while it is hidden, which is when scripts ask.
                             var temperatures = TelemetryCoordinator.GetFanTemperaturesSnapshot();
+                            if (cmd.Value == CliCommandParser.JsonFormat) return StatusJson(temperatures);
                             string cpuText = temperatures.CpuTemp > 0 ? $"{temperatures.CpuTemp}°C" : CpuTemperatureText;
                             string gpuText = temperatures.GpuTemp > 0 ? $"{temperatures.GpuTemp}°C" : GpuTemperatureText;
                             return $"Mode={PowerModeName} Fan={GetActiveFanControlModeLabel()} CPU={cpuText} GPU={gpuText} RGB={(IsKeyboardLightingOff ? "Off" : "On")} Brightness={RgbBrightness}%";

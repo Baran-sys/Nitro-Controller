@@ -103,8 +103,18 @@ public static class CliCommandParser
             }
         }
 
+        // "--json" belongs to --status, wherever it stands on the line.
+        if (args.Any(a => "--json".Equals(a?.Trim(), StringComparison.OrdinalIgnoreCase)))
+        {
+            for (int i = 0; i < parsed.Count; i++)
+                if (parsed[i].Kind == CliCommandKind.Status) parsed[i] = parsed[i] with { Value = JsonFormat };
+        }
+
         return parsed.Count > 0;
     }
+
+    /// <summary>Value of a <see cref="CliCommandKind.Status"/> command that asks for JSON.</summary>
+    public const string JsonFormat = "json";
 
     public static string GetHelpText()
     {
@@ -116,7 +126,7 @@ public static class CliCommandParser
                  NitroController.exe --brightness <0..100>
                  NitroController.exe --battery-limit <80|100>
                  NitroController.exe --safe-mode <on|off>
-                 NitroController.exe --status
+                 NitroController.exe --status [--json]
                  NitroController.exe --exit
                  NitroController.exe --help | -h | /?
 
@@ -133,7 +143,7 @@ public static class CliCommandParser
         {
             CliCommandKind.None => "NONE",
             CliCommandKind.Help => "HELP",
-            CliCommandKind.Status => "STATUS",
+            CliCommandKind.Status => command.Value == JsonFormat ? "STATUS:json" : "STATUS",
             CliCommandKind.SetMode => $"SET_MODE:{SanitizeSingleLine(command.Value)}",
             CliCommandKind.SetFan => $"SET_FAN:{SanitizeSingleLine(command.Value)}",
             CliCommandKind.SetRgb => $"SET_RGB:{SanitizeSingleLine(command.Value)}",
@@ -170,7 +180,7 @@ public static class CliCommandParser
 
         if (verb.Equals("STATUS", StringComparison.OrdinalIgnoreCase))
         {
-            return new CliCommand(CliCommandKind.Status, null, null);
+            return new CliCommand(CliCommandKind.Status, JsonFormat.Equals(value, StringComparison.OrdinalIgnoreCase) ? JsonFormat : null, null);
         }
 
         if (verb.Equals("SET_MODE", StringComparison.OrdinalIgnoreCase))

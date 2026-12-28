@@ -96,6 +96,11 @@ public static class DiagnosticBundleBuilder
                 // 3. Active & rotated fanlog.csv
                 if (TryAddFileShared(zip, resolvedFanLog, "fanlog.csv"))
                     included.Add("fanlog.csv");
+                if (FanLogSummary.FromFile(resolvedFanLog) is { } fanSummary)
+                {
+                    AddTextEntry(zip, "fanlog-summary.txt", fanSummary);
+                    included.Add("fanlog-summary.txt");
+                }
                 if (TryAddFileShared(zip, resolvedPrevFanLog, "fanlog.prev.csv"))
                     included.Add("fanlog.prev.csv");
 
