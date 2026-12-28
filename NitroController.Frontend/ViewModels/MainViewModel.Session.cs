@@ -456,7 +456,7 @@ namespace NitroController.Frontend.ViewModels
                 return;
             }
 
-            if (onBattery && hz != 60)
+            if (onBattery && hz != 60 && !IsPrimaryDisplayExternal())
                 _hw.SetDisplayRefreshRate(60);
         }
 

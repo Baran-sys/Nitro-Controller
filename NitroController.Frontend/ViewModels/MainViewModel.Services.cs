@@ -803,6 +803,7 @@ namespace NitroController.Frontend.ViewModels
                     DiagnosticMessage = "Importing settings...";
                     await Task.Run(() => NitroController.Core.Configuration.ConfigurationService.Instance.ImportFromFile(ofd.FileName));
                     ReloadImportedSettings();
+                    _ = Task.Run(RefreshLcdOverdriveState);
                     OverlayBridge.StartIfNeeded();
                     // Before anything is restored, so an imported Safe Mode closes the drivers first.
                     bool safeModeApplied = ApplyImportedSafeMode();
