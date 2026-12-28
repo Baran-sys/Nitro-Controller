@@ -26,6 +26,46 @@ public class FanGuardWatchdogTests
         CollectionAssert.AreEqual(new[] { $"safe:{expected}", "restore" }, calls);
     }
 
+    [TestMethod]
+    public void Launcher_FallsBackToADirectStart_OnlyWhenTaskSchedulerCannot()
+    {
+        var task = new FakeChild();
+        var direct = new FakeChild();
+        Assert.AreSame(task, FanGuardChildProcess.FirstStarted("a.exe", "", (_, _) => task, (_, _) => throw new InvalidOperationException()));
+        Assert.AreSame(direct, FanGuardChildProcess.FirstStarted("a.exe", "", (_, _) => null, (_, _) => direct));
+        Assert.IsNull(FanGuardChildProcess.FirstStarted("a.exe", "", (_, _) => null, (_, _) => null));
+    }
+
+    [TestMethod]
+    public void Launcher_TaskXmlRunsElevatedWithoutLimitsAndEscapesThePath()
+    {
+        var xml = System.Xml.Linq.XDocument.Parse(FanGuardTaskLauncher.BuildTaskXml(@"C:\A & B\app.exe", "--fanguard 12 pipe", "S-1-5-21-1"));
+        string? Value(string name) => xml.Descendants().Single(e => e.Name.LocalName == name).Value;
+        Assert.AreEqual(@"C:\A & B\app.exe", Value("Command"));
+        Assert.AreEqual(@"C:\A & B", Value("WorkingDirectory"));
+        Assert.AreEqual("--fanguard 12 pipe", Value("Arguments"));
+        Assert.AreEqual("HighestAvailable", Value("RunLevel"));
+        Assert.AreEqual("PT0S", Value("ExecutionTimeLimit"));
+        Assert.AreEqual("false", Value("StopIfGoingOnBatteries"));
+        Assert.IsFalse(xml.Descendants().Any(e => e.Name.LocalName == "Triggers"), "It must never start by itself.");
+    }
+
+    [TestMethod]
+    public void Launcher_StartsAProcessThatIsNotAChildOfThisOne()
+    {
+        using var child = FanGuardTaskLauncher.Start(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 20 127.0.0.1");
+        if (child is null)
+            Assert.Inconclusive("Task Scheduler needs administrator rights and a signed-in user.");
+        try
+        {
+            Assert.IsFalse(child.HasExited);
+            using var query = new System.Management.ManagementObjectSearcher($"SELECT ParentProcessId FROM Win32_Process WHERE ProcessId={child.Id}");
+            uint parent = query.Get().Cast<System.Management.ManagementBaseObject>().Select(o => (uint)o["ParentProcessId"]).Single();
+            Assert.AreNotEqual((uint)Environment.ProcessId, parent);
+        }
+        finally { child.Kill(); }
+    }
+
     private sealed class FakeChild : IFanGuardChild
     {
         public int Id => 1;
