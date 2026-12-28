@@ -328,7 +328,7 @@ namespace NitroController.Frontend.Services
                         string? url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
                         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(url)) continue;
 
-                        // Prefer the current name; releases also carry the old one for versions called PreySense.
+                        // Prefer the current name; releases up to 3.7.2 also carry the old one.
                         if ((name.Equals(ExeAssetName, StringComparison.OrdinalIgnoreCase)
                             || (exeAssetName is null && name.Equals(LegacyExeAssetName, StringComparison.OrdinalIgnoreCase)))
                             && IsAllowedDownloadUrl(url))
