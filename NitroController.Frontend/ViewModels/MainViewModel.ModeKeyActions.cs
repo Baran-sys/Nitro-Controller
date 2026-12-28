@@ -142,7 +142,8 @@ public partial class MainViewModel
 
     private async Task SwitchModeFromKeyAsync(string action)
     {
-        if ((DateTime.UtcNow - _lastPhysicalModeKeyUtc).TotalMilliseconds < ModeKeySwitchDebounceMs)
+        // Below zero means Windows set the clock back since the last press; that must not block the key.
+        if ((DateTime.UtcNow - _lastPhysicalModeKeyUtc).TotalMilliseconds is >= 0 and < ModeKeySwitchDebounceMs)
             return;
         _lastPhysicalModeKeyUtc = DateTime.UtcNow;
         byte current = PeekPendingOrActiveMode();

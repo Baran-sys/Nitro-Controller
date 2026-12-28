@@ -610,6 +610,9 @@ namespace NitroController.Frontend.Services
             return BatteryControl.SetBatteryLimit(_wmi, limitMode);
         }
 
+        public bool SetTemporaryBatteryChargeLimit(int limitMode) =>
+            BatteryControl.SetTemporaryBatteryLimit(_wmi, limitMode);
+
         public bool TryGetBatteryCalibrationStatus(out bool supported, out bool active) =>
             _wmi.TryGetBatteryCalibrationStatus(out supported, out active);
 

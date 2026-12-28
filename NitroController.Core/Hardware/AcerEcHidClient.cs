@@ -36,6 +36,8 @@ public sealed class AcerEcHidClient : IDisposable
     private IReadOnlyList<byte> _supportedModes = [];
     private EcHidProbeSnapshot _snapshot = new(false, null, null, [], null, null, null, null, null, null, null);
     private bool _probed;
+    private int _probedGeneration;
+    private long _nextReopenTick;
     private bool _disposed;
 
     public bool IsAvailable
@@ -111,9 +113,12 @@ public sealed class AcerEcHidClient : IDisposable
     {
         lock (_gate)
         {
-            if (_probed || _disposed)
+            // Not found at logon can mean "not ready yet": look again once Windows reports a HID change.
+            int generation = HidArrivalHub.Generation;
+            if (_disposed || (_probed && (_snapshot.Available || _probedGeneration == generation)))
                 return;
             _probed = true;
+            _probedGeneration = generation;
 
             try
             {
@@ -183,8 +188,11 @@ public sealed class AcerEcHidClient : IDisposable
         {
             byte[] sendBuf = new byte[_featureLength];
             Buffer.BlockCopy(request, 0, sendBuf, 0, Math.Min(request.Length, sendBuf.Length));
-            if (!HidD_SetFeature(_handle, sendBuf, sendBuf.Length))
+            if (!HidD_SetFeature(_handle, sendBuf, sendBuf.Length)
+                && !(TryReopenLocked() && HidD_SetFeature(_handle, sendBuf, sendBuf.Length)))
                 return null;
+
+            EcHidReply? other = null;
 
             byte[] recvBuf = new byte[_featureLength];
             for (int i = 0; i < Attempts; i++)
@@ -196,9 +204,11 @@ public sealed class AcerEcHidClient : IDisposable
                     continue;
 
                 var reply = AcerEcHidProtocol.Decode(recvBuf);
-                if (reply is not null && reply.Final)
-                    return reply;
+                if (reply is null || !reply.Final) continue;
+                if (AcerEcHidProtocol.Answers(reply, request)) return reply;
+                other = reply; // Still the answer to an earlier request; read again.
             }
+            return other;
         }
         finally
         {
@@ -207,8 +217,22 @@ public sealed class AcerEcHidClient : IDisposable
                 try { machineLock.ReleaseMutex(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             }
         }
+    }
 
-        return null;
+    /// <summary>
+    /// The interface can be enumerated again after sleep, which kills the handle. The request that failed
+    /// never arrived, so it may be sent once more. At most one attempt every five seconds.
+    /// </summary>
+    private bool TryReopenLocked()
+    {
+        long now = Environment.TickCount64;
+        if (now < _nextReopenTick) return false;
+        _nextReopenTick = now + 5000;
+        if (!TryOpenMatchingInterface(out var handle, out int featureLength) || handle is null) return false;
+        CloseHandleLocked();
+        _handle = handle;
+        _featureLength = Math.Max(featureLength, AcerEcHidProtocol.ReportLength);
+        return true;
     }
 
     private static Mutex? AcquireMachineMutex()

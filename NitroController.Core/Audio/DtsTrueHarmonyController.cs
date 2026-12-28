@@ -86,21 +86,28 @@ public static class DtsTrueHarmonyController
     {
         try
         {
-            using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\DtsApo4Service", writable: true))
+            using (var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\DtsApo4Service"))
             {
                 if (key is null)
                 {
                     message = "DtsApo4Service is not installed on this system.";
                     return false;
                 }
-                if (key.GetValue("Start") is int start && start == 4)
-                    key.SetValue("Start", 2, RegistryValueKind.DWord); // Automatic
             }
 
             using var sc = new System.ServiceProcess.ServiceController("DtsApo4Service");
+            if (sc.StartType == System.ServiceProcess.ServiceStartMode.Disabled)
+            {
+                // Windows reads the registry value only at boot, so a disabled service would still refuse to start.
+                using var service = sc.ServiceHandle;
+                if (!ChangeServiceConfig(service, ServiceNoChange, ServiceAutoStart, ServiceNoChange,
+                        null, null, IntPtr.Zero, null, null, null, null))
+                    throw new System.ComponentModel.Win32Exception();
+            }
             if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Running)
             {
-                sc.Start();
+                if (sc.Status != System.ServiceProcess.ServiceControllerStatus.StartPending)
+                    sc.Start();
                 sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Running, TimeSpan.FromSeconds(5));
             }
             message = "DTS APO4 service started.";
@@ -113,6 +120,15 @@ public static class DtsTrueHarmonyController
             return false;
         }
     }
+
+    private const uint ServiceNoChange = 0xFFFFFFFF;
+    private const uint ServiceAutoStart = 2;
+
+    [DllImport("advapi32.dll", EntryPoint = "ChangeServiceConfigW", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ChangeServiceConfig(
+        SafeHandle service, uint serviceType, uint startType, uint errorControl, string? binaryPath,
+        string? loadOrderGroup, IntPtr tagId, string? dependencies, string? account, string? password, string? displayName);
 
     public static DtsAudioState? TryRead()
     {

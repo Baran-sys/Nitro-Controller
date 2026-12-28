@@ -31,8 +31,14 @@ namespace NitroController.Frontend.Views
             };
             UpdateUsbChargingLabel();
             LanguageSelector.SelectedIndex = Services.LocalizationService.LanguageIndex;
-            MaxHeight = SystemParameters.WorkArea.Height - 40;
-            SettingsScroll.MaxHeight = Math.Max(240, MaxHeight - 96);
+            LimitHeight(SystemParameters.WorkArea.Height);
+            Services.WindowPlacement.TrackWorkAreaHeight(this, LimitHeight);
+        }
+
+        private void LimitHeight(double workAreaHeight)
+        {
+            MaxHeight = Math.Max(336, workAreaHeight - 40);
+            SettingsScroll.MaxHeight = MaxHeight - 96;
         }
 
         private void ApplyFilter()

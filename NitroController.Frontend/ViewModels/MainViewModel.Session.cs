@@ -290,6 +290,9 @@ namespace NitroController.Frontend.ViewModels
             if (_disposed) return;
             _ = ApplyStartupLightingAsync();
             if (_disposed) return;
+            // Know about a calibration that kept running while the app was closed before touching the charge limit.
+            await RefreshBatteryCalibrationStateAsync();
+            if (_disposed) return;
             await RestoreSessionSettingsAsync("startup");
             await _dispatcher.InvokeAsync(InitializeGameMode);
             if (_disposed)
@@ -304,7 +307,7 @@ namespace NitroController.Frontend.ViewModels
                     actualBatteryLimit = _hw.GetBatteryChargeLimit();
                     // Never let a transient EC boot reset overwrite the user's saved 80% preference:
                     // re-apply with verification if hardware dropped it.
-                    if (desiredBatteryLimit == 1 && actualBatteryLimit != 1)
+                    if (desiredBatteryLimit == 1 && actualBatteryLimit != 1 && !IsBatteryCalibrationRunning)
                     {
                         if (_hw.SetBatteryChargeLimit(1))
                             actualBatteryLimit = 1;
@@ -326,7 +329,6 @@ namespace NitroController.Frontend.ViewModels
             });
 
             _ = RefreshBatteryHealthAsync();
-            _ = RefreshBatteryCalibrationStateAsync();
             TriggerDisplayStateRefresh();
         }
 
@@ -424,7 +426,11 @@ namespace NitroController.Frontend.ViewModels
             if (!ApplyCpuBoostForMode(mode)) failures.Add("CPU boost could not be applied by Windows");
             RestoreFanMode();
 
-            _hw.SetBatteryChargeLimit((IsBatteryLimitEnabled && !IsOneTimeFullChargeActive && !IsBatteryCalibrationRunning) ? 1 : 0);
+            // A full charge or a calibration lifts the limit for now; the saved 80% preference stays.
+            if (IsBatteryLimitEnabled && (IsOneTimeFullChargeActive || IsBatteryCalibrationRunning))
+                _hw.SetTemporaryBatteryChargeLimit(0);
+            else
+                _hw.SetBatteryChargeLimit(IsBatteryLimitEnabled ? 1 : 0);
             try { ApplyUsbChargingCutoff(_usbChargingCutoffPercent); }
             catch (Exception ex) { failures.Add(ex.Message); }
             _hw.SetKbdBacklightTimeoutSeconds(ResolveKbdTimeoutSeconds(KbdTimeoutSeconds, !IsAcConnected));

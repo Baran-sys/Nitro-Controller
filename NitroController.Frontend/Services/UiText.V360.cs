@@ -6,9 +6,8 @@ internal static partial class UiText
 {
     private static void AddV360Localization()
     {
-        AddV360(Chinese, new Dictionary<string, string>
+        AddV360(Chinese, new UiTextTable
         {
-            ["Allow toggling Nitro-Controller from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."] = "除 Nitro/Predator 键外，允许在任意键盘上使用 Ctrl+Alt+P 显示或隐藏 Nitro-Controller。",
             ["Artist"] = "艺术家",
             ["Automatically pop up the media flyout when a track changes on its own. When off, it only appears on media key presses."] = "切歌时自动弹出媒体浮窗。关闭后仅在按下媒体键时显示。",
             ["Auto-Show Media on Track Change"] = "切歌时自动显示媒体浮窗",
@@ -30,9 +29,8 @@ internal static partial class UiText
             ["Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."] = "使用电池时关闭键盘背光，接通电源后恢复。用 Fn 调高亮度可重新点亮，直到下次切换电源。",
         });
 
-        AddV360(Hindi, new Dictionary<string, string>
+        AddV360(Hindi, new UiTextTable
         {
-            ["Allow toggling Nitro-Controller from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."] = "Nitro/Predator कुंजी के अलावा किसी भी कीबोर्ड से Ctrl+Alt+P द्वारा Nitro-Controller को टॉगल करने की अनुमति दें।",
             ["Artist"] = "कलाकार",
             ["Automatically pop up the media flyout when a track changes on its own. When off, it only appears on media key presses."] = "ट्रैक अपने आप बदलने पर मीडिया फ़्लाईआउट स्वतः दिखाएँ। बंद होने पर यह केवल मीडिया कुंजी दबाने पर दिखता है।",
             ["Auto-Show Media on Track Change"] = "ट्रैक बदलने पर मीडिया स्वतः दिखाएँ",
@@ -54,9 +52,8 @@ internal static partial class UiText
             ["Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."] = "बैटरी पर कीबोर्ड लाइट बंद करें और चार्जर लगाने पर वापस चालू करें। Fn से चमक बढ़ाने पर लाइट अगले पावर बदलाव तक फिर चालू रहती है।",
         });
 
-        AddV360(Spanish, new Dictionary<string, string>
+        AddV360(Spanish, new UiTextTable
         {
-            ["Allow toggling Nitro-Controller from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."] = "Permite mostrar u ocultar Nitro-Controller desde cualquier teclado con Ctrl+Alt+P además de la tecla Nitro/Predator.",
             ["Artist"] = "Artista",
             ["Automatically pop up the media flyout when a track changes on its own. When off, it only appears on media key presses."] = "Muestra automáticamente el panel multimedia cuando cambia la pista. Si está desactivado, solo aparece al pulsar teclas multimedia.",
             ["Auto-Show Media on Track Change"] = "Mostrar multimedia al cambiar de pista",
@@ -78,9 +75,8 @@ internal static partial class UiText
             ["Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."] = "Apaga la luz del teclado con batería y la restaura al conectar el cargador. Subir el brillo con Fn la enciende de nuevo hasta el próximo cambio de alimentación.",
         });
 
-        AddV360(French, new Dictionary<string, string>
+        AddV360(French, new UiTextTable
         {
-            ["Allow toggling Nitro-Controller from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."] = "Permet d’afficher ou masquer Nitro-Controller depuis n’importe quel clavier avec Ctrl+Alt+P en plus de la touche Nitro/Predator.",
             ["Artist"] = "Artiste",
             ["Automatically pop up the media flyout when a track changes on its own. When off, it only appears on media key presses."] = "Affiche automatiquement la carte multimédia lors d’un changement de piste. Désactivé, elle n’apparaît qu’avec les touches multimédias.",
             ["Auto-Show Media on Track Change"] = "Afficher le lecteur au changement de piste",
@@ -102,9 +98,8 @@ internal static partial class UiText
             ["Turn off keyboard lighting on battery and restore it when plugged in. Raising Fn brightness turns it back on until the next power change."] = "Éteint l’éclairage du clavier sur batterie et le rétablit sur secteur. Augmenter la luminosité avec Fn le rallume jusqu’au prochain changement d’alimentation.",
         });
 
-        AddV360(Turkish, new Dictionary<string, string>
+        AddV360(Turkish, new UiTextTable
         {
-            ["Allow toggling Nitro-Controller from any keyboard using Ctrl+Alt+P in addition to the Nitro/Predator key."] = "Nitro/Predator tuşuna ek olarak herhangi bir klavyeden Ctrl+Alt+P ile Nitro-Controller penceresini açıp kapatmaya izin verir.",
             ["Artist"] = "Sanatçı",
             ["Automatically pop up the media flyout when a track changes on its own. When off, it only appears on media key presses."] = "Şarkı kendiliğinden değiştiğinde medya kartını otomatik gösterir. Kapalıyken yalnızca medya tuşlarına basıldığında görünür.",
             ["Auto-Show Media on Track Change"] = "Şarkı Değişince Medyayı Otomatik Göster",
@@ -127,7 +122,7 @@ internal static partial class UiText
         });
     }
 
-    private static void AddV360(Dictionary<string, string> target, Dictionary<string, string> entries)
+    private static void AddV360(UiTextTable target, UiTextTable entries)
     {
         foreach (var kv in entries)
             target[kv.Key] = kv.Value;

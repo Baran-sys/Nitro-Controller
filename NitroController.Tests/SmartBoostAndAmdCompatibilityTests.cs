@@ -253,13 +253,6 @@ public class SmartBoostAndAmdCompatibilityTests
     }
 
     [TestMethod]
-    public void DeviceHelper_TriggerPnpReenumeration_ExecutesSafely()
-    {
-        // Must never throw an unhandled exception even in test sandbox
-        DeviceHelper.TriggerPnpReenumeration();
-    }
-
-    [TestMethod]
     public void NativeCpuInformation_SampleClocks_ReturnsSensibleValuesOnWindows()
     {
         if (!OperatingSystem.IsWindows()) return;

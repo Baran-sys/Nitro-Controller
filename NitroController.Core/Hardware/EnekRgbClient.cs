@@ -42,6 +42,8 @@ namespace NitroController
         private long _nextEnumerateTicks;
         private bool _forceEnumerate;
         private bool _loggedMissing;
+        private bool _handleProven; // At least one report went through on the open handle.
+        private int _missedEnumerations;
         private static readonly long EnumerateBackoffTicks = Stopwatch.Frequency; // 1s
 
         public bool IsAvailable
@@ -69,6 +71,7 @@ namespace NitroController
                 if (_isDisposed) return;
                 _forceEnumerate = true;
                 _nextEnumerateTicks = 0;
+                _missedEnumerations = 0;
             }
         }
 
@@ -90,7 +93,7 @@ namespace NitroController
                 string? path = FindEnekDevicePath();
                 if (string.IsNullOrEmpty(path))
                 {
-                    _nextEnumerateTicks = now + EnumerateBackoffTicks;
+                    _nextEnumerateTicks = now + MissingBackoffTicks(++_missedEnumerations);
                     if (!_loggedMissing)
                     {
                         _loggedMissing = true;
@@ -118,6 +121,8 @@ namespace NitroController
                 if (!handle.IsInvalid)
                 {
                     _deviceHandle = handle;
+                    _handleProven = false;
+                    _missedEnumerations = 0;
                     _loggedMissing = false;
                     _nextEnumerateTicks = 0;
                     AppLogger.Log($"EnekRgbClient: connected to ENEK5130 HID keyboard controller at '{path}'.");
@@ -138,6 +143,27 @@ namespace NitroController
             return false;
         }
 
+        /// <summary>
+        /// Laptops without this controller would otherwise list every HID device each second while an effect
+        /// runs. A device that appears later still raises an arrival event, which resets the wait.
+        /// </summary>
+        internal static long MissingBackoffTicks(int misses) => (misses <= 15 ? 1 : 30) * EnumerateBackoffTicks;
+
+        /// <summary>
+        /// Closes a handle that refused a report. One that worked before went stale (sleep, driver restart)
+        /// and is reopened at once; one that never worked waits, so failures cannot become a reopen loop.
+        /// </summary>
+        /// <returns>True when reopening right away is worthwhile.</returns>
+        private bool CloseFailedHandle()
+        {
+            bool wasProven = _handleProven;
+            CloseHandle();
+            if (wasProven) return true;
+            _forceEnumerate = false;
+            _nextEnumerateTicks = Stopwatch.GetTimestamp() + EnumerateBackoffTicks;
+            return false;
+        }
+
         private void CloseHandle()
         {
             try
@@ -146,6 +172,7 @@ namespace NitroController
             }
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
             _deviceHandle = null;
+            _handleProven = false;
             _forceEnumerate = true;
             _nextEnumerateTicks = 0;
         }
@@ -303,19 +330,20 @@ namespace NitroController
 
             try
             {
-                bool success = HidD_SetFeature(_deviceHandle, packet, packet.Length);
-                if (!success)
-                {
-                    int err = Marshal.GetLastWin32Error();
-                    CloseHandle();
-                    AppLogger.Error($"EnekRgbClient: HidD_SetFeature failed with Win32 error {err}.");
-                }
-                return success;
+                if (HidD_SetFeature(_deviceHandle, packet, packet.Length)) return _handleProven = true;
+                int err = Marshal.GetLastWin32Error();
+                bool reopen = CloseFailedHandle();
+                AppLogger.Error($"EnekRgbClient: HidD_SetFeature failed with Win32 error {err}.");
+                if (!reopen || !EnsureDeviceOpen() || _deviceHandle == null) return false;
+                // The report never arrived: send it once more on the new handle.
+                if (HidD_SetFeature(_deviceHandle, packet, packet.Length)) return _handleProven = true;
+                CloseFailedHandle();
+                return false;
             }
             catch (Exception ex)
             {
                 AppLogger.Log($"EnekRgbClient.SendFeatureReport error: {ex.Message}");
-                CloseHandle();
+                CloseFailedHandle();
                 return false;
             }
         }

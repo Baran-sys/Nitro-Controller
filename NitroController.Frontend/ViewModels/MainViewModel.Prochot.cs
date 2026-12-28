@@ -28,7 +28,14 @@ public partial class MainViewModel
     [NotifyPropertyChangedFor(nameof(CanToggleProchotOffset))]
     private bool _isProchotOffsetAvailable;
 
-    public bool CanToggleProchotOffset => IsProchotOffsetAvailable && !IsProchotOffsetLocked;
+    /// <summary>The driver can read the offset but refuses to change it, as the bundled PawnIO module does.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEditProchotOffset))]
+    [NotifyPropertyChangedFor(nameof(CanToggleProchotOffset))]
+    [NotifyPropertyChangedFor(nameof(ProchotActivationLabel))]
+    private bool _isProchotOffsetReadOnly;
+
+    public bool CanToggleProchotOffset => IsProchotOffsetAvailable && !IsProchotOffsetLocked && !IsProchotOffsetReadOnly;
     public bool CanEditProchotOffset => CanToggleProchotOffset && IsProchotOffsetEnabled;
 
     public string ProchotActivationLabel
@@ -38,7 +45,8 @@ public partial class MainViewModel
             string label = ResolveTjMaxCelsius() is int tjMaxCelsius && TuningEditorProchotOffset is int offsetCelsius
                 ? $"PROCHOT {tjMaxCelsius - offsetCelsius}°C"
                 : "PROCHOT N/A";
-            return IsProchotOffsetLocked ? $"{label} - {Services.LocalizationService.Translate("Locked")}" : label;
+            if (IsProchotOffsetLocked) return $"{label} - {Services.LocalizationService.Translate("Locked")}";
+            return IsProchotOffsetReadOnly ? $"{label} - {Services.LocalizationService.Translate("Read only")}" : label;
         }
     }
 
@@ -48,8 +56,9 @@ public partial class MainViewModel
     private int? ResolveTjMaxCelsius() =>
         TjMaxCelsius ?? TuningStore.GetCurrent().Tuning.FactoryTjMaxCelsius;
 
-    internal void UpdateProchotLockState(CpuProchotController.Snapshot? snapshot)
+    internal void UpdateProchotLockState(CpuProchotController.Snapshot? snapshot, bool readOnly = false)
     {
+        IsProchotOffsetReadOnly = snapshot.HasValue && readOnly;
         IsProchotOffsetAvailable = snapshot.HasValue;
         IsProchotOffsetLocked = snapshot?.Locked == true;
         TjMaxCelsius = snapshot?.TjMaxCelsius ?? TuningStore.GetCurrent().Tuning.FactoryTjMaxCelsius;
@@ -66,10 +75,12 @@ public partial class MainViewModel
             return;
         }
 
-        var snapshot = await Task.Run(() =>
+        var (snapshot, readOnly) = await Task.Run(() =>
         {
             var backend = CpuDriverRuntime.Backend;
-            return backend is null ? null : new CpuProchotController(backend).Read();
+            if (backend is null) return ((CpuProchotController.Snapshot?)null, false);
+            var controller = new CpuProchotController(backend);
+            return (controller.Read(), !controller.IsWritable);
         });
         if (!_disposed)
         {
@@ -78,7 +89,7 @@ public partial class MainViewModel
             {
                 TuningStore.Update(cfg =>
                 {
-                    bool firstDiscovery = !value.Locked
+                    bool firstDiscovery = !value.Locked && !readOnly
                         && cfg.Tuning.FactoryProchotOffsetCelsius is null
                         && cfg.Tuning.ProchotOffsetCelsius is null
                         && !cfg.Tuning.ApplyProchotOffset;
@@ -93,7 +104,7 @@ public partial class MainViewModel
                     }
                 });
             }
-            UpdateProchotLockState(snapshot);
+            UpdateProchotLockState(snapshot, readOnly);
             if (autoEnabled && snapshot is { Locked: false } unlocked)
             {
                 ProchotOffsetCelsius = unlocked.OffsetCelsius;

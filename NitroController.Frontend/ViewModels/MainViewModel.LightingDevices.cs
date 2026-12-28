@@ -423,6 +423,12 @@ public partial class MainViewModel
             if (_disposed) return;
             HasCoverLighting = detected.Cover;
             if (!HasCoverLighting && IsCoverTabSelected) SelectedLightingTab = 0;
+            // Any USB plug or unplug lands here. With the same devices, keep the editor and its key selection.
+            if (LightingDevices.Count > 0 && LightingDevices.SequenceEqual(devices))
+            {
+                LightingDeviceStatus = SelectedLightingDevice?.Details ?? $"{devices.Count} lighting device(s) detected.";
+                return;
+            }
             string? previous = SelectedLightingDevice?.Id;
             var draft = SelectedLightingDevice == null ? null : CaptureDeviceLightingSettings();
             int? selectedKey = SelectedLightingKey?.Index;

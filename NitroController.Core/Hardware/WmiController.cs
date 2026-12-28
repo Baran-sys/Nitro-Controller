@@ -12,7 +12,7 @@ using NitroController.Rgb;
 namespace NitroController.Helpers
 {
     [SupportedOSPlatform("windows")]
-    public partial class WmiController : IDisposable
+    public partial class WmiController : IDisposable, ILightingFrameSink
     {
 
         private ManagementObject? _cachedObj;
@@ -453,22 +453,30 @@ namespace NitroController.Helpers
             AppLogger.Log($"Cover logo mode {activeMode} was not applied: no supported RGB transport is available.");
         }
 
-        public void SetZoneColors(Color[] colors, byte brightness)
+        private int _syncedHotkeyBrightness = -1;
+
+        public void SetZoneColors(Color[] colors, byte brightness) => SetZoneColors(colors, brightness, animationFrame: false);
+
+        public void SetZoneColors(Color[] colors, byte brightness, bool animationFrame)
         {
             if (colors != null && colors.Length >= 4)
             {
-                _zoneColors = colors;
+                // Callers reuse their frame buffer, so keep a copy.
+                _zoneColors = (Color[])colors.Clone();
                 _lastR = colors[0].R;
                 _lastG = colors[0].G;
                 _lastB = colors[0].B;
             }
             _brightness = brightness;
             _lastMode = 0;
-            ApplyZoneLighting();
+            ApplyZoneLighting(animationFrame);
         }
 
-        private void SyncHotkeyBacklightBrightness(int pct)
+        private void SyncHotkeyBacklightBrightness(int pct, bool animationFrame = false)
         {
+            // Two ACPI calls. The firmware keeps the value, so animation frames need them only on a change.
+            if (animationFrame && _syncedHotkeyBrightness == pct) return;
+            _syncedHotkeyBrightness = pct;
             try
             {
                 ulong? statusRaw = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, (ulong)(uint)(1 | (132 << 8) | 0xFFFF0000u));
@@ -480,7 +488,7 @@ namespace NitroController.Helpers
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
-        private bool ApplyZoneLightingWmi()
+        private bool ApplyZoneLightingWmi(bool animationFrame)
         {
             int pct = Math.Clamp((int)_brightness, 0, 100);
             bool ok = false;
@@ -514,7 +522,8 @@ namespace NitroController.Helpers
             byte[] kbBytes = new byte[16] { 0, 0, (byte)pct, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 0, 0 };
             ulong kbUlong = (ulong)((long)pct << 16);
             ok |= SendCommandBytes("SetGamingKBBacklight", kbBytes, kbUlong).success;
-            SyncHotkeyBacklightBrightness(pct);
+            SyncHotkeyBacklightBrightness(pct, animationFrame);
+            if (animationFrame) return ok; // One log line per frame would flood the log.
             Color z0 = (_zoneColors != null && _zoneColors.Length > 0) ? _zoneColors[0] : Color.FromArgb(_lastR, _lastG, _lastB);
             AppLogger.Log($"RGB: Applied WMI zone lighting (brightness={pct}%, zoneMask=0x{zoneMask:X}, z0=#{z0.R:X2}{z0.G:X2}{z0.B:X2}).");
             return ok;
@@ -535,23 +544,23 @@ namespace NitroController.Helpers
             return ok;
         }
 
-        public void ApplyZoneLighting()
+        public void ApplyZoneLighting(bool animationFrame = false)
         {
             byte scaledBrightness = (byte)Math.Clamp((int)_brightness, 0, 100);
 
             if (EnekRgbClient.IsAvailable && EnekRgbClient.SetZoneColors(_zoneColors, scaledBrightness))
             {
-                SyncHotkeyBacklightBrightness(scaledBrightness);
+                SyncHotkeyBacklightBrightness(scaledBrightness, animationFrame);
                 return;
             }
 
             if (OemLighting.ApplyKeyboardFallback(_zoneColors, scaledBrightness))
             {
-                SyncHotkeyBacklightBrightness(scaledBrightness);
+                SyncHotkeyBacklightBrightness(scaledBrightness, animationFrame);
                 return;
             }
 
-            if (ApplyZoneLightingWmi())
+            if (ApplyZoneLightingWmi(animationFrame) || animationFrame)
                 return;
 
             AppLogger.Log("ApplyZoneLighting: no supported RGB transport is available.");
@@ -845,7 +854,8 @@ namespace NitroController.Helpers
                         pl2Enable: true,
                         tauSeconds: tau,
                         staticPl1FloorWatts: tuning.FactoryStaticCpuPl1Watts,
-                        staticPl2FloorWatts: tuning.FactoryStaticCpuPl2Watts);
+                        staticPl2FloorWatts: tuning.FactoryStaticCpuPl2Watts,
+                        restoreMsrToStaticFloor: true);
                     AppLogger.Log($"[SafeQuietIdle] Preserved factory CPU limits for 0x{userPowerMode:X2} (PL1={pl1}W, PL2={pl2}W, Tau={tau}s): ok={ok}");
                 }
             }

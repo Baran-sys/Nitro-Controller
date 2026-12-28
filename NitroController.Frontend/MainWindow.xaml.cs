@@ -45,6 +45,7 @@ namespace NitroController.Frontend
                     viewModel.SetMainWindowTelemetryVisible(IsVisible && WindowState != WindowState.Minimized);
             }
             StateChanged += (_, _) => SyncMainWindowTelemetry();
+            WindowPlacement.KeepGrowthOnScreen(this);
             IsVisibleChanged += (_, _) =>
             {
                 SyncMainWindowTelemetry();
@@ -101,7 +102,13 @@ namespace NitroController.Frontend
 
             var vm = new MainViewModel(hw);
             if (hardwareFallbackWarning is not null)
-                vm.DiagnosticMessage = hardwareFallbackWarning;
+            {
+                vm.DiagnosticMessage = hardwareFallbackWarning; // Only logged: status notices are off in simulated mode.
+                IsVisibleChanged += (_, _) =>
+                {
+                    if (IsVisible) Views.ModeToastWindow.ShowNotice(LocalizationService.Translate(hardwareFallbackWarning));
+                };
+            }
             if (!isTestHost)
             {
                 vm.TrayIconVisibilityHandler = visible => _trayIconManager?.SetVisible(visible);
@@ -304,6 +311,11 @@ namespace NitroController.Frontend
             RunOnUi(async () =>
             {
                 if (_isExplicitExit) return;
+                if (_toolWindows.Values.OfType<Views.GamesWindow>().FirstOrDefault() is { } games && !games.ConfirmUnsavedEdits())
+                {
+                    ShowAndRestore();
+                    return;
+                }
                 _isExplicitExit = true;
                 try
                 {
@@ -376,6 +388,7 @@ namespace NitroController.Frontend
             {
                 window = new TWindow { Owner = this, DataContext = DataContext, ShowInTaskbar = false };
                 _toolWindows.Add(typeof(TWindow), window);
+                WindowPlacement.KeepGrowthOnScreen(window);
                 window.Activated += (_, _) => _lastActiveWindow = window;
                 window.Closing += (_, _) => GuardToolWindowClose();
                 window.Closed += (_, _) =>

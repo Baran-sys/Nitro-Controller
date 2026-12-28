@@ -7,6 +7,8 @@ namespace NitroController.Frontend.Views
         private bool? _result;
         public bool AllowClose { get; set; } = true;
         public Action? OnCancelRequested { get; set; }
+        /// <summary>Set when the confirm button is the safe choice, as in a question about saving.</summary>
+        public bool FocusConfirmButton { get; set; }
 
         public bool ShowProgress
         {
@@ -60,6 +62,9 @@ namespace NitroController.Frontend.Views
             // XAML ResourceDictionary; inside the live app, clear it so ThemeManager brushes win.
             if (Application.Current?.Resources != null)
                 Resources.MergedDictionaries.Clear();
+            // Without a focused button neither Tab nor a screen reader starts inside the dialog. The safe choice
+            // gets the focus, because a dialog can open while the user is typing.
+            Loaded += (_, _) => (ShowCancelButton && !FocusConfirmButton ? CancelButton : ConfirmButton).Focus();
         }
 
         /// <summary>

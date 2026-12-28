@@ -85,6 +85,8 @@ namespace NitroController.Core.Services
         // Battery Control
         int GetBatteryChargeLimit();
         bool SetBatteryChargeLimit(int limitMode);
+        /// <summary>Changes the limit on the hardware without changing the saved preference.</summary>
+        bool SetTemporaryBatteryChargeLimit(int limitMode) => SetBatteryChargeLimit(limitMode);
         bool TryGetBatteryCalibrationStatus(out bool supported, out bool active) { supported = false; active = false; return false; }
         bool SetBatteryCalibration(bool enable) => false;
 

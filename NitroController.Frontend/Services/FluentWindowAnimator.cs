@@ -28,6 +28,9 @@ internal static class FluentWindowAnimator
 
     private static readonly Dictionary<object, ActiveFrameAnimation> ActiveAnimations = new();
 
+    /// <summary>Windows has a setting to turn animations off; every window then jumps to its final state.</summary>
+    private static double Duration(int milliseconds) => SystemParameters.ClientAreaAnimation ? milliseconds : 1.0;
+
     public static void Cancel(object key)
     {
         if (ActiveAnimations.Remove(key, out var anim))
@@ -52,6 +55,7 @@ internal static class FluentWindowAnimator
         var (scaleTx, translateTx) = EnsureTransformGroup(element);
         element.BeginAnimation(UIElement.OpacityProperty, null);
 
+        double duration = Duration(durationMs);
         var sw = Stopwatch.StartNew();
         var active = new ActiveFrameAnimation();
         ActiveAnimations[element] = active;
@@ -80,7 +84,7 @@ internal static class FluentWindowAnimator
 
         active.Handler = (_, _) =>
         {
-            double t = Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
+            double t = Math.Clamp(sw.Elapsed.TotalMilliseconds / duration, 0.0, 1.0);
             double eased = EaseOutCubic(t);
             Apply(eased);
 
@@ -119,13 +123,14 @@ internal static class FluentWindowAnimator
             return;
         }
 
+        double duration = Duration(durationMs);
         var sw = Stopwatch.StartNew();
         var active = new ActiveFrameAnimation();
         ActiveAnimations[element] = active;
 
         active.Handler = (_, _) =>
         {
-            double t = Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
+            double t = Math.Clamp(sw.Elapsed.TotalMilliseconds / duration, 0.0, 1.0);
             double eased = EaseInCubic(t);
             double opacity = startOpacity * (1.0 - eased);
             double offsetX = toOffsetXDips * eased;
@@ -214,6 +219,7 @@ internal static class FluentWindowAnimator
             scaleTx.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             scaleTx.BeginAnimation(ScaleTransform.ScaleYProperty, null);
 
+            double duration = Duration(durationMs);
             var sw = Stopwatch.StartNew();
             var active = new ActiveFrameAnimation();
             ActiveAnimations[window] = active;
@@ -226,7 +232,7 @@ internal static class FluentWindowAnimator
             active.Handler = (_, _) =>
             {
                 WindowSystemShadow.SuppressBorderNow(window);
-                double t = Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
+                double t = Math.Clamp(sw.Elapsed.TotalMilliseconds / duration, 0.0, 1.0);
                 double eased = EaseOutCubic(t);
                 root.Opacity = eased;
                 translateTx.Y = fromOffsetYDips * (1.0 - eased);
@@ -268,6 +274,7 @@ internal static class FluentWindowAnimator
             return;
         }
 
+        double duration = Duration(durationMs);
         var sw = Stopwatch.StartNew();
         var active = new ActiveFrameAnimation();
         ActiveAnimations[window] = active;
@@ -284,7 +291,7 @@ internal static class FluentWindowAnimator
         active.Handler = (_, _) =>
         {
             WindowSystemShadow.SuppressBorderNow(window);
-            double t = Math.Clamp(sw.Elapsed.TotalMilliseconds / durationMs, 0.0, 1.0);
+            double t = Math.Clamp(sw.Elapsed.TotalMilliseconds / duration, 0.0, 1.0);
             double eased = EaseInCubic(t);
             root.Opacity = startOpacity * (1.0 - eased);
             translateTx.Y = toOffsetYDips * eased;

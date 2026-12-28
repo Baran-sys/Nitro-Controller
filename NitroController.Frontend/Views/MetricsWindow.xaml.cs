@@ -75,6 +75,7 @@ namespace NitroController.Frontend.Views
 		BuildColumnSlots();
 		_isInitializing = false;
 		OverlayBridge.EnabledChanged += OnOverlayEnabledChanged;
+		Activated += (_, _) => ShowSavedPosition();
 		Closed += (object? _, EventArgs _) =>
 		{
 			OverlayBridge.EnabledChanged -= OnOverlayEnabledChanged;
@@ -125,8 +126,18 @@ namespace NitroController.Frontend.Views
         LabelCornerRadius.Text = $"{cornerRadius} px";
         DropdownHorizontalPos.ItemsSource = HorizontalPositions;
         DropdownVerticalPos.ItemsSource = VerticalPositions;
+        ShowSavedPosition();
+    }
+
+    // The overlay can be dragged while this window is open. A dragged place matches no preset,
+    // so both lists are then empty.
+    private void ShowSavedPosition()
+    {
+        bool wasInitializing = _isInitializing;
+        _isInitializing = true;
         DropdownHorizontalPos.SelectedItem = AppConfig.GetString("overlay_pos_horizontal", "Left");
         DropdownVerticalPos.SelectedItem = AppConfig.GetString("overlay_pos_vertical", "Top");
+        _isInitializing = wasInitializing;
     }
 
     private void OverlayTheme_SelectionChanged(object? sender, SelectionChangedEventArgs e)
@@ -171,12 +182,13 @@ namespace NitroController.Frontend.Views
     private void PositionDropdown_SelectionChanged(object? sender, SelectionChangedEventArgs? e)
     {
         if (_isInitializing) return;
-        if (DropdownHorizontalPos.SelectedItem is not string horizontalPosition ||
-            DropdownVerticalPos.SelectedItem is not string verticalPosition) return;
+        string horizontalPosition = DropdownHorizontalPos.SelectedItem as string ?? "Left";
+        string verticalPosition = DropdownVerticalPos.SelectedItem as string ?? "Top";
 
         AppConfig.Set("overlay_pos_horizontal", horizontalPosition);
         AppConfig.Set("overlay_pos_vertical", verticalPosition);
         HardwareOverlayManager.Reposition(horizontalPosition, verticalPosition);
+        ShowSavedPosition();
     }
 
 	private void BuildColumnSlots()

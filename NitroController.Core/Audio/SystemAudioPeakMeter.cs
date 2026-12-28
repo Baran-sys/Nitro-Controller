@@ -6,7 +6,7 @@ namespace NitroController.Audio;
 /// <summary>
 /// Ultra-lightweight Windows Core Audio peak meter using IAudioMeterInformation.
 /// Reads the current system render peak level [0.0, 1.0] with near-zero CPU cost,
-/// no loopback audio thread, and automatic recovery if the default audio endpoint changes.
+/// no loopback audio thread, and follows the default output when the user or Windows switches it.
 /// </summary>
 public sealed class SystemAudioPeakMeter : IDisposable
 {
@@ -14,7 +14,10 @@ public sealed class SystemAudioPeakMeter : IDisposable
     private CoreAudioInterop.IMMDeviceEnumerator? _enumerator;
     private CoreAudioInterop.IMMDevice? _device;
     private CoreAudioInterop.IAudioMeterInformation? _meter;
-    private DateTime _lastInitAttemptUtc = DateTime.MinValue;
+    private const int DeviceCheckIntervalMs = 2000;
+    private string? _deviceId;
+    private long _nextInitAttemptMs;
+    private long _nextDeviceCheckMs;
     private bool _disposed;
 
     /// <summary>
@@ -25,11 +28,17 @@ public sealed class SystemAudioPeakMeter : IDisposable
         lock (_lock)
         {
             if (_disposed) return 0f;
-            if (_meter == null && !TryInitializeLocked())
-                return 0f;
-
             try
             {
+                // The old output stays valid and simply goes silent when another one becomes the default.
+                if (_meter != null && DefaultOutputChangedLocked())
+                {
+                    ReleaseComObjectsLocked();
+                    _nextInitAttemptMs = 0;
+                }
+                if (_meter == null && !TryInitializeLocked())
+                    return 0f;
+
                 int hr = _meter!.GetPeakValue(out float peak);
                 if (hr == 0 && float.IsFinite(peak))
                     return Math.Clamp(peak, 0f, 1f);
@@ -63,9 +72,10 @@ public sealed class SystemAudioPeakMeter : IDisposable
 
     private bool TryInitializeLocked()
     {
-        if ((DateTime.UtcNow - _lastInitAttemptUtc).TotalSeconds < 2.0)
+        long now = Environment.TickCount64;
+        if (now < _nextInitAttemptMs)
             return false;
-        _lastInitAttemptUtc = DateTime.UtcNow;
+        _nextInitAttemptMs = _nextDeviceCheckMs = now + DeviceCheckIntervalMs;
 
         ReleaseComObjectsLocked();
         object? rawEnumerator = null;
@@ -98,6 +108,7 @@ public sealed class SystemAudioPeakMeter : IDisposable
                 return false;
             }
 
+            _deviceId = _device.GetId(out string id) == 0 ? id : null;
             _meter = meter;
             meterObj = null;
             return true;
@@ -111,8 +122,27 @@ public sealed class SystemAudioPeakMeter : IDisposable
         }
     }
 
+    private bool DefaultOutputChangedLocked()
+    {
+        long now = Environment.TickCount64;
+        if (_enumerator == null || _deviceId == null || now < _nextDeviceCheckMs)
+            return false;
+        _nextDeviceCheckMs = now + DeviceCheckIntervalMs;
+
+        CoreAudioInterop.IMMDevice? current = null;
+        try
+        {
+            return _enumerator.GetDefaultAudioEndpoint(CoreAudioInterop.ERender, CoreAudioInterop.EConsole, out current) == 0
+                && current != null
+                && current.GetId(out string id) == 0
+                && !string.Equals(id, _deviceId, StringComparison.OrdinalIgnoreCase);
+        }
+        finally { CoreAudioInterop.SafeReleaseComObject(current); }
+    }
+
     private void ReleaseComObjectsLocked()
     {
+        _deviceId = null;
         CoreAudioInterop.SafeReleaseComObject(_meter);
         _meter = null;
         CoreAudioInterop.SafeReleaseComObject(_device);

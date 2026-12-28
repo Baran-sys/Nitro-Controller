@@ -10,10 +10,24 @@ using System.Windows.Media;
 
 namespace NitroController.Frontend.Services;
 
+/// <summary>A window that writes translated values next to its controls and repeats that after a language change.</summary>
+internal interface ILocalizedLabels
+{
+    void UpdateLabels();
+}
+
 public static class LocalizationService
 {
     private static readonly string[] TitlePrefixes = ["Nitro-Controller • ", "Nitro-Controller — ", " • ", " — "];
-    private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, string>> Originals = new();
+    private static readonly ConditionalWeakTable<DependencyObject, Dictionary<DependencyProperty, LocalizedText>> Texts = new();
+
+    /// <summary>Marks text that comes from another program, such as a song title, and must stay as it is.</summary>
+    public static readonly DependencyProperty IsExternalTextProperty = DependencyProperty.RegisterAttached(
+        "IsExternalText", typeof(bool), typeof(LocalizationService), new PropertyMetadata(false));
+    public static void SetIsExternalText(DependencyObject target, bool value) => target.SetValue(IsExternalTextProperty, value);
+    public static bool GetIsExternalText(DependencyObject target) => (bool)target.GetValue(IsExternalTextProperty);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, UiTextTemplates> Templates = new();
 
     public static string CurrentLanguage { get; private set; } = "en-US";
     public static bool IsChinese => CurrentLanguage.Equals("zh-CN", StringComparison.OrdinalIgnoreCase);
@@ -58,6 +72,7 @@ public static class LocalizationService
         foreach (Window window in Application.Current.Windows)
         {
             LocalizeWindow(window);
+            (window as ILocalizedLabels)?.UpdateLabels();
             if (window.DataContext is ViewModels.MainViewModel vm)
                 viewModels.Add(vm);
         }
@@ -84,7 +99,15 @@ public static class LocalizationService
                 return prefix + page;
         }
 
-        return text;
+        return Templates.GetOrAdd(CurrentLanguage, _ => new UiTextTemplates(table)).Translate(text, TranslateValue) ?? text;
+    }
+
+    /// <summary>A value inside a message can be a name of its own, such as a mode, after a separator like " · ".</summary>
+    private static string TranslateValue(string value)
+    {
+        int start = 0;
+        while (start < value.Length && value[start] is ' ' or '·' or '•') start++;
+        return value[..start] + Translate(value[start..]);
     }
 
     public static string Format(string template, params object?[] args)
@@ -148,6 +171,8 @@ public static class LocalizationService
                 return;
             case LabeledTabSwitcher tabs:
                 Apply(tabs, LabeledTabSwitcher.LeftTextProperty); Apply(tabs, LabeledTabSwitcher.RightTextProperty); return;
+            case TextBlock external when GetIsExternalText(external):
+                return;
             case TextBlock text:
                 if (text.Inlines.Count > 1)
                     LocalizeInlines(text.Inlines);
@@ -187,12 +212,9 @@ public static class LocalizationService
     {
         if (BindingOperations.IsDataBound(target, property) || target.GetValue(property) is not string current || string.IsNullOrWhiteSpace(current))
             return;
-        var properties = Originals.GetOrCreateValue(target);
-        if (!properties.TryGetValue(property, out string? original))
-        {
-            original = current;
-            properties[property] = original;
-        }
-        target.SetCurrentValue(property, Translate(original));
+        var properties = Texts.GetOrCreateValue(target);
+        if (!properties.TryGetValue(property, out LocalizedText? text))
+            properties[property] = text = new LocalizedText(current);
+        target.SetCurrentValue(property, text.Update(current, Translate));
     }
 }

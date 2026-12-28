@@ -90,17 +90,17 @@ namespace NitroController.Overlay
         private readonly float[] _vramSpeedHistory = new float[HistoryLength];
         private readonly float[] _gpuHotspotHistory = new float[HistoryLength];
         private readonly float[] _gpuMemoryTempHistory = new float[HistoryLength];
+        private readonly float[] _gpuPowerLimitHistory = new float[HistoryLength];
+        private readonly float[] _cpuPowerLimitHistory = new float[HistoryLength];
         private static readonly float[] EmptyHistory = new float[HistoryLength];
 
-        private const int FpsShowDelayMs = 3000;
-        private const int FpsPositiveShowDelayMs = 3000;
-        private int _tickRunning;
+        // Preset names of the current position; both are empty after the overlay was dragged.
+        private string _positionHorizontal = "Left";
+        private string _positionVertical = "Top";
         private EtwFpsMonitor? _fps;
         private volatile int _currentFps = -1;
         private volatile int _currentOnePercentLowFps = -1;
-        private long _fpsZeroSinceTick;
-        private long _fpsPositiveSinceTick;
-        private bool _fpsWasVisible;
+        private readonly FpsReadout _fpsReadout = new();
         private int _lastFgPid;
         private volatile bool _active;
         public bool IsActive => _active;
@@ -149,6 +149,7 @@ namespace NitroController.Overlay
 
         private const int WM_NCDESTROY = 0x0082;
         private const int WM_SETCURSOR  = 0x0020;
+        private const int WM_CAPTURECHANGED = 0x0215;
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == ForegroundChangedMessage)
@@ -158,9 +159,11 @@ namespace NitroController.Overlay
                     lock (_foregroundGate) UpdateForegroundState(_foregroundEvents.CurrentWindow);
                 return;
             }
+            if (HandleTelemetryMessage(m.Msg)) return;
             if (m.Msg == WM_NCDESTROY)
             {
                 Interlocked.Exchange(ref _foregroundUpdateQueued, 0);
+                ResetTelemetryMessages();
                 base.WndProc(ref m);
                 if (_active)
                 {
@@ -209,46 +212,29 @@ namespace NitroController.Overlay
                 int newX = _dragWindowStart.X + cursor.X - _dragCursorStart.X;
                 int newY = _dragWindowStart.Y + cursor.Y - _dragCursorStart.Y;
                 Screen screen = Screen.FromPoint(cursor);
-                newX = ClampToDisplay(newX, screen.Bounds.Left, screen.Bounds.Right, Width);
-                newY = ClampToDisplay(newY, screen.Bounds.Top, screen.Bounds.Bottom, Height);
+                newX = OverlayPlacement.ClampToDisplay(newX, screen.Bounds.Left, screen.Bounds.Right, Width);
+                newY = OverlayPlacement.ClampToDisplay(newY, screen.Bounds.Top, screen.Bounds.Bottom, Height);
                 Location = new Point(newX, newY);
+                m.Result = IntPtr.Zero;
+                return;
+            }
+
+            if (m.Msg == WM_CAPTURECHANGED && _dragging)
+            {
+                // Another window took the mouse, so no button-up will arrive. Without this the
+                // overlay kept following the cursor and stayed clickable over the game.
+                EndDrag(save: true);
                 m.Result = IntPtr.Zero;
                 return;
             }
 
             if (m.Msg == NativeMethods.WM_LBUTTONUP && _dragging)
             {
-                _dragging = false;
-                NativeMethods.ReleaseCapture();
-
                 Point upCursor = Cursor.Position;
                 bool wasClick = Math.Abs(upCursor.X - _dragCursorStart.X) <= 5 &&
                                 Math.Abs(upCursor.Y - _dragCursorStart.Y) <= 5;
-                if (wasClick)
-                {
-                    Point center = new Point(Location.X + Width / 2, Location.Y + Height / 2);
-                    Screen screen = Screen.FromPoint(center);
-                    bool isRight = center.X > screen.Bounds.X + screen.Bounds.Width / 2;
-                    int rightEdge = Location.X + Width;
-
-                    Invalidate();
-
-                    if (isRight)
-                    {
-                        Location = new Point(rightEdge - Width, Location.Y);
-                        SavePosition();
-                    }
-                }
-                else
-                {
-                    SavePosition();
-                }
-
-                if (!AreDragKeysDown())
-                {
-                    _dragModeActive = false;
-                    SetTransparentStyle(true);
-                }
+                EndDrag(save: !wasClick);
+                NativeMethods.ReleaseCapture();
                 m.Result = IntPtr.Zero;
                 return;
             }
@@ -256,25 +242,27 @@ namespace NitroController.Overlay
             base.WndProc(ref m);
         }
 
-        private void Tick()
+        private void EndDrag(bool save)
         {
-            if (System.Threading.Interlocked.Exchange(ref _tickRunning, 1) != 0)
-                return;
-
-            try
+            _dragging = false;
+            if (save && Location != _dragWindowStart)
             {
-                TickCore();
+                // The preset names win over the saved offsets, so a dragged place has none.
+                _positionHorizontal = _positionVertical = "";
+                SavePosition(horizontal: "", vertical: "");
             }
-            finally
+            if (!AreDragKeysDown())
             {
-                System.Threading.Volatile.Write(ref _tickRunning, 0);
+                _dragModeActive = false;
+                SetTransparentStyle(true);
             }
         }
 
-        private void TickCore()
+        // Runs on the window's own thread, once per telemetry cycle.
+        private void Tick()
         {
             // A shared heartbeat may already be queued when the overlay stops.
-            if (!_active)
+            if (!_active || Handle == nint.Zero)
                 return;
 
             bool mouseOver = new Rectangle(Location, Size).Contains(Cursor.Position);
@@ -287,15 +275,11 @@ namespace NitroController.Overlay
                 if (_bgAlpha < DragMinAlpha) Invalidate();
             }
 
-            if (Handle != nint.Zero && NativeMethods.GetWindow(Handle, NativeMethods.GW_HWNDPREV) != IntPtr.Zero)
+            if (NativeMethods.GetWindow(Handle, NativeMethods.GW_HWNDPREV) != IntPtr.Zero)
                 NativeMethods.SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
-            lock (_foregroundGate)
-            {
-                if (_foregroundEvents?.IsAvailable != true)
-                    UpdateForegroundState(NativeMethods.GetForegroundWindow());
-                if (_screenshotHidden || _hidden) return;
-            }
+            if (_foregroundEvents?.IsAvailable != true)
+                lock (_foregroundGate) UpdateForegroundState(NativeMethods.GetForegroundWindow());
         }
 
         private NitroController.Core.Services.FrameTelemetry SampleFrameTelemetry()
@@ -303,24 +287,26 @@ namespace NitroController.Overlay
             lock (_foregroundGate)
             {
                 if (!IsShowing || !_showFps || _fps is not { } fps) return default;
-                if (_ownForeground || (_keepOverlayAfterUiHide && _desktopForeground))
+                // Keep the last value while the settings window is in front, so the column can be adjusted.
+                if (_ownForeground)
                     return new(_currentFps >= 0 ? _currentFps : null,
                         _currentFps > 0 ? 1000d / _currentFps : null, _shownPid > 0 ? _shownPid : null);
                 fps.FlushPendingFrames();
                 var stats = fps.SampleFrameStats();
                 _currentOnePercentLowFps = double.IsFinite(stats.OnePercentLowFps) && stats.OnePercentLowFps > 0 ? (int)Math.Round(stats.OnePercentLowFps) : -1;
-                double sample = double.IsFinite(stats.Fps) ? stats.Fps : fps.SampleFps();
-                double? value = double.IsFinite(sample) && sample >= 0 ? sample : null;
+                double? value = double.IsFinite(stats.Fps) ? stats.Fps : null;
                 return new(value, value > 0 ? 1000d / value : null, fps.TargetPid > 0 ? fps.TargetPid : null);
             }
         }
 
-        private void OnTelemetrySnapshot(NitroController.Core.Services.TelemetrySnapshot snapshot)
+        private void ApplyTelemetrySnapshot(NitroController.Core.Services.TelemetrySnapshot snapshot)
         {
             if (IsDisposed || !_active || !IsShowing || snapshot.IsFanOnly ||
                 (_selectedMetrics == NitroController.Core.Services.TelemetryMetrics.None && !_showFps)) return;
 
-            if (_showFps) UpdateCurrentFps(snapshot.FramesPerSecond ?? double.NaN);
+            // A sample of the previous foreground process may still have been queued.
+            bool otherProcess = snapshot.FrameProcessId is int pid && _fps is { } fps && pid != fps.TargetPid;
+            if (_showFps) UpdateCurrentFps(otherProcess ? double.NaN : snapshot.FramesPerSecond ?? double.NaN);
             if (_selectedMetrics != NitroController.Core.Services.TelemetryMetrics.None) HardwareControl.ApplySnapshot(snapshot);
 
             if (_graphMetrics.Count > 0)
@@ -344,7 +330,7 @@ namespace NitroController.Overlay
                 StopForegroundEvents();
                 NitroController.Core.Services.TelemetryCoordinator.ConfigureFrameSampler(null);
                 NitroController.Core.Services.TelemetryCoordinator.SetOverlayActive(false);
-                NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= Tick;
+                NitroController.Core.Services.TelemetryCoordinator.Heartbeat -= QueueTick;
                 NitroController.Core.Services.TelemetryCoordinator.SetOverlayActive(false);
                 NitroController.Core.Services.TelemetryCoordinator.SnapshotAvailable -= OnTelemetrySnapshot;
                 NitroController.Core.Services.TelemetryCoordinator.SetDemand(NitroController.Core.Services.TelemetryDemand.Overlay, false);
@@ -440,7 +426,7 @@ namespace NitroController.Overlay
             int width = cursor + RightInset(sc);
 
             if (Size.Width != width || Size.Height != totalH)
-                _size = new Size(width, totalH);
+                ResizeInPlace(new Size(width, totalH));
 
             int radius = Math.Min(S(sc, _cornerRadius), Math.Min(width, totalH) / 2);
             var g = e.Graphics;
@@ -539,7 +525,7 @@ namespace NitroController.Overlay
                 {
                     int graphGap = S(sc, 6);
                     int graphW = S(sc, 72);
-                    OverlayChartRenderer.DrawHistoryChart(g, colCursor + graphGap, topY + 1, graphW, graphH, HistoryFor(cpuMetric, false), HistoryFor(gpuMetric, true), _historyHead, HistoryLength, _basePts, _gpuPts, _cpuPts, _graphGpuBrush, _graphGpuPen, _graphCpuBrush, _graphCpuPen, drawCpu: cpuMetric != "None", drawGpu: gpuMetric != "None");
+                    OverlayChartRenderer.DrawHistoryChart(g, colCursor + graphGap, topY + 1, graphW, graphH, HistoryFor(cpuMetric, false), HistoryFor(gpuMetric, true), _historyHead, HistoryLength, _basePts, _gpuPts, _cpuPts, _graphGpuBrush, _graphGpuPen, _graphCpuBrush, _graphCpuPen, minimumPeak: cpuMetric == "Voltage" || gpuMetric == "Voltage" ? 1.5f : 10f, drawCpu: cpuMetric != "None", drawGpu: gpuMetric != "None");
                     colCursor += graphGap + graphW + colGap;
                 }
             }
@@ -549,48 +535,16 @@ namespace NitroController.Overlay
         {
             int fps = double.IsFinite(sample) && sample >= 0 ? (int)Math.Round(sample) : -1;
             _currentFps = fps;
-
-            if (fps > 0)
-            {
-                _fpsZeroSinceTick = 0;
-                if (_fpsPositiveSinceTick == 0)
-                    _fpsPositiveSinceTick = Environment.TickCount64;
-                if (Environment.TickCount64 - _fpsPositiveSinceTick >= FpsPositiveShowDelayMs)
-                    _fpsWasVisible = true;
-            }
-            else
-            {
-                _fpsPositiveSinceTick = 0;
-                if (_fpsZeroSinceTick == 0)
-                    _fpsZeroSinceTick = Environment.TickCount64;
-            }
+            _fpsReadout.Update(fps, Environment.TickCount64);
         }
 
-        private bool ShouldShowFps()
-        {
-            if (!_showFps) return false;
-            if (_currentFps > 0)
-            {
-                long positiveSince = _fpsPositiveSinceTick;
-                return positiveSince != 0 && Environment.TickCount64 - positiveSince >= FpsPositiveShowDelayMs;
-            }
-            if (_currentFps < 0) return false;
-            long zeroSince = _fpsZeroSinceTick;
-            bool linger = zeroSince != 0 &&
-                          Environment.TickCount64 - zeroSince < FpsShowDelayMs &&
-                          _fpsWasVisible;
-            if (!linger)
-                _fpsWasVisible = false;
-            return linger;
-        }
+        private bool ShouldShowFps() => _showFps && _fpsReadout.IsVisible(Environment.TickCount64);
 
         private void ResetFpsDisplayState()
         {
             _currentFps = -1;
             _currentOnePercentLowFps = -1;
-            _fpsZeroSinceTick = 0;
-            _fpsPositiveSinceTick = 0;
-            _fpsWasVisible = false;
+            _fpsReadout.Reset();
         }
 
         private static void DrawMemGb(Graphics g, Font font, Font unitFont, int x, int colW, int y, int? usedMb, SolidBrush brush)
@@ -682,7 +636,7 @@ namespace NitroController.Overlay
                     DrawTextWithUnit(g, font, unitFont, TelemetryText.Format(gpu ? null : HardwareControl.cpuEffectiveMhz, "MHz"), brush, new PointF(colX + colW, y), alignRight: true);
                     break;
                 case "Power Limit":
-                    DrawTextWithUnit(g, font, unitFont, FmtPow(HardwareControl.gpuPowerLimit), brush, new PointF(colX + colW, y), alignRight: true);
+                    DrawTextWithUnit(g, font, unitFont, FmtPow(gpu ? HardwareControl.gpuPowerLimit : HardwareControl.cpuPl1Watts), brush, new PointF(colX + colW, y), alignRight: true);
                     break;
                 case "PerfCap Reason":
                     DrawTextWithUnit(g, font, unitFont, GpuThrottleReasonText.Format(HardwareControl.gpuThrottleReasons), brush, new PointF(colX + colW, y), alignRight: true);
@@ -754,6 +708,7 @@ namespace NitroController.Overlay
             "Effective Clock" => gpu ? EmptyHistory : _cpuEffectiveClockHistory,
             "Voltage" => gpu ? _gpuVoltageHistory : _cpuVoltageHistory,
             "Power" => gpu ? _gpuPowerHistory : _cpuPowerHistory,
+            "Power Limit" => gpu ? _gpuPowerLimitHistory : _cpuPowerLimitHistory,
             "Memory" => gpu ? _vramHistory : _ramHistory,
             "Memory Speed" => gpu ? _vramSpeedHistory : _ramSpeedHistory,
             "Fan Speed" => gpu ? _gpuFanHistory : _cpuFanHistory,
@@ -770,7 +725,8 @@ namespace NitroController.Overlay
                 _gpuActiveClockHistory, _cpuActiveClockHistory, _cpuEffectiveClockHistory,
                 _cpuPowerHistory, _gpuPowerHistory, _ramHistory, _vramHistory,
                 _cpuFanHistory, _gpuFanHistory, _gpuVoltageHistory, _cpuVoltageHistory,
-                _ramSpeedHistory, _vramSpeedHistory, _gpuHotspotHistory, _gpuMemoryTempHistory
+                _ramSpeedHistory, _vramSpeedHistory, _gpuHotspotHistory, _gpuMemoryTempHistory,
+                _gpuPowerLimitHistory, _cpuPowerLimitHistory
             })
                 Array.Fill(history, float.NaN);
         }
@@ -785,6 +741,8 @@ namespace NitroController.Overlay
         {
             if (string.IsNullOrWhiteSpace(horizontal)) horizontal = "Left";
             if (string.IsNullOrWhiteSpace(vertical)) vertical = "Top";
+            _positionHorizontal = horizontal;
+            _positionVertical = vertical;
             PlaceConfiguredPosition(horizontal, vertical);
             SavePosition(horizontal: horizontal, vertical: vertical);
         }
@@ -808,8 +766,8 @@ namespace NitroController.Overlay
                 _        => screen.Bounds.Top + edgeMargin
             };
 
-            x = ClampToDisplay(x, screen.Bounds.Left, screen.Bounds.Right, Width);
-            y = ClampToDisplay(y, screen.Bounds.Top, screen.Bounds.Bottom, Height);
+            x = OverlayPlacement.ClampToDisplay(x, screen.Bounds.Left, screen.Bounds.Right, Width);
+            y = OverlayPlacement.ClampToDisplay(y, screen.Bounds.Top, screen.Bounds.Bottom, Height);
 
             Location = new Point(x, y);
         }
@@ -834,23 +792,8 @@ namespace NitroController.Overlay
             next = Math.Clamp(next, MinScalePercent, MaxScalePercent);
             if (next == _scalePercent && Size == CalculateOverlaySize(next)) return;
 
-            Point center = new Point(Location.X + Width / 2, Location.Y + Height / 2);
-            Screen screen = Screen.FromPoint(center);
-            bool isRight  = center.X > screen.Bounds.X + screen.Bounds.Width  / 2;
-            bool isBottom = center.Y > screen.Bounds.Y + screen.Bounds.Height / 2;
-            int rightEdge  = Location.X + Width;
-            int bottomEdge = Location.Y + Height;
-
             _scalePercent = next;
-
-            Size newSize = CalculateOverlaySize(_scalePercent);
-            int newX = isRight  ? rightEdge  - newSize.Width  : Location.X;
-            int newY = isBottom ? bottomEdge - newSize.Height : Location.Y;
-
-            newX = ClampToDisplay(newX, screen.Bounds.Left, screen.Bounds.Right, newSize.Width);
-            newY = ClampToDisplay(newY, screen.Bounds.Top, screen.Bounds.Bottom, newSize.Height);
-
-            SetBounds(newX, newY, newSize.Width, newSize.Height);
+            ApplySize(CalculateOverlaySize(next));
             SavePosition(scalePercent: _scalePercent);
         }
 
@@ -858,11 +801,8 @@ namespace NitroController.Overlay
         {
             Point center = new Point(Location.X + Width / 2, Location.Y + Height / 2);
             Screen screen = Screen.FromPoint(center);
-            bool isRight  = center.X > screen.Bounds.X + screen.Bounds.Width  / 2;
-            bool isBottom = center.Y > screen.Bounds.Y + screen.Bounds.Height / 2;
-            int anchor  = (isBottom ? 2 : 0) | (isRight ? 1 : 0);
-            int offsetX = isRight  ? screen.Bounds.Right  - Location.X - Width  : Location.X - screen.Bounds.X;
-            int offsetY = isBottom ? screen.Bounds.Bottom - Location.Y - Height : Location.Y - screen.Bounds.Y;
+            var (anchor, offsetX, offsetY) = OverlayPlacement.ToOffsets(new Rectangle(Location, Size), screen.Bounds,
+                (Screen.PrimaryScreen ?? screen).Bounds);
             ConfigurationService.Instance.Update(config =>
             {
                 var overlay = config.Overlay;
@@ -909,20 +849,7 @@ namespace NitroController.Overlay
                 Size newSize = CalculateOverlaySize(_scalePercent);
                 if (Size != newSize)
                 {
-                    Point center = new Point(Location.X + Width / 2, Location.Y + Height / 2);
-                    Screen screen = Screen.FromPoint(center);
-                    bool isRight  = center.X > screen.Bounds.X + screen.Bounds.Width  / 2;
-                    bool isBottom = center.Y > screen.Bounds.Y + screen.Bounds.Height / 2;
-                    int rightEdge  = Location.X + Width;
-                    int bottomEdge = Location.Y + Height;
-
-                    int newX = isRight  ? rightEdge  - newSize.Width  : Location.X;
-                    int newY = isBottom ? bottomEdge - newSize.Height : Location.Y;
-
-                    newX = ClampToDisplay(newX, screen.Bounds.Left, screen.Bounds.Right, newSize.Width);
-                    newY = ClampToDisplay(newY, screen.Bounds.Top, screen.Bounds.Bottom, newSize.Height);
-
-                    SetBounds(newX, newY, newSize.Width, newSize.Height);
+                    ApplySize(newSize);
                     SavePosition();
                 }
             }

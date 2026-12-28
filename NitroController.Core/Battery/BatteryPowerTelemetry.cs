@@ -298,8 +298,9 @@ public sealed class BatteryPowerReader : IDisposable
             var dev = _cachedDevices[i];
             if (dev.Tag == 0)
             {
+                // No tag means no battery in this slot. Skip it, or an empty slot hides the real battery.
                 if (!dev.Handle.TryQueryTag(out uint tag) || tag == 0)
-                    return false;
+                    continue;
                 dev.Tag = tag;
                 dev.HasInfo = false;
             }
@@ -318,7 +319,7 @@ public sealed class BatteryPowerReader : IDisposable
                 dev.Tag = 0;
                 dev.HasInfo = false;
                 if (!dev.Handle.TryQueryTag(out uint newTag) || newTag == 0)
-                    return false;
+                    continue;
                 dev.Tag = newTag;
                 if (!dev.Handle.TryQueryInformation(dev.Tag, out uint newCaps))
                     return false;
@@ -332,7 +333,8 @@ public sealed class BatteryPowerReader : IDisposable
             statuses.Add(new BatteryDeviceStatus(dev.Capabilities, powerState, rateMw, isSystemBattery));
         }
 
-        return true;
+        // None answered: the handles are probably stale after sleep or a battery swap, so enumerate again.
+        return statuses.Count > 0;
     }
 
     private void ClearCacheLocked()

@@ -27,6 +27,12 @@ public partial class MainViewModel
     internal Func<GameGpuProfile, DriverTuningResult>? GameGpuProfileRestorer { get; set; }
     internal Func<byte, Task<bool>>? GameModeSwitcher { get; set; }
 
+    // The game window hides the sections that are switched off here, since a game would ignore them.
+    public bool EnableCpuPowerLimitControl => CurrentTuningConfig.EnableCpuPowerLimitControl;
+    public bool EnableGpuPowerLimitControl => CurrentTuningConfig.EnableGpuPowerLimitControl;
+    public bool EnableCpuBoostTuningControl => CurrentTuningConfig.EnableCpuBoostTuningControl;
+    private TuningConfig CurrentTuningConfig => (TuningConfigurationReader?.Invoke() ?? TuningStore.GetCurrent()).Tuning;
+
     internal bool TryCreateGameTuningPlan(GameProfile game, out GameTuningPlan plan, out string status)
     {
         plan = default;
@@ -69,7 +75,8 @@ public partial class MainViewModel
         { status = "The saved CPU profile cannot be restored."; return false; }
         plan = new(new(game.PowerMode, game.CpuPl1Watts ?? 0, game.CpuPl2Watts ?? 0, game.TauSeconds ?? 0,
                 applyGpu && gpuOffsets is null ? game.GpuPowerWatts : null, ApplyCpuLimits: applyCpu, GpuOffsets: gpuOffsets),
-            new(game.PowerMode, pl1, pl2, tau, ApplyCpuLimits: restoreCpu),
+            new(game.PowerMode, pl1, pl2, tau, ApplyCpuLimits: restoreCpu,
+                RestoreMsrToStaticFloor: !saved.ApplyCpuLimits),
             applyBoost ? game.CpuBoostMode ?? CpuBoostModeForMode(game.PowerMode) : null);
         return true;
     }
