@@ -92,6 +92,7 @@ public partial class MainViewModel
                 if (_disposed || _gameModeStopping || !IsGameModeEnabled || revision != _gameWatcherRevision) return;
                 bool applied = await ApplyGameProfileWithOverridesAsync(profile);
                 if (applied && !_disposed && !_gameModeStopping && revision == _gameWatcherRevision) GameModeStatus = profile.DisplayName;
+                if (!applied) AppLogger.Log($"Game profile was not applied: {GameModeStatus}");
             }).Task.Unwrap(),
             () => _dispatcher.InvokeAsync(async () =>
             {

@@ -83,6 +83,22 @@ public class GameTuningTests
     }
 
     [TestMethod]
+    public async Task WithTuningOffAGameStillGetsItsModeButNoLimits()
+    {
+        var (vm, _, _) = Create();
+        typeof(MainViewModel).GetField("_isHardwareTuningEnabled", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(vm, false);
+        vm.GameGpuProfileReader = _ => throw new AssertFailedException("Tuning is off: no GPU reads.");
+        vm.DriverTuningExecutor = _ => throw new AssertFailedException("Tuning is off: no limit writes.");
+        vm.CpuBoostWriter = _ => throw new AssertFailedException("Tuning is off: no CPU boost writes.");
+
+        Assert.IsTrue(await vm.ApplyGameProfileWithOverridesAsync(Game()), vm.GameModeStatus);
+        Assert.AreEqual((byte)5, vm.ActivePowerMode);
+        Assert.IsTrue(await vm.RestoreModeAfterGameAsync());
+        Assert.AreEqual((byte)1, vm.ActivePowerMode);
+        Assert.IsFalse(vm.EnableCpuPowerLimitControl, "The game window must not offer limits that are ignored.");
+    }
+
+    [TestMethod]
     [DataRow((byte)1)]
     [DataRow((byte)5)]
     [DataRow((byte)6)]

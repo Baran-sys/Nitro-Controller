@@ -31,9 +31,9 @@ public partial class MainViewModel
     internal Func<byte, Task<bool>>? GameModeSwitcher { get; set; }
 
     // The game window hides the sections that are switched off here, since a game would ignore them.
-    public bool EnableCpuPowerLimitControl => CurrentTuningConfig.EnableCpuPowerLimitControl;
-    public bool EnableGpuPowerLimitControl => CurrentTuningConfig.EnableGpuPowerLimitControl;
-    public bool EnableCpuBoostTuningControl => CurrentTuningConfig.EnableCpuBoostTuningControl;
+    public bool EnableCpuPowerLimitControl => IsHardwareTuningEnabled && CurrentTuningConfig.EnableCpuPowerLimitControl;
+    public bool EnableGpuPowerLimitControl => IsHardwareTuningEnabled && CurrentTuningConfig.EnableGpuPowerLimitControl;
+    public bool EnableCpuBoostTuningControl => IsHardwareTuningEnabled && CurrentTuningConfig.EnableCpuBoostTuningControl;
     private TuningConfig CurrentTuningConfig => (TuningConfigurationReader?.Invoke() ?? TuningStore.GetCurrent()).Tuning;
 
     internal bool TryCreateGameTuningPlan(GameProfile game, out GameTuningPlan plan, out string status)
@@ -42,11 +42,12 @@ public partial class MainViewModel
         status = "";
         if (!ProfileManager.IsSupportedMode(game.PowerMode)) { status = "Invalid power mode."; return false; }
         var tuning = (TuningConfigurationReader?.Invoke() ?? TuningStore.GetCurrent()).Tuning;
-        bool applyCpu = tuning.EnableCpuPowerLimitControl && game.ApplyCpuLimits;
-        bool applyGpu = tuning.EnableGpuPowerLimitControl && game.ApplyGpuLimits;
-        bool applyBoost = tuning.EnableCpuBoostTuningControl;
+        // With tuning off a game still gets its mode, fans and keyboard light; only the limits are left out.
+        bool applyCpu = IsHardwareTuningEnabled && tuning.EnableCpuPowerLimitControl && game.ApplyCpuLimits;
+        bool applyGpu = IsHardwareTuningEnabled && tuning.EnableGpuPowerLimitControl && game.ApplyGpuLimits;
+        bool applyBoost = IsHardwareTuningEnabled && tuning.EnableCpuBoostTuningControl;
         tuning.FactoryDefaults.TryGetValue(ProfileManager.ModeToProfileName(game.PowerMode), out var factory);
-        if (!IsHardwareTuningEnabled || ((applyCpu || applyGpu) && (!tuning.HasFactoryDefaults || factory is null)))
+        if ((applyCpu || applyGpu) && (!tuning.HasFactoryDefaults || factory is null))
         { status = "Tuning is unavailable until factory defaults are ready."; return false; }
         factory ??= new();
         var saved = ProfileForMode(tuning, game.PowerMode);
