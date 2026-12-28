@@ -68,6 +68,17 @@ public class AutomationRulesViewModelTests
     }
 
     [TestMethod]
+    [DataRow(@"C:\Games\")]
+    [DataRow("\" \"")]
+    public void AnAppWithoutAFileName_IsRefused(string app)
+    {
+        var model = new AutomationRulesViewModel(["Quiet"], [], () => { }) { SelectedTrigger = "App running", AppName = app };
+        model.AddCommand.Execute(null);
+        Assert.IsTrue(model.HasNoRules);
+        Assert.AreNotEqual("", model.Message);
+    }
+
+    [TestMethod]
     public void HandWrittenRules_AreShownToo()
     {
         ConfigurationService.Instance.Update(cfg => cfg.General.AutomationRules =

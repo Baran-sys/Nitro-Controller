@@ -122,13 +122,12 @@ public sealed partial class AutomationRulesViewModel : ObservableObject
         }
         else if (NeedsApp)
         {
-            parameter = AppName.Trim().Trim('"');
+            parameter = System.IO.Path.GetFileName(AppName.Trim().Trim('"')).Trim();
             if (parameter.Length == 0)
             {
                 Message = LocalizationService.Translate("Enter the app's file name, such as game.exe.");
                 return null;
             }
-            parameter = System.IO.Path.GetFileName(parameter);
         }
         if (string.IsNullOrEmpty(SelectedValue)) return null;
 
