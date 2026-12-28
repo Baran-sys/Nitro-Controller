@@ -93,6 +93,7 @@ public sealed class SimpleSettingsTests
                     ? File.ReadAllText(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath) : "";
                 int[] own = [.. curve.Temperatures];
                 Assert.IsTrue(auto.IsChecked);
+                Assert.IsFalse(((IUnsavedEdits)window).HasUnsavedEdits);
 
                 cool.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
                 window.UpdateLayout();
@@ -101,6 +102,7 @@ public sealed class SimpleSettingsTests
                 string after = File.Exists(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath)
                     ? File.ReadAllText(NitroController.Core.Configuration.ConfigurationService.Instance.ConfigPath) : "";
                 Assert.AreEqual(saved, after, "Picking a preset must not save anything.");
+                Assert.IsTrue(((IUnsavedEdits)window).HasUnsavedEdits, "A hidden window with an unapplied preset must not be closed.");
                 Snapshot(window, "fan-preset");
 
                 auto.IsChecked = true;

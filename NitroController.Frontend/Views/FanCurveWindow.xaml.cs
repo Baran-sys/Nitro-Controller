@@ -67,6 +67,7 @@ public partial class FanCurveWindow : Window
             var currentLimits = Vm.HardwareService.GetThermalLimits();
             HardOverrideCpuRow.Value = currentLimits.EffectiveHardOverrideCpuTempC;
             HardOverrideGpuRow.Value = currentLimits.EffectiveHardOverrideGpuTempC;
+            MarkGeneralSettingsSaved();
             RefreshDirectEcControlPresentation();
             _loading = false;
             LoadProfile();
@@ -275,7 +276,7 @@ public partial class FanCurveWindow : Window
 
         if (!string.IsNullOrEmpty(liveStatus))
         {
-            CalibrationStatusText.Text = liveStatus;
+            CalibrationStatusText.Text = LocalizationService.Translate(liveStatus);
             return;
         }
 
@@ -339,7 +340,7 @@ public partial class FanCurveWindow : Window
 
             // Reload profiles from storage so auto-activated Direct-EC or WMI best settings appear immediately.
             _drafts.Clear();
-        _beforePreset.Clear();
+            _beforePreset.Clear();
             RefreshDirectEcControlPresentation();
             LoadProfile();
             var cal = GetActiveCalibration();
@@ -956,6 +957,7 @@ public partial class FanCurveWindow : Window
         });
         _drafts.Clear();
         _beforePreset.Clear();
+        MarkGeneralSettingsSaved();
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e)

@@ -148,11 +148,13 @@ public partial class MainViewModel
 
     public FanOverrideReason ActiveFanOverrideReason => _activeFanOverrideReason;
 
-    public string ActiveFanOverrideReasonText => FormatOverrideReason(ActiveFanOverrideReason);
+    public string ActiveFanOverrideReasonText =>
+        NitroController.Frontend.Services.LocalizationService.Translate(FormatOverrideReason(ActiveFanOverrideReason));
 
     public bool IsEcContentionWarningVisible => _isEcContentionWarningVisible;
 
-    public string EcContentionWarningText => _ecContentionWarningText;
+    public string EcContentionWarningText =>
+        NitroController.Frontend.Services.LocalizationService.Translate(_ecContentionWarningText);
 
     private void SetActiveFanOverrideReasonLocked(FanOverrideReason reason)
     {
@@ -189,7 +191,7 @@ public partial class MainViewModel
         FanOverrideReason.Emergency => "Thermal Emergency",
         FanOverrideReason.SensorFailsafe => "Sensor Failsafe",
         FanOverrideReason.EcStaleSafe => "EC Contention Safe",
-        FanOverrideReason.WarmIdle => NitroController.Frontend.Services.LocalizationService.Translate("Too Warm for 0 RPM"),
+        FanOverrideReason.WarmIdle => "Too Warm for 0 RPM",
         _ => reason.ToString()
     };
 

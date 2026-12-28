@@ -388,6 +388,13 @@ namespace NitroController.Frontend.ViewModels
             }
         }
 
+        /// <summary>These two lines are built once as a whole, so a new language needs them built again.</summary>
+        private void RefreshLocalizedSummaries()
+        {
+            if (!HasCustomModeKeyBinding) RefreshModeKeyBindingSummary(null, null, null);
+            RefreshAutomationStatusSummary(NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General.AutomationRules?.Count ?? 0);
+        }
+
         private void RefreshModeKeyBindingSummary(string? hidHex, int? scanCode, int? vkCode)
         {
             if (!string.IsNullOrWhiteSpace(hidHex))

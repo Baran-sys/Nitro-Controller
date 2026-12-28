@@ -27,7 +27,7 @@ namespace NitroController.Frontend.ViewModels
         [ObservableProperty] private string _batteryCalibrationStatusText = string.Empty;
         private readonly NitroController.Battery.BatteryCalibrationEtaEstimator _batteryCalibrationEta = new();
         private DateTimeOffset _lastCalibrationHardwareCheckUtc = DateTimeOffset.MinValue;
-        public string BatteryCalibrationActionText => IsBatteryCalibrationRunning ? "Stop" : "Start";
+        public string BatteryCalibrationActionText => LocalizationService.Translate(IsBatteryCalibrationRunning ? "Stop" : "Start");
 
         public async Task RefreshBatteryCalibrationStateAsync()
         {

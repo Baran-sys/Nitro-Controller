@@ -38,4 +38,15 @@ public class UnsavedEditsTests
         drafts.Clear();
         Assert.IsFalse(drafts.HasUnsavedEdits);
     }
+
+    [TestMethod]
+    public void FanDraft_IsUnsavedOnlyWhenTheUserChangedSomething()
+    {
+        var saved = NitroController.Mode.FanCurveProfile.CreateDefault(1);
+        var draft = saved.Copy();
+        draft.MinRpmFloor = 2100;
+        Assert.IsFalse(NitroController.Frontend.Views.FanCurveWindow.DiffersFromSaved(draft, saved));
+        draft.CpuPoints[0].Rpm += 100;
+        Assert.IsTrue(NitroController.Frontend.Views.FanCurveWindow.DiffersFromSaved(draft, saved));
+    }
 }

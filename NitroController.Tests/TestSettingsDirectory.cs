@@ -27,6 +27,21 @@ public sealed class TestSettingsDirectory
         if (settingsPath.StartsWith(tempRoot, StringComparison.OrdinalIgnoreCase) &&
             Path.GetFileName(settingsPath).StartsWith("NitroControllerTests-", StringComparison.Ordinal) &&
             Directory.Exists(settingsPath))
-            Directory.Delete(settingsPath, recursive: true);
+            DeleteWhenUnused(settingsPath);
+    }
+
+    // A background save from the last test, or a virus scan, can hold a file here for a moment.
+    private static void DeleteWhenUnused(string path)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try { Directory.Delete(path, recursive: true); return; }
+            catch (DirectoryNotFoundException) { return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= 20) return; // The folder then stays behind in the temp directory.
+                Thread.Sleep(100);
+            }
+        }
     }
 }
