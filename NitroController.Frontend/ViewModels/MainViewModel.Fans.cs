@@ -2898,6 +2898,8 @@ public partial class MainViewModel
                     var directCal = NitroController.Core.Hardware.CompalDirectEcFanController.CreateLinearCalibration(
                         existingCal,
                         zeroRpmCapable: ecVerify.ZeroRpmVerified);
+                    // It carries over the date of the previous calibration, or none at all.
+                    directCal.CalibratedAtUtc = DateTime.UtcNow;
 
                     await Task.Run(() => ConfigurationService.Instance.Update(cfg =>
                     {

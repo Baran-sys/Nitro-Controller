@@ -46,14 +46,6 @@ jobs:
           $fdHash = (Get-FileHash -LiteralPath dist\NitroController-FrameworkDependent.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           Add-Content -LiteralPath dist\SHA256SUMS -Value "$fdHash  NitroController-FrameworkDependent.exe" -Encoding ASCII
 
-      # Versions up to 3.6.4 only look for PreySense.exe, so without it they would never update again.
-      - name: Add the old exe name for existing installs
-        shell: pwsh
-        run: |
-          Copy-Item dist\NitroController.exe dist\PreySense.exe -Force
-          $hash = (Get-FileHash -LiteralPath dist\PreySense.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          Add-Content -LiteralPath dist\SHA256SUMS -Value "$hash  PreySense.exe" -Encoding ASCII
-
       - name: Verify published single-file bundle
         shell: pwsh
         run: |
@@ -79,7 +71,6 @@ jobs:
         with:
           files: |
             dist/NitroController.exe
-            dist/PreySense.exe
             dist/NitroController-FrameworkDependent.exe
             dist/SHA256SUMS
             dist/NitroController.exe.sha256
