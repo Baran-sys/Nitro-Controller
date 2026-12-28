@@ -64,7 +64,9 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public async Task ToggleBatteryCalibrationAsync()
+        public Task ToggleBatteryCalibrationAsync() => InBatteryLimitOrderAsync(ToggleBatteryCalibrationCoreAsync);
+
+        private async Task ToggleBatteryCalibrationCoreAsync()
         {
             if (_disposed || !IsBatteryCalibrationSupported) return;
             bool start = !IsBatteryCalibrationRunning;
@@ -784,7 +786,10 @@ namespace NitroController.Frontend.ViewModels
             LoadRgbSettings();
             LoadSelectedLightingDevice();
             LoadTuningProfilesFromJson();
+            bool energySaverWasOn = IsBatteryEnergySaverEnabled;
             LoadSessionPreferences();
+            // Restoring the session only turns it on.
+            if (energySaverWasOn && !IsBatteryEnergySaverEnabled) _ = _energySaverWorker.Submit(false);
             ReloadGameProfiles();
             var general = ConfigurationService.Instance.GetCurrent().General;
             LocalizationService.SetLanguage(general.Language);

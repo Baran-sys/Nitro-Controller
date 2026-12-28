@@ -55,6 +55,9 @@ public class CliCommandResultTests
             HoldPowerSource?.Wait(TimeSpan.FromSeconds(5));
             return PowerSourceKind.Ac;
         }
+        public bool Calibrating;
+        bool IHardwareService.TryGetBatteryCalibrationStatus(out bool supported, out bool active) { supported = true; active = Calibrating; return true; }
+        bool IHardwareService.SetBatteryCalibration(bool enable) { System.Threading.Thread.Sleep(100); Calibrating = enable; return true; }
         bool IHardwareService.SetTemporaryBatteryChargeLimit(int limitMode) { LiveBatteryLimit = limitMode; return true; }
     }
 
@@ -180,6 +183,26 @@ public class CliCommandResultTests
             Assert.IsFalse(vm.IsAcConnected, "The charger was unplugged meanwhile.");
         }
         finally { service.Save(before); }
+    });
+
+    [TestMethod]
+    public void BatteryLimit_WaitsForACalibrationThatIsStarting() => RunWithDispatcher(async () =>
+    {
+        bool saved = ConfigurationService.Instance.GetCurrent().Battery.ChargeLimitEnabled;
+        var hw = new SwitchableHardware();
+        var vm = new MainViewModel(hw) { IsBatteryCalibrationSupported = true, IsAcConnected = true, IsBatteryLimitEnabled = false };
+        try
+        {
+            await Task.WhenAll(vm.ToggleBatteryCalibrationAsync(), vm.ToggleBatteryLimitAsync());
+            Assert.IsTrue(vm.IsBatteryCalibrationRunning);
+            Assert.IsTrue(vm.IsBatteryLimitEnabled);
+            Assert.AreEqual(0, hw.LiveBatteryLimit);
+        }
+        finally
+        {
+            await vm.ToggleBatteryCalibrationAsync(); // Lets the computer sleep again.
+            ConfigurationService.Instance.Update(cfg => cfg.Battery.ChargeLimitEnabled = saved);
+        }
     });
 
     [TestMethod]
