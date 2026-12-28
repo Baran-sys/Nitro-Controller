@@ -46,6 +46,7 @@
 
 - **Fan fixes (new in 3.7.2)**: fan control no longer stops after saving a curve, and the fan level stays steady at a steady temperature.
 - **More translated texts, keyboard and screen reader support (new in 3.7.2)** in the app's windows.
+- **Automation rules in the app (new in 3.7.2)**: change the mode, fans, refresh rate, or keyboard light by power source, external display, time, or running app. Switch on **Show Advanced Settings** to see them.
 - **New commands (new in 3.7.2)**: `--safe-mode`, `--exit`, and `--status --json` for scripts.
 - **New logo**, also in the title bar of every window.
 - **Simpler settings**: search, and advanced settings that stay hidden until you switch on **Show Advanced Settings**.
