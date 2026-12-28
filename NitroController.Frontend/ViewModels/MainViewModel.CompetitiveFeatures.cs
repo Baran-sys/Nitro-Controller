@@ -661,7 +661,8 @@ namespace NitroController.Frontend.ViewModels
                 LocalTime: TimeOnly.FromDateTime(DateTime.Now),
                 RunningProcesses: runningProcesses);
 
-            var triggered = _automationEngine.Evaluate(rules, context, forceReevaluate);
+            var triggered = AutomationRuleEngine.WithoutOverruled(
+                _automationEngine.Evaluate(rules, context, forceReevaluate), rules, context);
             if (triggered.Count == 0)
                 return;
 

@@ -10,11 +10,14 @@ public partial class MainViewModel
     internal readonly record struct GameTuningPlan(DriverTuningRequest Apply, DriverTuningRequest Restore, int? CpuBoost);
     internal readonly record struct GameGpuProfile(byte Mode, byte Delta, byte Boost, byte Platform);
     internal readonly record struct GameExtrasSnapshot(
-        string? PreviousFanMode,
+        GameFanOverride? Fans,
         bool? PreviousKeyboardOff,
         bool? PreviousLcdOverdrive,
         string? PreviousDtsPresetKey,
         bool AppliedGpuThermalTarget);
+
+    /// <summary>The game's fan mode is saved in the profile of the game's own power mode, so that profile has to get its mode back.</summary>
+    internal readonly record struct GameFanOverride(byte PowerMode, FanControlMode Applied, FanControlMode Previous);
 
     private GameTuningPlan? _activeGameTuning;
     private GameGpuProfile? _gameGpuBefore;
@@ -208,7 +211,9 @@ public partial class MainViewModel
     private GameExtrasSnapshot CaptureGameExtrasSnapshot(GameProfile game)
     {
         return new GameExtrasSnapshot(
-            PreviousFanMode: !string.IsNullOrWhiteSpace(game.FanControlModeOverride) ? GetActiveFanControlModeLabel() : null,
+            Fans: Enum.TryParse(game.FanControlModeOverride, ignoreCase: true, out FanControlMode wanted)
+                ? new GameFanOverride(game.PowerMode, wanted, FanCurveStorage.Load(game.PowerMode).ControlMode)
+                : null,
             PreviousKeyboardOff: game.KeyboardLightingOff.HasValue ? IsKeyboardLightingOff : null,
             PreviousLcdOverdrive: game.LcdOverdriveOverride.HasValue && IsLcdOverdriveSupported ? IsLcdOverdriveEnabled : null,
             PreviousDtsPresetKey: !string.IsNullOrWhiteSpace(game.DtsPresetKey) && IsDtsAvailable ? SelectedDtsPreset?.Key : null,
@@ -239,14 +244,28 @@ public partial class MainViewModel
         catch (Exception ex) { AppLogger.Log($"[GameExtras] Apply failed: {ex.Message}"); }
     }
 
+    private async Task RestoreGameFanModeAsync(GameFanOverride fans)
+    {
+        var profile = FanCurveStorage.Load(fans.PowerMode);
+        // Changed by hand during the game: that choice stays.
+        if (profile.ControlMode != fans.Applied || fans.Applied == fans.Previous) return;
+        profile.ControlMode = fans.Previous;
+        if (!FanCurveStorage.Save(fans.PowerMode, profile))
+        {
+            AppLogger.Error("[GameExtras] The fan mode from before the game could not be saved.");
+            return;
+        }
+        if (ActivePowerMode == fans.PowerMode) await ApplyFanProfileAsync();
+    }
+
     private async Task RestoreGameExtrasAsync()
     {
         if (_gameExtrasBefore is not { } snap) return;
         _gameExtrasBefore = null;
         try
         {
-            if (!string.IsNullOrWhiteSpace(snap.PreviousFanMode))
-                await ApplyQuickFanModeAsync(snap.PreviousFanMode);
+            if (snap.Fans is { } fans)
+                await RestoreGameFanModeAsync(fans);
             if (snap.PreviousKeyboardOff is bool prevKbdOff && _hw.IsRgbAvailable)
                 IsKeyboardLightingOff = prevKbdOff;
             if (snap.PreviousLcdOverdrive is bool prevOd && IsLcdOverdriveSupported)
