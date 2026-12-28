@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -341,8 +342,20 @@ namespace NitroController.Frontend.ViewModels
             try { NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.MediaFlyoutAutoShowOnTrackChange = value); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
+        // One at a time and in the order asked for, or the laptop may keep an older choice than the one shown.
+        private readonly SemaphoreSlim _batteryLimitGate = new(1, 1);
+
+        private async Task InBatteryLimitOrderAsync(Func<Task> change)
+        {
+            await _batteryLimitGate.WaitAsync();
+            try { await change(); }
+            finally { _batteryLimitGate.Release(); }
+        }
+
         [RelayCommand]
-        public async Task ToggleOneTimeFullChargeAsync()
+        public Task ToggleOneTimeFullChargeAsync() => InBatteryLimitOrderAsync(ToggleOneTimeFullChargeCoreAsync);
+
+        private async Task ToggleOneTimeFullChargeCoreAsync()
         {
             if (_disposed) return;
             bool enable = !IsOneTimeFullChargeActive;
@@ -932,7 +945,9 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public async Task ToggleBatteryLimitAsync()
+        public Task ToggleBatteryLimitAsync() => InBatteryLimitOrderAsync(ToggleBatteryLimitCoreAsync);
+
+        private async Task ToggleBatteryLimitCoreAsync()
         {
             if (_disposed) return;
             bool enabled = !IsBatteryLimitEnabled;
@@ -950,7 +965,9 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [RelayCommand]
-        public async Task SetBatteryLimitPercentAsync(object? param)
+        public Task SetBatteryLimitPercentAsync(object? param) => InBatteryLimitOrderAsync(() => SetBatteryLimitPercentCoreAsync(param));
+
+        private async Task SetBatteryLimitPercentCoreAsync(object? param)
         {
             int percent = param switch
             {
