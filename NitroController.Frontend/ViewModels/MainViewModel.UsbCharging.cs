@@ -24,14 +24,16 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(CanChangeUsbCharging));
         try
         {
-            await Task.Run(() => ApplyUsbChargingCutoff(percent));
+            // Show the result here, after the write: queued from the write itself, it could arrive after this call returned.
+            await Task.Run(() => WriteUsbChargingCutoff(percent));
+            ShowUsbChargingResult(succeeded: true);
             ConfigurationService.Instance.Update(cfg => cfg.Battery.UsbPowerOffChargingCutoffPercent = percent);
             _usbChargingCutoffPercent = percent;
             DiagnosticMessage = "USB power-off charging applied and read back successfully.";
         }
         catch (Exception ex)
         {
-            SetUsbChargingStatus("USB charging: N/A.");
+            ShowUsbChargingResult(succeeded: false);
             DiagnosticMessage = "USB power-off charging: N/A. " + ex.Message;
         }
         finally
@@ -46,20 +48,29 @@ public partial class MainViewModel
     {
         try
         {
-            _hw.SetUsbChargingLevel(percent);
-            if (_hw.GetUsbChargingLevel() != percent)
-                throw new InvalidOperationException("USB power-off charging readback failed.");
-            _usbChargingHasWorked = true;
-            SetUsbChargingSupported(true);
-            SetUsbChargingStatus(string.Empty);
+            WriteUsbChargingCutoff(percent);
+            ShowUsbChargingResult(succeeded: true);
         }
         catch
         {
-            // One refused write on a laptop that has the feature must not lock the setting until the next start.
-            SetUsbChargingSupported(_usbChargingHasWorked);
-            SetUsbChargingStatus("USB charging: N/A.");
+            ShowUsbChargingResult(succeeded: false);
             throw;
         }
+    }
+
+    private void WriteUsbChargingCutoff(int percent)
+    {
+        _hw.SetUsbChargingLevel(percent);
+        if (_hw.GetUsbChargingLevel() != percent)
+            throw new InvalidOperationException("USB power-off charging readback failed.");
+        _usbChargingHasWorked = true;
+    }
+
+    private void ShowUsbChargingResult(bool succeeded)
+    {
+        // One refused write on a laptop that has the feature must not lock the setting until the next start.
+        SetUsbChargingSupported(succeeded || _usbChargingHasWorked);
+        SetUsbChargingStatus(succeeded ? string.Empty : "USB charging: N/A.");
     }
 
     private void SetUsbChargingSupported(bool supported)
