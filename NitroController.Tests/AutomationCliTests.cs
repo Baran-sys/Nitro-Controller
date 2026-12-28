@@ -211,6 +211,19 @@ public sealed class AutomationCliTests
         CollectionAssert.AreEqual(new[] { "Night", "Light" }, Applied(new TimeOnly(23, 0)));
     }
 
+    [TestMethod]
+    public void PowerModeRules_RunBeforeFanRules_WhateverTheirPriority()
+    {
+        AutomationRule fans = new() { Name = "Fans", Priority = 10, Trigger = AutomationTriggerType.AcConnected, Action = AutomationActionType.SetFanMode, ActionParameter = "Max" };
+        AutomationRule mode = new() { Name = "Mode", Priority = 1, Trigger = AutomationTriggerType.AcConnected, Action = AutomationActionType.SetPowerMode, ActionParameter = "turbo" };
+        AutomationRule[] rules = [fans, mode];
+        AutomationContext context = new(true, false, new TimeOnly(12, 0), []);
+
+        var order = AutomationRuleEngine.WithoutOverruled(new AutomationRuleEngine().Evaluate(rules, context), rules, context);
+
+        CollectionAssert.AreEqual(new[] { "Mode", "Fans" }, order.Select(r => r.Name).ToArray());
+    }
+
     // ── CliCommandParser Tests ───────────────────────────────────────────────
 
     [TestMethod]

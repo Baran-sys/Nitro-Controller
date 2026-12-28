@@ -103,6 +103,35 @@ public class CliCommandResultTests
     });
 
     [TestMethod]
+    public void AFanModeChosenDuringAProfileSwitch_BelongsToTheNewMode() => RunWithDispatcher(async () =>
+    {
+        var (quiet, performance) = (FanCurveStorage.Load(0x00), FanCurveStorage.Load(0x04));
+        try
+        {
+            var hw = new SwitchableHardware();
+            var vm = new MainViewModel(hw);
+            Assert.IsTrue(await vm.ApplyModeSwitchAsync(0x00));
+
+            using var hold = new ManualResetEventSlim();
+            hw.SwitchStarted.Reset();
+            hw.HoldSwitch = hold;
+            Task<bool> profile = vm.ApplyModeSwitchAsync(0x04);
+            for (int i = 0; i < 100 && !hw.SwitchStarted.IsSet; i++) await Task.Delay(10);
+            Task<bool> fans = vm.ApplyQuickFanModeAsync("Max");
+            hold.Set();
+            await Task.WhenAll(profile, fans);
+
+            Assert.AreEqual(quiet.ControlMode, FanCurveStorage.Load(0x00).ControlMode, "The mode that was left must keep its fans.");
+            Assert.AreEqual(FanControlMode.Max, FanCurveStorage.Load(0x04).ControlMode);
+        }
+        finally
+        {
+            FanCurveStorage.Save(0x00, quiet);
+            FanCurveStorage.Save(0x04, performance);
+        }
+    });
+
+    [TestMethod]
     public void Exit_AnswersFirst_ThenClosesTheApp() => RunWithDispatcher(async () =>
     {
         var vm = new MainViewModel(new SwitchableHardware());
