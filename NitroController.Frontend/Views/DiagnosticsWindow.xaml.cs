@@ -124,7 +124,8 @@ public partial class DiagnosticsWindow : Window
                     biosVersion: AcerModel.BiosVersion,
                     ecVersion: AcerModel.EcVersion,
                     verification: verification,
-                    recentAutoAdaptLines: autoAdaptLines);
+                    recentAutoAdaptLines: autoAdaptLines,
+                    fanLogSummary: FanLogSummary.FromFile(NitroController.Core.Services.FanDiagnosticLogger.Shared.LogFilePath));
             });
 
             Clipboard.SetText(markdown);

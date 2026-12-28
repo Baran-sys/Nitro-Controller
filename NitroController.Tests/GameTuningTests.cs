@@ -108,6 +108,40 @@ public class GameTuningTests
     }
 
     [TestMethod]
+    [DoNotParallelize]
+    [DataRow(FanControlMode.Max, FanControlMode.Custom, DisplayName = "The game mode gets its own fan mode back")]
+    [DataRow(FanControlMode.Auto, FanControlMode.Auto, DisplayName = "A choice made during the game stays")]
+    public async Task GameFanMode_DoesNotStayInTheGamesPowerMode(FanControlMode duringGame, FanControlMode expected)
+    {
+        var (before, turbo) = (FanCurveStorage.Load(1), FanCurveStorage.Load(5));
+        void Save(byte mode, FanControlMode fans)
+        {
+            var profile = FanCurveStorage.Load(mode);
+            profile.ControlMode = fans;
+            Assert.IsTrue(FanCurveStorage.Save(mode, profile));
+        }
+        try
+        {
+            Save(1, FanControlMode.Auto);
+            Save(5, FanControlMode.Custom);
+            var (vm, _, _) = Create();
+            vm.GameBoostPolicyReader = () => new(Guid.NewGuid(), 3, 1);
+            vm.GameBoostPolicyRestorer = _ => true;
+            vm.CpuBoostWriter = _ => true;
+            var game = new GameProfile { PowerMode = 5, CpuBoostMode = 0, FanControlModeOverride = "Max" };
+
+            Assert.IsTrue(await vm.ApplyGameProfileWithOverridesAsync(game), vm.GameModeStatus);
+            Assert.AreEqual(FanControlMode.Max, FanCurveStorage.Load(5).ControlMode);
+            Save(5, duringGame);
+            await vm.RestoreModeAfterGameAsync();
+
+            Assert.AreEqual(expected, FanCurveStorage.Load(5).ControlMode);
+            Assert.AreEqual(FanControlMode.Auto, FanCurveStorage.Load(1).ControlMode);
+        }
+        finally { FanCurveStorage.Save(1, before); FanCurveStorage.Save(5, turbo); }
+    }
+
+    [TestMethod]
     public async Task PartialApplyFailureRollsBackAndDoesNotCommitAGameSession()
     {
         var (vm, _, _) = Create();

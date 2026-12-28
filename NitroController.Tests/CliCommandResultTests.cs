@@ -140,6 +140,37 @@ public class CliCommandResultTests
         finally { TelemetryCoordinator.Reset(); }
     });
 
+    [TestMethod]
+    public void StatusJson_SurvivesThePipe_AndSaysNullForWhatIsNotMeasured() => RunWithDispatcher(async () =>
+    {
+        Assert.IsTrue(CliCommandParser.TryParseAll(["--status", "--json"], out var commands));
+        var sent = CliCommandParser.Deserialize(CliCommandParser.Serialize(commands.Single()));
+        Assert.AreEqual(new CliCommand(CliCommandKind.Status, CliCommandParser.JsonFormat), sent);
+        Assert.IsFalse(CliCommandParser.TryParseAll(["--json"], out _), "On its own it is no command.");
+
+        TelemetryCoordinator.Reset();
+        try
+        {
+            TelemetryCoordinator.ConfigureSampler(
+                fullSampler: null,
+                fanOnlySampler: () => new TelemetrySnapshot { IsValid = true, CpuTemp = 62, CpuRpm = 0, GpuRpm = -1, ThermalTimestampTicks = System.Diagnostics.Stopwatch.GetTimestamp() });
+            TelemetryCoordinator.SetDemand(TelemetryDemand.FanController, true);
+            TelemetryCoordinator.Poll();
+
+            var vm = new MainViewModel(new SwitchableHardware());
+            string json = await vm.ExecuteCliCommandAsync(sent);
+            Assert.DoesNotContain("\n", json);
+            using var status = System.Text.Json.JsonDocument.Parse(json);
+            var root = status.RootElement;
+            Assert.AreEqual(62, root.GetProperty("cpuTempC").GetInt32());
+            Assert.AreEqual(System.Text.Json.JsonValueKind.Null, root.GetProperty("gpuTempC").ValueKind);
+            Assert.AreEqual(0, root.GetProperty("cpuFanRpm").GetInt32(), "A stopped fan is a measured 0.");
+            Assert.AreEqual(System.Text.Json.JsonValueKind.Null, root.GetProperty("gpuFanRpm").ValueKind);
+            Assert.IsFalse(root.GetProperty("safeMode").GetBoolean());
+        }
+        finally { TelemetryCoordinator.Reset(); }
+    });
+
     /// <summary>CLI commands are marshalled to the UI dispatcher, so it must be pumping during the test.</summary>
     private static void RunWithDispatcher(Func<Task> body)
     {

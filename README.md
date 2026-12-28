@@ -39,12 +39,15 @@
 
 ---
 
-## What's New in v3.7.1
+## What's New in v3.7.2
 
 > [!TIP]
 > **Upgrading from PreySense?** Your settings (`preysense.json`), fan curves, startup task, and auto-updates carry over automatically.
 
-- **New logo**, also in the title bar of every window (new in 3.7.1).
+- **Fan fixes (new in 3.7.2)**: fan control no longer stops after saving a curve, and the fan level stays steady at a steady temperature.
+- **More translated texts, keyboard and screen reader support (new in 3.7.2)** in the app's windows.
+- **New commands (new in 3.7.2)**: `--safe-mode`, `--exit`, and `--status --json` for scripts.
+- **New logo**, also in the title bar of every window.
 - **Simpler settings**: search, and advanced settings that stay hidden until you switch on **Show Advanced Settings**.
 - **Ready-made fan curves**: Quiet, Balanced, and Cool.
 - **Mode/Turbo key actions**: max fans, microphone, overlay, keyboard light, show or hide the app, or open a program.
@@ -181,6 +184,7 @@ No. It is an independent project, not affiliated with Acer. Acer, Nitro, Predato
 | `NitroController.exe --fan <auto\|max>` | Switch fan mode (works with or without the app running) |
 | `NitroController.exe --battery-limit <80\|100>` | Set battery charge cap (options can be combined) |
 | `NitroController.exe --safe-mode <on\|off>` / `--exit` | Switch Anti-Cheat Safe Mode / close the running app and return the fans to the firmware |
+| `NitroController.exe --status` / `--status --json` | Show the mode, fans, and temperatures of the running app / the same as one line of JSON for scripts |
 | `NitroController.exe --minimized` / `--apply-lighting` | Start in tray / apply saved RGB |
 
 ---

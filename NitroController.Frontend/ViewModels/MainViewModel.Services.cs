@@ -781,25 +781,18 @@ namespace NitroController.Frontend.ViewModels
         public async Task ToggleAcerServicesDebloaterAsync()
         {
             IsBusy = true;
-            DiagnosticMessage = IsAcerServicesDebloated ? "Restoring Acer Services..." : "Debloating Acer OEM Services...";
+            bool disable = !IsAcerServicesDebloated;
+            DiagnosticMessage = disable ? "Debloating Acer OEM Services..." : "Restoring Acer Services...";
             try
             {
-                if (IsAcerServicesDebloated)
+                var (ok, disabled) = await Task.Run(() =>
                 {
-                    bool restored = await Task.Run(() => NitroController.Core.Services.AcerServiceDebloater.EnableAndStartAll());
-                    await ReadAcerServicesStateAsync();
-                    DiagnosticMessage = restored
-                        ? "Acer Services Restored"
-                        : LocalizationService.Translate("Some Acer services could not be restored.");
-                }
-                else
-                {
-                    bool stopped = await Task.Run(() => NitroController.Core.Services.AcerServiceDebloater.StopAndDisableAll());
-                    await ReadAcerServicesStateAsync();
-                    DiagnosticMessage = stopped && IsAcerServicesDebloated
-                        ? "Acer Services Debloated"
-                        : LocalizationService.Translate("Some Acer services could not be stopped.");
-                }
+                    bool done = disable
+                        ? NitroController.Core.Services.AcerServiceDebloater.StopAndDisableAll()
+                        : NitroController.Core.Services.AcerServiceDebloater.EnableAndStartAll();
+                    return (done, NitroController.Core.Services.AcerServiceDebloater.IsShownAsDisabled(disable));
+                });
+                ShowAcerServicesResult(disable, ok, disabled);
             }
             catch (Exception ex)
             {
@@ -811,14 +804,24 @@ namespace NitroController.Frontend.ViewModels
             }
         }
 
-        // What Windows reports, not what was asked for: a service can refuse to stop or start.
-        private async Task ReadAcerServicesStateAsync()
+        /// <summary>The switch follows what the services really are, not what was asked for.</summary>
+        internal void ShowAcerServicesResult(bool disable, bool ok, bool disabled)
         {
-            IsAcerServicesDebloated = await Task.Run(NitroController.Core.Services.AcerServiceDebloater.AreAllServicesDisabled);
-            DebloaterStatusText = IsAcerServicesDebloated
+            IsAcerServicesDebloated = disabled;
+            DebloaterStatusText = disabled
                 ? "Acer OEM Services: Stopped & Disabled (~400MB Saved)"
                 : "Acer OEM Services: Active";
+            DiagnosticMessage = (disable, ok && disabled == disable) switch
+            {
+                (true, true) => "Acer Services Debloated",
+                (false, true) => "Acer Services Restored",
+                (true, false) => AcerServicesNotAllStopped,
+                (false, false) => AcerServicesNotAllRestored
+            };
         }
+
+        internal const string AcerServicesNotAllStopped = "Some Acer services could not be stopped. The log says which.";
+        internal const string AcerServicesNotAllRestored = "Some Acer services could not be restored. The log says which.";
 
         [RelayCommand]
         public async Task ToggleRunOnStartupAsync()

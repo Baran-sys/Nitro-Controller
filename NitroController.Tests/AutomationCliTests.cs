@@ -190,6 +190,27 @@ public sealed class AutomationCliTests
         Assert.AreEqual("Low1", result[3].Name);
     }
 
+    [TestMethod]
+    public void HigherPriority_WinsForTheSameSetting_AlsoWhenTheOtherRuleStartsLater()
+    {
+        AutomationRule game = new() { Name = "Game", Priority = 10, Trigger = AutomationTriggerType.ProcessRunning, TriggerParameter = "game", Action = AutomationActionType.SetPowerMode, ActionParameter = "performance" };
+        AutomationRule night = new() { Name = "Night", Priority = 1, Trigger = AutomationTriggerType.TimeWindow, TriggerParameter = "22:00-07:00", Action = AutomationActionType.SetPowerMode, ActionParameter = "quiet" };
+        AutomationRule light = new() { Name = "Light", Priority = 0, Trigger = AutomationTriggerType.TimeWindow, TriggerParameter = "22:00-07:00", Action = AutomationActionType.SetRgbEnabled, ActionParameter = "off" };
+        AutomationRule[] rules = [night, game, light];
+        AutomationRuleEngine engine = new();
+
+        string[] Applied(TimeOnly time, params string[] running)
+        {
+            AutomationContext context = new(true, false, time, running);
+            return [.. AutomationRuleEngine.WithoutOverruled(engine.Evaluate(rules, context), rules, context).Select(r => r.Name)];
+        }
+
+        CollectionAssert.AreEqual(new[] { "Game" }, Applied(new TimeOnly(21, 0), "game"));
+        CollectionAssert.AreEqual(new[] { "Light" }, Applied(new TimeOnly(23, 0), "game"), "The running game keeps its mode.");
+        engine.ResetState();
+        CollectionAssert.AreEqual(new[] { "Night", "Light" }, Applied(new TimeOnly(23, 0)));
+    }
+
     // ── CliCommandParser Tests ───────────────────────────────────────────────
 
     [TestMethod]
