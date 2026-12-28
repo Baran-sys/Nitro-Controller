@@ -748,6 +748,8 @@ namespace NitroController.Frontend.Views
             {
                 StoreCpuBoost(vm);
                 byte boostMode = ModeIndexToByte(_selectedModeIndex);
+                // Before saving: the saved switches say what is still active in the hardware.
+                bool released = await vm.ReleaseTuningAsync(boostMode);
                 if (syncAll)
                 {
                     Draft.ApplyCpuLimits = false;
@@ -755,12 +757,15 @@ namespace NitroController.Frontend.Views
                     Draft.ApplyGpuClockOffsets = false;
                     Draft.ApplyGpuClockLock = false;
                     SyncDraftToAllModes(vm, persist);
+                    if (persist)
+                        NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.Tuning.ApplyProchotOffset = false);
                 }
                 else if (persist)
                 {
                     NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg =>
                     {
                         cfg.General.SyncAllTuningModes = false;
+                        cfg.Tuning.ApplyProchotOffset = false;
                         var p = boostMode switch
                         {
                             0 => cfg.Tuning.Quiet,
@@ -776,10 +781,11 @@ namespace NitroController.Frontend.Views
                         p.ApplyGpuLimits = false;
                         p.ApplyGpuClockOffsets = false;
                         p.ApplyGpuClockLock = false;
+                        p.GpuThermalTargetCelsius = null;
                     });
                     _drafts.MarkSaved(_selectedModeIndex);
                 }
-                bool boostOk = vm.ActivePowerMode != boostMode || await vm.ApplyCpuBoostForModeAsync(boostMode);
+                bool boostOk = (vm.ActivePowerMode != boostMode || await vm.ApplyCpuBoostForModeAsync(boostMode)) && released;
                 SetVerificationText(
                     boostOk
                         ? Services.LocalizationService.Translate("Applied and read back successfully.")
