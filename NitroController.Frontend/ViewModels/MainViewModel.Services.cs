@@ -274,6 +274,7 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [ObservableProperty] private bool _isRunOnStartupEnabled = false;
+        [ObservableProperty] private string _bootLightingNote = string.Empty;
         [ObservableProperty] private bool _isBootSoundEnabled = false;
         [ObservableProperty] private bool _isTrayIconDisabled = false;
         [ObservableProperty] private bool _isFanDiagnosticsLogEnabled = false;
@@ -688,7 +689,11 @@ namespace NitroController.Frontend.ViewModels
                 int revision = _startupPreferenceRevision;
                 var read = StartupPreferenceReader ?? StartupTaskService.ReconcileExistingTask;
                 bool enabled = await Task.Run(read);
-                if (!_disposed && revision == _startupPreferenceRevision) IsRunOnStartupEnabled = enabled;
+                if (!_disposed && revision == _startupPreferenceRevision)
+                {
+                    IsRunOnStartupEnabled = enabled;
+                    BootLightingNote = UiText.BootLightingNote(enabled, StartupTaskService.BootLightingState);
+                }
             }
             catch (Exception ex) { AppLogger.Error($"Startup preference read failed: {ex}"); }
             finally
@@ -916,6 +921,7 @@ namespace NitroController.Frontend.ViewModels
                 });
                 if (_disposed) return;
                 IsRunOnStartupEnabled = result.enabled;
+                BootLightingNote = UiText.BootLightingNote(result.enabled, StartupTaskService.BootLightingState);
                 bool success = result.success && result.enabled == enable;
                 if (success)
                 {

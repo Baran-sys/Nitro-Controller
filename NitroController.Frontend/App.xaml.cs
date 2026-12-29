@@ -240,6 +240,7 @@ namespace NitroController.Frontend
         protected override void OnStartup(StartupEventArgs e)
         {
             if (SkipStartupForTests) return;
+            Services.DataFolderSetup.UseSharedFolder();
             try { StartApplication(e); }
             catch (Exception ex)
             {
@@ -248,10 +249,26 @@ namespace NitroController.Frontend
             }
         }
 
+        /// <summary>
+        /// When the lighting is written, counted from the first write. The keyboard controller can appear late and
+        /// can be reset to its factory red while Windows is still starting, so two early writes were not enough.
+        /// </summary>
+        internal static readonly int[] BootLightingPassesMs = [0, 2_500, 5_000, 10_000, 20_000, 35_000, 50_000];
+
+        /// <summary>The app of a signed-in user looks after the lighting itself. This task runs in session 0.</summary>
+        private static bool IsAppRunningForAUser()
+        {
+            var processes = System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Environment.ProcessPath) ?? "NitroController");
+            try { return processes.Any(p => p.Id != Environment.ProcessId && p.SessionId != 0); }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); return false; }
+            finally { foreach (var process in processes) process.Dispose(); }
+        }
+
         private static void ApplyBootLightingHeadless()
         {
             try
             {
+                AppLogger.Log($"[BootLighting] Started {Environment.TickCount64 / 1000}s after Windows.");
                 var cfg = NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent();
                 var keyboard = cfg.Lighting.Keyboard;
                 var cover = cfg.Lighting.Cover;
@@ -264,6 +281,14 @@ namespace NitroController.Frontend
                     if (wmi.IsEnekRgbAvailable || wmi.OemLighting.HasKeyboard || wmi.GetWmiObject() != null)
                         break;
                     System.Threading.Thread.Sleep(400);
+                }
+
+                // Until sign-in the firmware runs the fans, by the rules of the power mode it is in. The saved mode
+                // makes them as quiet as chosen; its own heat protection stays in charge, nothing is written to the fans.
+                if (!IsAppRunningForAUser())
+                {
+                    byte mode = cfg.Session.ActivePowerMode;
+                    AppLogger.Log($"[BootLighting] Power mode 0x{mode:X2} applied: {wmi.SetPowerMode(mode)}.");
                 }
 
                 byte appliedBrightness = 0;
@@ -316,13 +341,20 @@ namespace NitroController.Frontend
                     }
                 }
 
-                // Pass 1: apply immediately as soon as WMI/HID is up.
-                ApplyOnce();
-                // Pass 2: reinforce after 2.5s to override any late Windows ACPI/HID init reset to default Nitro Red.
-                System.Threading.Thread.Sleep(2500);
-                ApplyOnce();
-
-                AppLogger.Log($"[BootLighting] Applied pre-logon lighting with 2-pass verification (effect={keyboard.EffectTag}, brightness={appliedBrightness}%, wait={sw.ElapsedMilliseconds}ms).");
+                long firstPass = sw.ElapsedMilliseconds;
+                for (int pass = 0; pass < BootLightingPassesMs.Length; pass++)
+                {
+                    long wait = firstPass + BootLightingPassesMs[pass] - sw.ElapsedMilliseconds;
+                    if (wait > 0) System.Threading.Thread.Sleep((int)wait);
+                    if (pass > 0 && IsAppRunningForAUser())
+                    {
+                        AppLogger.Log($"[BootLighting] A user signed in and the app took over after {pass} writes.");
+                        break;
+                    }
+                    ApplyOnce();
+                    AppLogger.Log($"[BootLighting] Write {pass + 1} at {Environment.TickCount64 / 1000}s after Windows " +
+                        $"(effect={keyboard.EffectTag}, brightness={appliedBrightness}%, keyboard controller={wmi.IsEnekRgbAvailable}).");
+                }
             }
             catch (Exception ex)
             {

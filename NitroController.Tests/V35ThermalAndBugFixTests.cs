@@ -316,6 +316,14 @@ public class V35ThermalAndBugFixTests
 
         Assert.AreEqual("S-1-5-18", doc.Root!.Element(ns + "Principals")!.Element(ns + "Principal")!.Element(ns + "UserId")!.Value);
         Assert.IsNotNull(doc.Root.Element(ns + "Triggers")!.Element(ns + "BootTrigger"));
+        // The task must not be stopped before its last write; waiting for the hardware takes up to 10 s.
+        var limit = System.Xml.XmlConvert.ToTimeSpan(doc.Root.Element(ns + "Settings")!.Element(ns + "ExecutionTimeLimit")!.Value);
+        Assert.IsGreaterThan(10_000 + NitroController.Frontend.App.BootLightingPassesMs[^1] + 30_000, limit.TotalMilliseconds);
+        Assert.IsTrue(AppLogger.ShouldPersist("[BootLighting] Started 12s after Windows."));
+        // Fast Startup only: other resumes leave the app running, and it restores the lighting itself.
+        var query = XDocument.Parse(doc.Root.Element(ns + "Triggers")!.Element(ns + "EventTrigger")!.Element(ns + "Subscription")!.Value);
+        Assert.AreEqual(StartupTaskService.FastStartupEventFilter, query.Root!.Element("Query")!.Element("Select")!.Value);
+        Assert.Contains("[@Name='BootType']=1", StartupTaskService.FastStartupEventFilter);
         var exec = doc.Root.Element(ns + "Actions")!.Element(ns + "Exec")!;
         Assert.AreEqual(Path.Combine(Environment.SystemDirectory, "cmd.exe"), exec.Element(ns + "Command")!.Value);
         Assert.AreEqual(BootRuntimeCache.BuildCommandLine(@"C:\Program Files\NitroController\NitroController.exe", "--apply-lighting"),
