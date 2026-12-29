@@ -81,6 +81,18 @@
                                                       IsEnabled="{Binding CanChangeRunOnStartup}"
                                                       IsChecked="{Binding IsRunOnStartupEnabled, Mode=TwoWay}"
                                                       Command="{Binding ToggleRunOnStartupCommand}"/>
+                            <TextBlock Text="{Binding BootLightingNote, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="12,0,12,6"
+                                       FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding BootLightingNote}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
 
                             <controls:SettingDropdownRow x:Name="LanguageSelector"
                                                          Title="Language"
