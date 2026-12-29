@@ -34,6 +34,8 @@ public class InstallerTests
     {
         string script = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "installer", "NitroController.iss"));
         string id = InstalledVersionEntry.KeyPath[(InstalledVersionEntry.KeyPath.LastIndexOf('\\') + 1)..^"_is1".Length];
-        StringAssert.Contains(script, "AppId={" + id); // Inno Setup writes a literal brace as two.
+        StringAssert.Contains(script, "#define MyAppGuid \"" + id.Trim('{', '}') + "\"");
+        StringAssert.Contains(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "packaging", "winget", "new-manifest.ps1")),
+            $"ProductCode: '{id}_is1'");
     }
 }

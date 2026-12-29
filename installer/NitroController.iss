@@ -7,13 +7,15 @@
 #define MyAppPublisher "Baran-sys"
 #define MyAppURL "https://github.com/Baran-sys/Nitro-Controller"
 #define MyAppExeName "NitroController.exe"
+#define MyAppMutex "PreySenseApp_Unique_System_Mutex_999"
+#define MyAppGuid "8D6B5F7A-9C3E-4A21-A01E-77F5C1E90A4B"
 ; Another exe can be packed with: ISCC /DSourceExe=C:\path\NitroController.exe
 #ifndef SourceExe
   #define SourceExe "..\dist\NitroController.exe"
 #endif
 
 [Setup]
-AppId={{8D6B5F7A-9C3E-4A21-A01E-77F5C1E90A4B}
+AppId={{{#MyAppGuid}}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 ; Without the version, which an update from inside the app would leave outdated in the name.
@@ -35,7 +37,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
 ; Held by the running app: its exe can be neither replaced nor removed until it is closed.
-AppMutex=PreySenseApp_Unique_System_Mutex_999
+AppMutex={#MyAppMutex}
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -74,3 +76,56 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Nitro-Controller B
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""Nitro-Controller Fan Guard"""; Flags: runhidden; RunOnceId: "RemoveFanGuardTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""PreySense"""; Flags: runhidden; RunOnceId: "RemoveOldMainTask"
 Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /F /TN ""PreySenseBootLighting"""; Flags: runhidden; RunOnceId: "RemoveOldBootLightingTask"
+
+; A silent update, as winget runs it, cannot ask for the app to be closed. The app gives the fans back when it closes itself.
+[Code]
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#MyAppGuid}}_is1';
+
+var
+  ClosedExe: String;
+
+function IsFree(const Path: String): Boolean;
+var
+  Stream: TFileStream;
+begin
+  Result := False;
+  try
+    Stream := TFileStream.Create(Path, fmOpenReadWrite or fmShareExclusive);
+    Stream.Free;
+    Result := True;
+  except
+  end;
+end;
+
+function InitializeSetup: Boolean;
+var
+  Folder, Exe: String;
+  Code, Tries: Integer;
+begin
+  Result := True;
+  if not WizardSilent or not CheckForMutexes('{#MyAppMutex}') then Exit;
+  if not RegQueryStringValue(HKA, UninstallKey, 'InstallLocation', Folder) then Exit;
+  Exe := AddBackslash(Folder) + '{#MyAppExeName}';
+  if not FileExists(Exe) or not Exec(Exe, '--exit', '', SW_HIDE, ewNoWait, Code) then Exit;
+  for Tries := 1 to 60 do
+  begin
+    if not CheckForMutexes('{#MyAppMutex}') and IsFree(Exe) then
+    begin
+      Log('The running app closed itself.');
+      ClosedExe := Exe;
+      Exit;
+    end;
+    Sleep(500);
+  end;
+end;
+
+{ Also after a failed setup: whoever had the app running gets it back. }
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if ClosedExe = '' then Exit;
+  if not Exec(ExpandConstant('{sys}\schtasks.exe'), '/Run /TN "{#MyAppName}"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Exec(ClosedExe, '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
