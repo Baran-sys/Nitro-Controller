@@ -139,6 +139,19 @@ public class FeatureSupportTests
     });
 
     [TestMethod]
+    public void NvidiaGpuListedLate_IsOfferedAfterAll() => WithSettings(() =>
+    {
+        var vm = Create(OtherModel, new AwakeWithDds());
+        vm.IsFirmwareGpuMuxSupported = true;
+        vm.ApplyStartupGpuState(false, igpuOnly: null, dds: null, ddsUnsupported: true, integratedDisplay: true);
+        Assert.IsFalse(vm.CanUseIgpuOnly || vm.CanUseHybridGpu);
+
+        _ = vm.SearchGpuModeAtStartupAsync(TimeSpan.FromMilliseconds(5), maxChecks: 3);
+        PumpUntil(() => vm.CanUseHybridGpu);
+        Assert.IsTrue(vm.CanUseIgpuOnly && vm.CanUseHybridGpu);
+    });
+
+    [TestMethod]
     public async Task FirmwareMux_IsReadAgainAfterARefusedRead()
     {
         var hardware = new LateMux();

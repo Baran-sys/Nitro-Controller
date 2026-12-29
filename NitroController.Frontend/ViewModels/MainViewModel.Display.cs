@@ -387,7 +387,7 @@ namespace NitroController.Frontend.ViewModels
             if (result.nvidiaDisabled.HasValue)
             {
                 IsGpuIgpuOnlyActive = result.nvidiaDisabled.Value && !result.biosDiscrete;
-                _isNvidiaGpuMissing = false;
+                MarkNvidiaGpuFound();
             }
             IsFirmwareGpuMuxSupported |= result.firmwareMux;
             if (IsBiosDiscreteGpuActive)
