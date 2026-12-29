@@ -87,6 +87,10 @@ Example of an unset user profile (an excerpt; other nullable fields are left out
 }
 ```
 
+### CPU speed limit
+
+`Tuning.CpuMaxFrequencyMhz` (1000-6000, `null` = no limit) caps the CPU frequency through the active Windows power plan while tuning is on, on battery and charger. In a game profile the same key overrides it while the game runs: `null` follows the tuning setting and `0` means no limit. A lower limit already set in Windows stays. The earlier Windows values are kept in `cpu-frequency-backup.json` next to the settings and return when the app closes, or at the next start after a crash. A value changed by hand in the meantime is left alone.
+
 ### MSI Afterburner and ThrottleStop
 
 While MSI Afterburner is running, the app does not write GPU core and memory clocks or the GPU frequency ceiling. While ThrottleStop is running, it does not write PL1, PL2, Tau or CPU boost, and Smart Boost does not lower CPU boost. Power modes, fans and lighting keep working. The tuning window says who manages what. Two switches in `General` change this:

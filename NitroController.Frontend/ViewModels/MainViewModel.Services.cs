@@ -829,6 +829,9 @@ namespace NitroController.Frontend.ViewModels
                     // Before anything is restored, so an imported Safe Mode closes the drivers first.
                     bool safeModeApplied = ApplyImportedSafeMode();
                     await RestoreSessionSettingsAsync("import");
+                    OnPropertyChanged(nameof(CpuSpeedLimitNames));
+                    OnPropertyChanged(nameof(CpuSpeedLimitIndex));
+                    await ApplyCpuFrequencyCapAsync();
                     DiagnosticMessage = safeModeApplied
                         ? tuningStaysOff
                             ? "Settings imported. Tuning stays off; check the limits before you turn it on."

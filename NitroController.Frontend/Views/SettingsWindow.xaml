@@ -579,6 +579,10 @@
                             <TextBlock Text="{Binding DebloaterStatusText, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="12,0,12,6"
                                        FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
 
+                            <controls:SettingSwitchRow Title="High Temperature Warning"
+                                                      ToolTip="Show a notification when the CPU stays at 95°C or higher for 30 seconds, at most once every 10 minutes."
+                                                      IsChecked="{Binding IsHeatWarningEnabled, Mode=TwoWay}"/>
+
                             <controls:SettingSwitchRow Title="Adaptive Idle Polling" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Use 1s polling while open, 3s when hidden, and 5s when hidden and cool/stable below 70°C."
                                                       IsChecked="{Binding IsAdaptiveIdlePollingEnabled, Mode=TwoWay}"/>

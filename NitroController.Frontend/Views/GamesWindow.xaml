@@ -123,6 +123,10 @@
                                 <controls:SettingDropdownRow Title="CPU Boost" DropdownMinWidth="220"
                                     ItemsSource="{Binding GameCpuBoostNames}"
                                     SelectedIndex="{Binding SelectedGameProfile.CpuBoostMode, TargetNullValue=1, Mode=TwoWay}"/>
+                                <controls:SettingDropdownRow x:Name="GameCpuSpeedLimit" Title="CPU Speed Limit" DropdownMinWidth="220"
+                                    ToolTip="Used while this game runs. Default follows the tuning window."
+                                    ItemsSource="{Binding GameCpuSpeedLimitNames}"
+                                    SelectedIndex="{Binding SelectedGameCpuSpeedLimitIndex, Mode=TwoWay}"/>
                             </StackPanel>
                         </Border>
                         <controls:AdvancedOnly>

@@ -126,6 +126,12 @@
           "title": "Manage CPU Limits With ThrottleStop",
           "description": "Keep writing CPU limits and Turbo while ThrottleStop is running. Off leaves them to it."
         },
+        "HeatWarningEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "High Temperature Warning",
+          "description": "Notify when the CPU stays at 95 degrees Celsius or higher for 30 seconds."
+        },
         "KeepAwakeEnabled": {
           "type": "boolean",
           "default": false,
@@ -458,6 +464,16 @@
           "description": "Include the global PROCHOT offset when applying tuning. False leaves it untouched.",
           "title": "Apply PROCHOT Offset",
           "default": false
+        },
+        "CpuMaxFrequencyMhz": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1000,
+          "maximum": 6000,
+          "title": "CPU Speed Limit (MHz)",
+          "description": "Highest CPU frequency while tuning is on. Null means no limit."
         },
         "ProchotOffsetCelsius": {
           "type": [
@@ -1954,6 +1970,16 @@
           "type": "boolean",
           "default": false,
           "title": "Apply CPU Boost"
+        },
+        "CpuMaxFrequencyMhz": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 6000,
+          "title": "CPU Speed Limit (MHz)",
+          "description": "Null follows the tuning setting, 0 means no limit."
         },
         "CpuBoostMode": {
           "type": [

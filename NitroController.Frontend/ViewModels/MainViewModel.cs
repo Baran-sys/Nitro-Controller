@@ -398,6 +398,7 @@ namespace NitroController.Frontend.ViewModels
             _ = InitializeTuningAndSessionAsync();
             SmartBoost.SetBaseMode(CpuBoostMode);
             TelemetryCoordinator.SnapshotAvailable += OnSmartBoostTelemetry;
+            TelemetryCoordinator.SnapshotAvailable += OnHeatWarningTelemetry;
             UpdateSmartBoostDemand();
             if (_hw is MockHardwareService)
                 InitializeMockHardwareDiscovery();
@@ -648,6 +649,9 @@ namespace NitroController.Frontend.ViewModels
             DrainAndDisposeModeSwitchGate();
             _applicationReady.TrySetResult();
             TelemetryCoordinator.SnapshotAvailable -= OnSmartBoostTelemetry;
+            TelemetryCoordinator.SnapshotAvailable -= OnHeatWarningTelemetry;
+            UpdateHeatWarningDemand();
+            ReleaseCpuFrequencyCap();
             TelemetryCoordinator.SetDemand(TelemetryDemand.SmartBoost, false);
             SmartBoost.Reset();
             DisposeFanTelemetry();

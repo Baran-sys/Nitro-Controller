@@ -111,6 +111,9 @@ namespace NitroController.Core.Configuration
         /// <summary>Slow down background polling from 1s to 3s when UI is hidden and temperatures are cool/stable.</summary>
         public bool AdaptiveIdlePolling { get; set; } = true;
 
+        /// <summary>Notify when the CPU stays at 95°C or higher for 30 seconds.</summary>
+        public bool HeatWarningEnabled { get; set; } = true;
+
         /// <summary>Keep system and display awake while toggled on.</summary>
         public bool KeepAwakeEnabled { get; set; } = false;
 
@@ -236,6 +239,9 @@ namespace NitroController.Core.Configuration
 
         /// <summary>Optional per-mode Windows Power Mode overlay override: null = Auto, 0 = Best Power Efficiency, 1 = Balanced, 2 = Best Performance.</summary>
         public int? WindowsPowerModeOverride { get; set; }
+
+        /// <summary>Highest CPU frequency in MHz (1000-6000) while tuning is on; null = no limit.</summary>
+        public int? CpuMaxFrequencyMhz { get; set; }
 
         [JsonPropertyOrder(0)]
         public bool ApplyProchotOffset { get; set; }

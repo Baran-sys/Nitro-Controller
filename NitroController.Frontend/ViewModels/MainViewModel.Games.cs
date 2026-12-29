@@ -147,6 +147,8 @@ public partial class MainViewModel
     partial void OnSelectedGameProfileChanged(GameProfile? value)
     {
         OnPropertyChanged(nameof(HasSelectedGameProfile));
+        OnPropertyChanged(nameof(GameCpuSpeedLimitNames));
+        OnPropertyChanged(nameof(SelectedGameCpuSpeedLimitIndex));
         if (value == null)
         {
             SelectedGameModeName = "";

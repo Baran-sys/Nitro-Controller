@@ -120,6 +120,7 @@ namespace NitroController.Frontend
                 // This also ends fan control for good, so no later tick can take the fans back.
                 try { fansReleased = vm.ReleaseFansForExit(); }
                 catch (Exception ex) { fansReleased = false; AppLogger.Error($"Fan release at exit failed: {ex.Message}"); }
+                try { vm.ReleaseCpuFrequencyCap(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { vm.SmartBoost?.Reset(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             }
 

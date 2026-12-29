@@ -10,6 +10,7 @@ internal static partial class UiText
         AddPawnIoSetup();
         AddStartupSafety();
         AddExternalTuning();
+        AddCpuSpeedAndHeat();
         AddPhase2Localization();
         AddV360Localization();
         AddCompetitiveFeaturesLocalization();

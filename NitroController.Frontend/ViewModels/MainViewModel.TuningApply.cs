@@ -271,7 +271,11 @@ public partial class MainViewModel
 
     partial void OnIsHardwareTuningEnabledChanged(bool value)
     {
-        if (_updatingTuningEnabled) return;
+        if (_updatingTuningEnabled)
+        {
+            if (value) _ = ApplyCpuFrequencyCapAsync();
+            return;
+        }
         if (!value)
         {
             try
@@ -283,6 +287,9 @@ public partial class MainViewModel
             ResetAllTuningEditorsToFactory();
             SyncSmartBoostEffectiveState();
             DiagnosticMessage = "Tuning disabled.";
+            OnPropertyChanged(nameof(CpuSpeedLimitNames));
+            OnPropertyChanged(nameof(CpuSpeedLimitIndex));
+            _ = ApplyCpuFrequencyCapAsync();
             _ = RestoreStaticCpuLimitsAfterDisableAsync();
             return;
         }
@@ -316,6 +323,7 @@ public partial class MainViewModel
                 profile.GpuClockLockWatts = null;
                 profile.GpuFrequencyCeilingMhz = null;
             }
+            cfg.Tuning.CpuMaxFrequencyMhz = null;
             cfg.Tuning.ProchotOffsetCelsius = null;
             cfg.Tuning.ApplyProchotOffset = false;
         });
