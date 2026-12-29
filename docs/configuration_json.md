@@ -1,6 +1,10 @@
 # Nitro-Controller settings (`nitro-controller.json`)
 
-`ConfigurationService` first looks for `nitro-controller.json` next to the executable, then in the current working directory. If neither exists, a new file is created in the working directory, or next to the executable when the working directory is inside the Windows folder. A `preysense.json` left by an older version is copied to `nitro-controller.json`; the old file stays where it is. The file stores typed settings, custom tuning values and captured factory defaults. Current application preferences use this JSON store rather than Nitro-Controller registry keys. Windows-owned state remains separate: Run on Startup is a scheduled task, and display/driver/service integrations still access operating-system settings. This file is not an export of that Windows state.
+Settings and logs are in `C:\ProgramData\Nitro-Controller`, wherever the app is started from, so the lighting task that runs before sign-in finds the same file. Everyone can read the folder; changing a file by hand needs administrator rights, because that task runs as SYSTEM. A folder of that name that other programs could change is renamed and replaced. If the folder cannot be prepared, the files stay next to the executable and the log says why.
+
+If the folder has no `nitro-controller.json` yet, the one next to the executable (up to 3.7.3) or a `preysense.json` (up to 3.6.4) is copied there. The old file stays where it is for going back to an older version, but later changes to it have no effect. Old logs are not moved.
+
+The file stores typed settings, custom tuning values and captured factory defaults. Current application preferences use this JSON store rather than Nitro-Controller registry keys. Windows-owned state remains separate: Run on Startup is a scheduled task, and display/driver/service integrations still access operating-system settings. This file is not an export of that Windows state.
 
 ## Format and compatibility
 
@@ -10,7 +14,7 @@ Saved files use two-space indentation, stable section/property ordering and cons
 
 Current serialized names are `CpuTurboTimeLimitSeconds`, `GpuPowerOffsetWatts`, `GpuNominalPowerWatts`, `BackgroundOpacityPercent` and `TextOpacityPercent`. These names describe time, offsets and opacity directly. Old spellings are not imported or renamed.
 
-Writes go through a temporary file in the same directory and replace/move into place only after validation. Malformed JSON and invalid or unsupported settings report errors; the service does not search AppData for another settings file. If the file is damaged, the app offers to start with default settings and keeps the damaged file next to it as `nitro-controller.damaged-<date>.json`. There are no automatic `.bak` files. Back up a file yourself before manual edits, or use the export and import buttons in Settings. Editing the file does not directly invoke hardware writes; the app loads settings at startup or explicit reload.
+Writes go through a temporary file in the same directory and replace/move into place only after validation. Malformed JSON and invalid or unsupported settings report errors; the service does not search other folders for another settings file. If the file is damaged, the app offers to start with default settings and keeps the damaged file next to it as `nitro-controller.damaged-<date>.json`. There are no automatic `.bak` files. Back up a file yourself before manual edits, or use the export and import buttons in Settings. Editing the file does not directly invoke hardware writes; the app loads settings at startup or explicit reload.
 Identical saves leave the file untouched. Before skipping a write, the service checks its existing contents, so deleting or externally editing the file does not cause an explicit save to be silently ignored. Validation and caller-object isolation still apply.
 
 

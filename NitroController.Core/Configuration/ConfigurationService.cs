@@ -7,7 +7,7 @@ namespace NitroController.Core.Configuration
 {
     /// <summary>
     /// Thread-safe configuration service providing typed access, atomic saves,
-    /// validation, and isolated file storage strictly in `nitro-controller.json` in the current working directory.
+    /// validation, and isolated file storage strictly in `nitro-controller.json` in <see cref="DataFolder"/>.
     /// </summary>
     public sealed class ConfigurationService
     {
@@ -41,7 +41,15 @@ namespace NitroController.Core.Configuration
         private static string ResolveConfigPath(string? customPath)
         {
             if (!string.IsNullOrWhiteSpace(customPath)) return customPath;
+            if (DataFolder.Current is not { } folder) return PathNextToTheApp();
 
+            string path = Path.Combine(folder, ConfigFileName);
+            // Older versions kept the file next to the exe. It is copied once and stays there for going back.
+            return File.Exists(path) ? path : LegacyFiles.Adopt(path, PathNextToTheApp());
+        }
+
+        private static string PathNextToTheApp()
+        {
             string baseDirConfig = Path.Combine(AppContext.BaseDirectory, ConfigFileName);
             string baseDirLegacy = Path.Combine(AppContext.BaseDirectory, LegacyFiles.ConfigFileName);
             if (File.Exists(baseDirConfig) || File.Exists(baseDirLegacy))

@@ -235,6 +235,7 @@ namespace NitroController.Frontend
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            Services.DataFolderSetup.UseSharedFolder();
             try { StartApplication(e); }
             catch (Exception ex)
             {
