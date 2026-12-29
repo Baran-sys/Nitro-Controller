@@ -47,6 +47,8 @@ internal static partial class UiText
         AddAll(LeaveToToolEn, tr: "{0} yönetsin", zh: "交给 {0} 管理", hi: "{0} को संभालने दें", es: "Dejarlo a {0}", fr: "Laisser {0} gérer");
         AddAll(ManageHereAnywayEn, tr: "Yine de buradan yönet", zh: "仍在此处管理", hi: "फिर भी यहीं से संभालें", es: "Gestionar aquí de todos modos", fr: "Gérer ici quand même");
         AddAll(ApplyNowEn, tr: "Şimdi uygula", zh: "立即应用", hi: "अभी लागू करें", es: "Aplicar ahora", fr: "Appliquer maintenant");
+        AddAll("Saved settings applied.", tr: "Kayıtlı ayarlar uygulandı.", zh: "已应用保存的设置。", hi: "सहेजी गई सेटिंग लागू हुईं।",
+            es: "Se aplicaron los ajustes guardados.", fr: "Réglages enregistrés appliqués.");
         AddAll(CurrentGpuClocksEn,
             tr: "Şu an: çekirdek {0} MHz, bellek {1} MHz",
             zh: "当前：核心 {0} MHz，显存 {1} MHz",

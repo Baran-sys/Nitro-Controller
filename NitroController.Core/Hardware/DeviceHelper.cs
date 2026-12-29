@@ -543,12 +543,6 @@ namespace NitroController.Helpers
             return false;
         }
 
-        /// <summary>
-        /// Returns true when Windows reports the matching display adapter as
-        /// disabled in its PnP configuration. This distinguishes true iGPU-only
-        /// mode from normal Optimus/Hybrid mode, where the NVIDIA adapter remains
-        /// enabled but may be idle.
-        /// </summary>
         /// <summary>Hardware id and driver version of a GPU, read from Windows without waking it; null when unknown.</summary>
         public static string? GetDisplayDriverId(string hardwareIdSubstring)
         {
@@ -567,6 +561,12 @@ namespace NitroController.Helpers
             return null;
         }
 
+        /// <summary>
+        /// Returns true when Windows reports the matching display adapter as
+        /// disabled in its PnP configuration. This distinguishes true iGPU-only
+        /// mode from normal Optimus/Hybrid mode, where the NVIDIA adapter remains
+        /// enabled but may be idle.
+        /// </summary>
         public static bool? IsDisplayDeviceDisabled(string hardwareIdSubstring)
         {
             try

@@ -95,7 +95,11 @@ public sealed class PowerPlanOverride(IPowerPlanValues plan, string backupPath, 
     private void SaveBackup(PowerPlanBackup backup)
     {
         string temporary = backupPath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(backup));
+        using (var file = File.Create(temporary))
+        {
+            JsonSerializer.Serialize(file, backup);
+            file.Flush(flushToDisk: true); // A power cut must not leave the change without its backup.
+        }
         File.Move(temporary, backupPath, overwrite: true);
     }
 }

@@ -63,6 +63,7 @@ public partial class MainViewModel
 
     public bool ApplyCpuBoostForMode(byte mode)
     {
+        _ = FollowPowerPlanAsync();
         if (!IsModeCpuBoostTuningEnabled) return true;
         int boost = CpuBoostModeForMode(mode);
         CpuBoostMode = boost;
@@ -79,6 +80,7 @@ public partial class MainViewModel
 
     public async System.Threading.Tasks.Task<bool> ApplyCpuBoostForModeAsync(byte mode)
     {
+        await FollowPowerPlanAsync();
         if (!IsModeCpuBoostTuningEnabled) return true;
         int boost = CpuBoostModeForMode(mode);
         CpuBoostMode = boost;

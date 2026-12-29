@@ -276,6 +276,7 @@ namespace NitroController.Frontend.ViewModels
                     _ = Task.Run(() =>
                     {
                         try { WindowsPowerPolicy.TryApplyPowerSchemeForMode(editedMode); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                        _ = FollowPowerPlanAsync();
                     });
                 }
             }

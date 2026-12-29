@@ -137,6 +137,12 @@ public partial class MainViewModel
         }
     });
 
+    /// <summary>
+    /// On some laptops a mode change selects another Windows power plan. The cap and the battery cores move to the
+    /// new plan and the earlier one gets its own values back. Without such a change nothing is written.
+    /// </summary>
+    internal Task FollowPowerPlanAsync() => Task.WhenAll(ApplyCpuFrequencyCapAsync(), ApplyBatteryCoresAsync());
+
     internal Task SetGameCpuFrequencyAsync(int? mhz)
     {
         _gameCpuMaxFrequencyMhz = mhz;

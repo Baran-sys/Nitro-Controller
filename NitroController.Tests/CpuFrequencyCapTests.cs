@@ -169,7 +169,7 @@ public class CpuFrequencyCapTests
         Assert.IsFalse(NitroController.Frontend.Views.WelcomeWindow.IsNeeded(new() { LastVerifiedHardwareFingerprint = "an update" }));
     }
 
-    private sealed class FakePolicy : IPowerPlanValues
+    internal sealed class FakePolicy : IPowerPlanValues
     {
         public Guid Active { get; set; } = Guid.NewGuid();
         public Dictionary<Guid, uint[]> Values { get; } = [];
