@@ -258,9 +258,11 @@ public sealed class SimpleSettingsTests
             LocalizationService.SetLanguage("tr-TR", persist: false);
             window.UpdateLayout();
             LocalizationService.LocalizeWindow(window);
+            ((NitroController.Frontend.ViewModels.MainViewModel)window.DataContext).RefreshLocalizedText();
             FrameworkElement element = find(window);
             Assert.IsTrue(element.IsVisible);
             Assert.IsFalse(element.IsEnabled);
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
             string reason = FeatureSupport.GetReason(element) ?? FeatureSupport.DefaultReason;
             Assert.AreEqual(LocalizationService.Translate(reason), element.ToolTip);
             Assert.AreNotEqual(reason, element.ToolTip, "The reason must be translated.");
@@ -268,6 +270,39 @@ public sealed class SimpleSettingsTests
         }
         finally { window.Close(); }
     }
+
+    [TestMethod]
+    public void TranslatedDropdowns_KeepTheirChoiceWhenTheLanguageChanges() => RunIsolated(nameof(TranslatedDropdowns_KeepTheirChoiceWhenTheLanguageChanges), () =>
+    {
+        AdvancedSettings.Current.Show = true;
+        var vm = new NitroController.Frontend.ViewModels.MainViewModel(new MockHardwareService());
+        LocalizationService.SetLanguage("en-US", persist: false);
+        var settings = new SettingsWindow { DataContext = vm, Left = -3000, Top = -3000, ShowInTaskbar = false };
+        var tuning = new ModeSettingsWindow { DataContext = vm, Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            settings.Show();
+            tuning.Show();
+            var cores = Rows<SettingDropdownRow>((DependencyObject)settings.Content).Single(row => row.ItemsSource is not null
+                && row.ItemsSource.Cast<object>().Contains(UiText.CoresPreferEn));
+            var speed = (SettingDropdownRow)tuning.FindName("DropdownCpuSpeedLimit");
+            static bool Shown(SettingDropdownRow row) => Equals(((ComboBox)row.FindName("InnerComboBox")).SelectionBoxItem, row.ItemsSource.Cast<object>().First());
+            foreach (string language in new[] { "tr-TR", "fr-FR" })
+            {
+                LocalizationService.SetLanguage(language, persist: false);
+                LocalizationService.LocalizeWindow(settings);
+                LocalizationService.LocalizeWindow(tuning);
+                vm.RefreshLocalizedText();
+                Assert.IsTrue(PumpUntil(() => Shown(cores) && Shown(speed)), "The choice was lost.");
+                foreach (var row in new[] { cores, speed })
+                    Assert.AreEqual(row.ItemsSource.Cast<object>().First(), ((ComboBox)row.FindName("InnerComboBox")).SelectionBoxItem, language);
+                Snapshot(tuning, "speed-" + language);
+                Assert.AreEqual(LocalizationService.Translate(UiText.CoresPreferEn), cores.ItemsSource.Cast<object>().ElementAt(1));
+                Assert.AreEqual(LocalizationService.Translate(UiText.NoLimitEn), speed.ItemsSource.Cast<object>().First());
+            }
+        }
+        finally { tuning.Close(); settings.Close(); }
+    });
 
     [TestMethod]
     public void ToolWindows_OpenRightAfterEachOther_WithoutFreezing() => RunIsolated(nameof(ToolWindows_OpenRightAfterEachOther_WithoutFreezing), () =>

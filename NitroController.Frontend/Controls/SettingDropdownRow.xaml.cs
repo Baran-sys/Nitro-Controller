@@ -112,6 +112,13 @@ namespace NitroController.Frontend.Controls
         private void InnerComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             SelectionChanged?.Invoke(this, e);
+            // A replaced list clears the box while the row keeps its valid index, which then never reaches the box again.
+            if (InnerComboBox.SelectedItem is null && GetBindingExpression(SelectedIndexProperty) is not null)
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.DataBind, () =>
+                {
+                    if (InnerComboBox.SelectedItem is null && SelectedIndex >= 0 && SelectedIndex < InnerComboBox.Items.Count)
+                        InnerComboBox.SetCurrentValue(System.Windows.Controls.Primitives.Selector.SelectedItemProperty, InnerComboBox.Items[SelectedIndex]);
+                });
         }
     }
 }

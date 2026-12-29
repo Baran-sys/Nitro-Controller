@@ -120,6 +120,7 @@ namespace NitroController.Frontend.ViewModels
             OnPropertyChanged(nameof(HybridDrainWarningText));
             OnPropertyChanged(nameof(StartupWarningBannerText));
             RefreshLocalizedSummaries();
+            RefreshLocalizedChoices();
             UpdateModeName(ActivePowerMode);
         }
 

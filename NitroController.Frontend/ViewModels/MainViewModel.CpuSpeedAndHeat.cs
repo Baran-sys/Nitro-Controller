@@ -112,6 +112,18 @@ public partial class MainViewModel
         }
     }
 
+    /// <summary>Translated lists lose their selection when they are replaced, so the index is announced after each.</summary>
+    private void RefreshLocalizedChoices()
+    {
+        OnPropertyChanged(nameof(BatteryCoreNames));
+        OnPropertyChanged(nameof(BatteryCoreIndex));
+        OnPropertyChanged(nameof(CpuSpeedLimitNames));
+        OnPropertyChanged(nameof(CpuSpeedLimitIndex));
+        OnPropertyChanged(nameof(GameCpuSpeedLimitNames));
+        OnPropertyChanged(nameof(SelectedGameCpuSpeedLimitIndex));
+        if (ConfigurationService.Instance.GetCurrent().Games?.LastSummary is { } last) LastGameSummaryText = FormatGameSummary(last);
+    }
+
     internal int? EffectiveCpuMaxFrequencyMhz =>
         !IsHardwareTuningEnabled ? null : _gameCpuMaxFrequencyMhz ?? SavedCpuMaxFrequencyMhz;
 
