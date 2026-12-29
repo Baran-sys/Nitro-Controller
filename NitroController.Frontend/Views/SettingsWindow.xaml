@@ -189,18 +189,8 @@
                             <controls:SettingActionRow Title="Battery Calibration" services:SettingsFilter.IsAdvanced="True"
                                                        ActionText="{Binding BatteryCalibrationActionText}"
                                                        ToolTip="Run Acer firmware battery gauge calibration (keeps system awake until finished; requires AC adapter)."
-                                                       Command="{Binding ToggleBatteryCalibrationCommand}">
-                                <controls:SettingActionRow.Style>
-                                    <Style TargetType="controls:SettingActionRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsBatteryCalibrationSupported}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingActionRow.Style>
-                            </controls:SettingActionRow>
+                                                       Command="{Binding ToggleBatteryCalibrationCommand}"
+                                                       controls:FeatureSupport.IsSupported="{Binding IsBatteryCalibrationSupported}"/>
 
                             <TextBlock Text="{Binding BatteryCalibrationStatusText, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="12,0,12,6"
                                        FontSize="11.5" Foreground="{DynamicResource AccentBrush}">
@@ -226,18 +216,8 @@
                                                        LostMouseCapture="UsbCharging_MouseCaptureLost"
                                                        PreviewKeyUp="UsbCharging_KeyReleased"
                                                        IsEnabled="{Binding CanChangeUsbCharging}"
-                                                       Margin="0,4,0,0">
-                                <controls:SettingSliderRow.Style>
-                                    <Style TargetType="controls:SettingSliderRow">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsUsbChargingSupported}" Value="False">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingSliderRow.Style>
-                            </controls:SettingSliderRow>
+                                                       Margin="0,4,0,0"
+                                                       controls:FeatureSupport.IsSupported="{Binding IsUsbChargingSupported}"/>
 
                             <TextBlock Text="{Binding UsbChargingStatus}" TextWrapping="Wrap" Margin="12,2,12,4"
                                        FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}">
@@ -305,30 +285,21 @@
                         <StackPanel>
                             <controls:SettingSwitchRow Title="LCD Overdrive"
                                                       ToolTip="Reduce internal LCD panel pixel response time for sharper motion on supported Acer displays."
-                                                      IsChecked="{Binding IsLcdOverdriveEnabled, Mode=TwoWay}">
-                                <controls:SettingSwitchRow.Style>
-                                    <Style TargetType="controls:SettingSwitchRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsLcdOverdriveSupported}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingSwitchRow.Style>
-                            </controls:SettingSwitchRow>
+                                                      IsChecked="{Binding IsLcdOverdriveEnabled, Mode=TwoWay}"
+                                                      controls:FeatureSupport.IsSupported="{Binding IsLcdOverdriveSupported}"/>
 
                             <controls:SettingDropdownRow Title="DTS Audio Preset"
                                                          ToolTip="Select the DTS:X Ultra / Acer TrueHarmony audio preset directly via DTS APO4."
                                                          ItemsSource="{Binding DtsPresets}"
                                                          SelectedItem="{Binding SelectedDtsPreset, Mode=TwoWay}"
-                                                         DropdownWidth="155">
+                                                         DropdownWidth="155"
+                                                         controls:FeatureSupport.IsSupported="{Binding IsDtsAvailable}">
                                 <controls:SettingDropdownRow.Style>
                                     <Style TargetType="controls:SettingDropdownRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Setter Property="Visibility" Value="Visible"/>
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsDtsAvailable}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
+                                            <DataTrigger Binding="{Binding IsDtsServiceStopped}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -369,66 +340,26 @@
                                                        Title="Lighting Settings"
                                                        ActionText="Open"
                                                        ToolTip="Configure mode-based lighting colors for keyboard and connected devices."
-                                                       Click="BtnOpenLightingModeSettings_Click">
-                                <controls:SettingActionRow.Style>
-                                    <Style TargetType="controls:SettingActionRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingActionRow.Style>
-                            </controls:SettingActionRow>
+                                                       Click="BtnOpenLightingModeSettings_Click"
+                                                       controls:FeatureSupport.IsSupported="{Binding IsRgbControlSupported}"/>
 
                             <controls:SettingSwitchRow Title="Keyboard Backlight Off"
                                                       ToolTip="Quickly turn keyboard backlight completely off without erasing your saved colors."
-                                                      IsChecked="{Binding IsKeyboardLightingOff, Mode=TwoWay}">
-                                <controls:SettingSwitchRow.Style>
-                                    <Style TargetType="controls:SettingSwitchRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingSwitchRow.Style>
-                            </controls:SettingSwitchRow>
+                                                      IsChecked="{Binding IsKeyboardLightingOff, Mode=TwoWay}"
+                                                      controls:FeatureSupport.IsSupported="{Binding IsRgbControlSupported}"/>
 
                             <controls:SettingDropdownRow Title="Battery Backlight Timeout" services:SettingsFilter.IsAdvanced="True"
                                                          ToolTip="Separate keyboard backlight idle timeout while running on battery (select Same as AC to inherit your main timeout)."
                                                          ItemsSource="{Binding BatteryBacklightTimeoutOptions}"
                                                          SelectedItem="{Binding SelectedBatteryBacklightTimeoutOption, Mode=TwoWay}"
-                                                         DropdownWidth="135">
-                                <controls:SettingDropdownRow.Style>
-                                    <Style TargetType="controls:SettingDropdownRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingDropdownRow.Style>
-                            </controls:SettingDropdownRow>
+                                                         DropdownWidth="135"
+                                                         controls:FeatureSupport.IsSupported="{Binding IsRgbControlSupported}"/>
 
                             <controls:SettingSwitchRow Title="Boot Sound"
                                                       ToolTip="Toggle Acer BIOS startup animation and boot sound on supported models."
                                                       IsChecked="{Binding IsBootSoundEnabled, Mode=OneWay}"
-                                                      Command="{Binding ToggleBootSoundCommand}">
-                                <controls:SettingSwitchRow.Style>
-                                    <Style TargetType="controls:SettingSwitchRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsBootSoundSupported}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingSwitchRow.Style>
-                            </controls:SettingSwitchRow>
+                                                      Command="{Binding ToggleBootSoundCommand}"
+                                                      controls:FeatureSupport.IsSupported="{Binding IsBootSoundSupported}"/>
                         </StackPanel>
                     </Expander>
 
@@ -503,18 +434,8 @@
 
                             <controls:SettingSwitchRow Title="Mode Change Flash" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Briefly flash the keyboard in the selected power mode's color when switching modes."
-                                                      IsChecked="{Binding IsModeFlashEnabled, Mode=TwoWay}">
-                                <controls:SettingSwitchRow.Style>
-                                    <Style TargetType="controls:SettingSwitchRow">
-                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </controls:SettingSwitchRow.Style>
-                            </controls:SettingSwitchRow>
+                                                      IsChecked="{Binding IsModeFlashEnabled, Mode=TwoWay}"
+                                                      controls:FeatureSupport.IsSupported="{Binding IsRgbControlSupported}"/>
 
                             <controls:SettingDropdownRow Title="Mode Toast Position" services:SettingsFilter.IsAdvanced="True"
                                                          ToolTip="Choose where the power mode notification toast appears on screen, or turn it off."

@@ -447,6 +447,18 @@
           "description": "0 = Integrated, 1 = Dynamic/Optimus, 2 = Discrete.",
           "title": "GPU Mode Preference",
           "default": 1
+        },
+        "AdvancedOptimusSupported": {
+          "type": ["boolean", "null"],
+          "description": "Written by the app: whether the NVIDIA driver reported Advanced Optimus support. Null = not known yet.",
+          "title": "Advanced Optimus Supported",
+          "default": null
+        },
+        "AdvancedOptimusCheckedOn": {
+          "type": ["string", "null"],
+          "description": "Written by the app: the laptop, BIOS and NVIDIA driver the answer belongs to.",
+          "title": "Advanced Optimus Checked On",
+          "default": null
         }
       },
       "title": "Session"

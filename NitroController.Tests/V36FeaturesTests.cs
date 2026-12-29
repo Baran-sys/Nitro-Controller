@@ -427,7 +427,6 @@ public class V36FeaturesTests
         Assert.IsTrue(vm.IsBalancedModeSupported);
         Assert.IsTrue(vm.IsPerformanceModeSupported);
         Assert.IsTrue(vm.IsTurboModeSupported);
-        Assert.AreEqual(4, vm.SupportedModeTileColumns);
 
         string[] expected = ["Quiet", "Balanced", "Performance", "Turbo"];
         CollectionAssert.AreEqual(expected, new System.Collections.Generic.List<string>(vm.AvailableSourceProfileNames));

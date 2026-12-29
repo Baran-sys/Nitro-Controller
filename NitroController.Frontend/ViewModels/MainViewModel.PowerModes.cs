@@ -94,20 +94,6 @@ namespace NitroController.Frontend.ViewModels
         public bool IsPerformanceModeSupported => IsPowerModeSupported(0x04);
         public bool IsTurboModeSupported => IsPowerModeSupported(0x05);
         public bool IsTurboSupported => IsTurboModeSupported;
-        public int SupportedModeTileColumns
-        {
-            get
-            {
-                int count = 0;
-                foreach (byte mode in ProfileManager.AllModes)
-                {
-                    if (IsPowerModeSupported(mode))
-                        count++;
-                }
-                return Math.Max(1, count);
-            }
-        }
-
         public bool IsEcoOrQuietActive => IsAcConnected ? IsQuietActive : (IsEcoModeSupported ? (IsEcoActive || IsQuietActive) : IsQuietActive);
         public string EcoOrQuietModeName => Services.LocalizationService.Translate((IsAcConnected || !IsEcoModeSupported) ? "Quiet" : "Eco");
         public string EcoOrQuietModeParam => (IsAcConnected || !IsEcoModeSupported) ? "0" : "6";
@@ -745,7 +731,6 @@ namespace NitroController.Frontend.ViewModels
             OnPropertyChanged(nameof(EcoOrQuietModeParam));
             OnPropertyChanged(nameof(IsTurboModeSupported));
             OnPropertyChanged(nameof(IsTurboSupported));
-            OnPropertyChanged(nameof(SupportedModeTileColumns));
             OnPropertyChanged(nameof(AvailableSourceProfileNames));
             OnPropertyChanged(nameof(SelectedAcPowerModeName));
             OnPropertyChanged(nameof(SelectedBatteryPowerModeName));

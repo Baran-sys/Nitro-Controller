@@ -198,8 +198,7 @@ public class V35ThermalAndBugFixTests
         };
         vm.ActiveGpuMuxMode = 1; // Even if WMI/DDS reports Auto (1)
 
-        Assert.IsFalse(vm.IsDgpuOnlySupported, "ANV15-41 must NEVER show dGPU Only even when ActiveGpuMuxMode=1.");
-        Assert.IsFalse(vm.ShowDgpuOnlyTile);
+        Assert.IsFalse(vm.IsDgpuOnlySupported, "ANV15-41 must NEVER offer dGPU Only even when ActiveGpuMuxMode=1.");
         Assert.IsFalse(vm.CanStageBiosDiscreteGpu(out string reason));
         Assert.Contains("hardware display MUX", reason);
     }

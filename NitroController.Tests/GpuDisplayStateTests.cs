@@ -12,52 +12,40 @@ namespace NitroController.Tests;
 public class GpuDisplayStateTests
 {
     [TestMethod]
-    public void ReturningToAutoNotifiesIgpuTileVisibility()
+    public void ReturningToAutoMakesIgpuOnlyUsableAgain()
     {
         var vm = (MainViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainViewModel));
-        vm.ActiveGpuMuxMode = 2;
-        Assert.IsFalse(vm.ShowIgpuOnlyTile);
+        vm.ActiveGpuMuxMode = 2; // Advanced Optimus / NVIDIA Only
+        Assert.IsFalse(vm.CanUseIgpuOnly);
+        Assert.IsTrue(vm.CanUseAdvancedOptimus, "The active mode is never dimmed.");
         var changes = new System.Collections.Concurrent.ConcurrentQueue<string?>();
         vm.PropertyChanged += (_, e) => changes.Enqueue(e.PropertyName);
         vm.ActiveGpuMuxMode = 1;
-        Assert.IsTrue(vm.ShowIgpuOnlyTile);
-        Assert.AreEqual(5, vm.GpuModeTileColumns);
-        CollectionAssert.Contains(changes, nameof(MainViewModel.ShowIgpuOnlyTile));
-        CollectionAssert.Contains(changes, nameof(MainViewModel.GpuModeTileColumns));
-
-        vm.ActiveGpuMuxMode = 2; // Advanced Optimus / NVIDIA Only
-        Assert.IsFalse(vm.ShowIgpuOnlyTile, "iGPU tile must hide in Advanced Optimus mode.");
-        Assert.AreEqual(4, vm.GpuModeTileColumns, "Buttons must expand to 4 columns to fit entire space in Advanced Optimus mode.");
+        Assert.IsTrue(vm.CanUseIgpuOnly);
+        CollectionAssert.Contains(changes, nameof(MainViewModel.CanUseIgpuOnly));
+        CollectionAssert.Contains(changes, nameof(MainViewModel.IgpuOnlyBlockedReason));
     }
 
     [TestMethod]
-    public void IgpuOnlyActiveHidesAdvancedOptimusAndDgpuOnly()
+    public void IgpuOnlyActiveDimsAdvancedOptimusAndDgpuOnly()
     {
         var vm = (MainViewModel)RuntimeHelpers.GetUninitializedObject(typeof(MainViewModel));
         vm.ActiveGpuMuxMode = 1; // Auto
-        Assert.IsTrue(vm.ShowIgpuOnlyTile);
-        Assert.IsTrue(vm.ShowAdvancedOptimusTile);
-        Assert.IsTrue(vm.ShowDgpuOnlyTile);
-        Assert.IsTrue(vm.ShowDdsGpuTiles);
-        Assert.AreEqual(5, vm.GpuModeTileColumns);
+        Assert.IsFalse(vm.IsDgpuOnlySupported, "Without a firmware answer the switch would be refused, so it is not offered.");
+        vm.IsFirmwareGpuMuxSupported = true;
+        Assert.IsTrue(vm.CanUseIgpuOnly && vm.CanUseHybridGpu && vm.CanUseAdvancedOptimus && vm.IsDgpuOnlySupported);
 
         var changes = new System.Collections.Concurrent.ConcurrentQueue<string?>();
         vm.PropertyChanged += (_, e) => changes.Enqueue(e.PropertyName);
 
         vm.IsGpuIgpuOnlyActive = true;
-        Assert.IsTrue(vm.ShowIgpuOnlyTile);
-        Assert.IsTrue(vm.ShowDdsGpuTiles);
-        Assert.IsFalse(vm.ShowAdvancedOptimusTile);
-        Assert.IsFalse(vm.ShowDgpuOnlyTile);
-        Assert.AreEqual(3, vm.GpuModeTileColumns); // Auto, iGPU Only, Hybrid
-        CollectionAssert.Contains(changes, nameof(MainViewModel.ShowAdvancedOptimusTile));
-        CollectionAssert.Contains(changes, nameof(MainViewModel.ShowDgpuOnlyTile));
-        CollectionAssert.Contains(changes, nameof(MainViewModel.GpuModeTileColumns));
+        Assert.IsTrue(vm.CanUseIgpuOnly && vm.CanUseHybridGpu);
+        Assert.IsFalse(vm.CanUseAdvancedOptimus || vm.IsDgpuOnlySupported);
+        CollectionAssert.Contains(changes, nameof(MainViewModel.CanUseAdvancedOptimus));
+        CollectionAssert.Contains(changes, nameof(MainViewModel.IsDgpuOnlySupported));
 
         vm.IsGpuIgpuOnlyActive = false;
-        Assert.IsTrue(vm.ShowAdvancedOptimusTile);
-        Assert.IsTrue(vm.ShowDgpuOnlyTile);
-        Assert.AreEqual(5, vm.GpuModeTileColumns);
+        Assert.IsTrue(vm.CanUseAdvancedOptimus && vm.IsDgpuOnlySupported);
     }
 
     [TestMethod]

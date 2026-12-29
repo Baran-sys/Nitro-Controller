@@ -337,14 +337,11 @@ namespace NitroController.Frontend.ViewModels
                             if (dds != null)
                                 ddsUnsupported = !dds.IsSupported;
                         }
-                        else
-                        {
-                            ddsUnsupported = true;
-                        }
                     }
                     catch (Exception ex) { AppLogger.Error($"GPU display status read failed: {ex.Message}"); }
                 }
                 bool integratedDisplay = IsIntegratedGpuDrivingDisplay();
+                bool firmwareMux = ReadFirmwareGpuMuxSupport();
 
                 System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo>? monitors = null;
                 try { monitors = ReadAttachedMonitors(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
@@ -361,7 +358,7 @@ namespace NitroController.Frontend.ViewModels
                     AppLogger.Error($"Display refresh rate read failed: {ex.Message}");
                 }
 
-                return (biosDiscrete, nvidiaDisabled, dds, ddsUnsupported, integratedDisplay, monitors, supportedRates, currentRate);
+                return (biosDiscrete, nvidiaDisabled, dds, ddsUnsupported, integratedDisplay, firmwareMux, monitors, supportedRates, currentRate);
             });
 
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -379,7 +376,7 @@ namespace NitroController.Frontend.ViewModels
         }
 
         private void ApplyDisplayAndDdsState(
-            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, bool? ddsUnsupported, bool integratedDisplay, System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo>? monitors, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
+            (bool biosDiscrete, bool? nvidiaDisabled, DdsStatus? dds, bool? ddsUnsupported, bool integratedDisplay, bool firmwareMux, System.Collections.Generic.List<NitroController.Helpers.DisplayManager.AttachedMonitorInfo>? monitors, System.Collections.Generic.List<int>? supportedRates, int currentRate) result,
             int revision)
         {
             if (_disposed || Volatile.Read(ref _gpuSwitchInProgress) != 0 ||
@@ -388,7 +385,11 @@ namespace NitroController.Frontend.ViewModels
 
             IsBiosDiscreteGpuActive = result.biosDiscrete;
             if (result.nvidiaDisabled.HasValue)
+            {
                 IsGpuIgpuOnlyActive = result.nvidiaDisabled.Value && !result.biosDiscrete;
+                _isNvidiaGpuMissing = false;
+            }
+            IsFirmwareGpuMuxSupported |= result.firmwareMux;
             if (IsBiosDiscreteGpuActive)
                 GpuMuxModeName = "dGPU Only";
             else if (IsGpuIgpuOnlyActive)
