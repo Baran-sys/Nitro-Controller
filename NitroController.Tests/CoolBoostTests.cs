@@ -138,6 +138,21 @@ public class CoolBoostTests
     });
 
     [TestMethod]
+    [DataRow(FanControlMode.Custom, true)]
+    [DataRow(FanControlMode.Max, true)]
+    [DataRow(FanControlMode.Custom, false)]
+    public void Exit_GivesTheChoiceBackToAuto(FanControlMode mode, bool choice) => WithSettings(mode, choice, hardware =>
+    {
+        var vm = Create(hardware);
+        Run(vm, "SyncCoolBoost");
+        CollectionAssert.AreEqual(new[] { false }, hardware.Requests);
+
+        vm.ReleaseFansForExit();
+        vm.ReleaseFansForExit();
+        CollectionAssert.AreEqual(choice ? new[] { false, true } : new[] { false }, hardware.Requests);
+    });
+
+    [TestMethod]
     public void Calibration_RunsWithoutIt() => WithSettings(FanControlMode.Auto, true, hardware =>
     {
         var vm = Create(hardware);

@@ -114,8 +114,9 @@ own setting alone.
 
 It is on only while the active mode uses Auto fans. The app switches it off for
 Max, Custom and calibration, and checks it again after mode changes and sleep.
-Every change is read back. It can only make the fans faster and the firmware
-keeps it by itself, so it stays as it was when the app exits.
+Every change is read back. When the app exits, your choice is applied again,
+because the firmware then runs the fans in Auto. After a crash in Max or Custom
+it stays off until the app runs again.
 
 | Models | Switch |
 |---|---|

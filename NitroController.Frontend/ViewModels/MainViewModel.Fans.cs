@@ -2602,6 +2602,7 @@ public partial class MainViewModel
             if (!released)
                 AppLogger.Error("[FanControl] The fans could not be verified back in Auto at exit; leaving the recovery to FanGuard.");
             _fansReleasedForExit = released;
+            RestoreCoolBoostForExitLocked();
             return released;
         }
     }
