@@ -87,7 +87,7 @@ public static class ExternalMonitorDetector
             : found.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    internal static IReadOnlyCollection<string> GetProcessNames() =>
+    public static IReadOnlyCollection<string> GetProcessNames() =>
         ProcessNameProvider is { } provider ? provider().ToArray() : EnumerateOsProcessNames();
 
     private static List<string> EnumerateOsProcessNames()

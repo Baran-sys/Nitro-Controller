@@ -26,10 +26,47 @@ public partial class MainViewModel
     internal CpuFrequencyCap? CpuFrequency
     {
         get => _cpuFrequencyCap ??= _hw is MockHardwareService ? null
-            : new(new WindowsCpuFrequencyPolicy(), Path.Combine(
-                Path.GetDirectoryName(ConfigurationService.Instance.ConfigPath)!, "cpu-frequency-backup.json"));
+            : CpuFrequencyCap.ForWindows(BackupFile("cpu-frequency-backup.json"));
         set => _cpuFrequencyCap = value;
     }
+
+    private BatteryCorePreference? _batteryCores;
+    internal BatteryCorePreference? BatteryCores
+    {
+        get => _batteryCores ??= _hw is MockHardwareService || !IsHybridCpu ? null
+            : BatteryCorePreference.ForWindows(BackupFile("battery-cores-backup.json"));
+        set => _batteryCores = value;
+    }
+
+    private static string BackupFile(string name) =>
+        Path.Combine(Path.GetDirectoryName(ConfigurationService.Instance.ConfigPath)!, name);
+
+    public bool IsHybridCpu => NitroController.Core.Hardware.CpuTelemetryReader.IsHybridCpu;
+
+    public IReadOnlyList<string> BatteryCoreNames =>
+        [.. new[] { UiText.CoresWindowsEn, UiText.CoresPreferEn, UiText.CoresOnlyEn }.Select(LocalizationService.Translate)];
+
+    public int BatteryCoreIndex
+    {
+        get => (int)BatteryCorePreference.Parse(ConfigurationService.Instance.GetCurrent().Battery.CorePolicy);
+        set
+        {
+            if (!Enum.IsDefined((BatteryCorePolicy)value) || value == BatteryCoreIndex) return;
+            ConfigurationService.Instance.Update(cfg => cfg.Battery.CorePolicy = ((BatteryCorePolicy)value).ToString());
+            OnPropertyChanged();
+            _ = ApplyBatteryCoresAsync();
+        }
+    }
+
+    internal Task ApplyBatteryCoresAsync() => Task.Run(() =>
+    {
+        lock (_cpuFrequencyGate)
+        {
+            if (_cpuFrequencyReleased || BatteryCores is not { } cores) return;
+            if (!cores.Apply((BatteryCorePolicy)BatteryCoreIndex))
+                _dispatcher.InvokeAsync(() => DiagnosticMessage = UiText.CoresFailedEn);
+        }
+    });
 
     private int? SavedCpuMaxFrequencyMhz => CpuFrequencyCap.Normalize(CurrentTuningConfig.CpuMaxFrequencyMhz);
 
@@ -102,6 +139,7 @@ public partial class MainViewModel
             if (_cpuFrequencyReleased) return;
             _cpuFrequencyReleased = true;
             CpuFrequency?.Apply(null);
+            BatteryCores?.Apply(BatteryCorePolicy.Windows);
         }
     }
 

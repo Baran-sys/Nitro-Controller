@@ -11,6 +11,7 @@ internal static partial class UiText
         AddStartupSafety();
         AddExternalTuning();
         AddCpuSpeedAndHeat();
+        AddSummaryCoresWelcome();
         AddPhase2Localization();
         AddV360Localization();
         AddCompetitiveFeaturesLocalization();

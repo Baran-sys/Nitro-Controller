@@ -310,6 +310,30 @@ public sealed class SimpleSettingsTests
     });
 
     [TestMethod]
+    public void WelcomeWindow_ListsWhatTheLaptopSupports_AndFollowsTheLanguage() => RunIsolated(nameof(WelcomeWindow_ListsWhatTheLaptopSupports_AndFollowsTheLanguage), () =>
+    {
+        LocalizationService.SetLanguage("en-US", persist: false);
+        var laptop = new DeviceVerificationResult("f", "Nitro AN515-58", "p", true,
+            [new("PowerModes", VerificationCheckStatus.Ok, ""), new("FanControl", VerificationCheckStatus.Warning, ""),
+             new("KeyboardLighting", VerificationCheckStatus.Unsupported, ""), new("VendorServiceConflict", VerificationCheckStatus.Ok, "")], "", "");
+        var window = new WelcomeWindow(laptop, ["ThrottleStop"]) { DataContext = SupportedLaptop(), Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var list = (ItemsControl)window.FindName("FeatureList");
+            string Lines() => string.Join("|", list.Items.Cast<WelcomeWindow.FeatureLine>().Select(line => $"{line.Name}={line.State}"));
+            Assert.AreEqual("Power modes=Ready|Fan control=Needs a check|Keyboard lighting=Not on this laptop", Lines());
+            ((SettingDropdownRow)window.FindName("LanguageSelector")).SelectedIndex = Array.IndexOf(UiText.Languages, "tr-TR");
+            window.UpdateLayout();
+            Assert.AreEqual("Güç modları=Hazır|Fan kontrolü=Kontrol edilmeli|Klavye ışığı=Bu laptopta yok", Lines());
+            StringAssert.Contains(((TextBlock)window.FindName("ToolsText")).Text, "ThrottleStop");
+            Snapshot(window, "welcome");
+        }
+        finally { window.Close(); }
+    });
+
+    [TestMethod]
     public void MouseWheel_ScrollsThePage_InsteadOfChangingAClosedDropdown() => RunIsolated(nameof(MouseWheel_ScrollsThePage_InsteadOfChangingAClosedDropdown), () =>
     {
         var row = new NitroController.Frontend.Controls.SettingDropdownRow { ItemsSource = new[] { "Automatic", "Music", "Movies" } };

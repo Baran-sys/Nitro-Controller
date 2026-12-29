@@ -257,6 +257,13 @@
                                                       ToolTip="Automatically enable Windows Energy Saver whenever the charger is disconnected."
                                                       IsChecked="{Binding IsBatteryEnergySaverEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
 
+                            <controls:SettingDropdownRow Title="Cores on Battery" services:SettingsFilter.IsAdvanced="True"
+                                                         ToolTip="Which CPU cores Windows uses on battery. E-cores use less power but are slower. Only for CPUs with P-cores and E-cores; the earlier Windows setting returns when the app closes."
+                                                         IsEnabled="{Binding IsHybridCpu}"
+                                                         ItemsSource="{Binding BatteryCoreNames}"
+                                                         SelectedIndex="{Binding BatteryCoreIndex, Mode=TwoWay}"
+                                                         DropdownWidth="190"/>
+
                             <controls:SettingSwitchRow Title="Power-Loss Safe Downgrade" services:SettingsFilter.IsAdvanced="True"
                                                       ToolTip="Opt-in: if AC power drops while in Performance or Turbo, immediately switch to Balanced (keeping fan settings) and restore when AC returns."
                                                       IsChecked="{Binding IsAutoDowngradeOnPowerLossEnabled, Mode=TwoWay}"/>

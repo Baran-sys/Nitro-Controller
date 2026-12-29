@@ -303,6 +303,7 @@ namespace NitroController.Frontend.ViewModels
             if (_disposed) return;
             await RestoreSessionSettingsAsync("startup");
             await ApplyCpuFrequencyCapAsync();
+            await ApplyBatteryCoresAsync();
             await _dispatcher.InvokeAsync(InitializeGameMode);
             if (_disposed)
                 return;

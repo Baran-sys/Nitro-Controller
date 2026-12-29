@@ -832,6 +832,8 @@ namespace NitroController.Frontend.ViewModels
                     OnPropertyChanged(nameof(CpuSpeedLimitNames));
                     OnPropertyChanged(nameof(CpuSpeedLimitIndex));
                     await ApplyCpuFrequencyCapAsync();
+                    OnPropertyChanged(nameof(BatteryCoreIndex));
+                    await ApplyBatteryCoresAsync();
                     DiagnosticMessage = safeModeApplied
                         ? tuningStaysOff
                             ? "Settings imported. Tuning stays off; check the limits before you turn it on."

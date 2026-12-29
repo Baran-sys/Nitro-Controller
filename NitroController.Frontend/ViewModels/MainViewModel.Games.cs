@@ -44,6 +44,7 @@ public partial class MainViewModel
         if (_disposed || _gameModeReady) return;
         var saved = ConfigurationService.Instance.GetCurrent().Games ?? new();
         IsGameModeEnabled = saved.Enabled;
+        LoadGameSummary(saved);
         foreach (var profile in saved.Profiles ?? [])
             if (profile != null && ProfileManager.IsSupportedMode(profile.PowerMode)) GameProfiles.Add(profile.Copy());
         GameEdits.MarkSaved(GameProfiles);
@@ -80,6 +81,8 @@ public partial class MainViewModel
         {
             if (_disposed || _gameModeStopping || revision != _gameWatcherRevision) return;
             if (!await RestoreModeAfterGameAsync()) return;
+            if (IsGameModeEnabled) PauseGameSummary(); // The new watcher reports a running game again.
+            else EndGameSummary(show: false);
             if (_disposed || _gameModeStopping || !IsGameModeEnabled || revision != _gameWatcherRevision) return;
             // Explicit profile edits recreate the watcher. Keep its own saved snapshot so
             // every foreground event does not clone the complete configuration again.
@@ -90,13 +93,16 @@ public partial class MainViewModel
             profile => _dispatcher.InvokeAsync(async () =>
             {
                 if (_disposed || _gameModeStopping || !IsGameModeEnabled || revision != _gameWatcherRevision) return;
+                BeginGameSummary(profile.DisplayName);
                 bool applied = await ApplyGameProfileWithOverridesAsync(profile);
                 if (applied && !_disposed && !_gameModeStopping && revision == _gameWatcherRevision) GameModeStatus = profile.DisplayName;
                 if (!applied) AppLogger.Log($"Game profile was not applied: {GameModeStatus}");
             }).Task.Unwrap(),
             () => _dispatcher.InvokeAsync(async () =>
             {
-                if (revision == _gameWatcherRevision && !_disposed && !_gameModeStopping) await RestoreModeAfterGameAsync();
+                if (revision != _gameWatcherRevision || _disposed || _gameModeStopping) return;
+                EndGameSummary();
+                await RestoreModeAfterGameAsync();
             }).Task.Unwrap());
         }
         catch (Exception ex) { AppLogger.Error($"Game mode watcher update failed: {ex}"); }
@@ -133,6 +139,7 @@ public partial class MainViewModel
     public async Task PrepareGameModeShutdownAsync()
     {
         ++_gameWatcherRevision;
+        EndGameSummary(show: false);
         _gameModeReady = false;
         _gameLaunchWatcher?.Dispose();
         _gameLaunchWatcher = null;
@@ -183,10 +190,11 @@ public partial class MainViewModel
 
     private void SaveGameProfiles()
     {
-        ConfigurationService.Instance.Update(config => config.Games = new()
+        ConfigurationService.Instance.Update(config =>
         {
-            Enabled = IsGameModeEnabled,
-            Profiles = GameProfiles.Select(profile => profile.Copy()).ToList()
+            config.Games ??= new();
+            config.Games.Enabled = IsGameModeEnabled;
+            config.Games.Profiles = GameProfiles.Select(profile => profile.Copy()).ToList();
         });
         GameEdits.MarkSaved(GameProfiles);
     }

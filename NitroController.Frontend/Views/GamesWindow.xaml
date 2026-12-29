@@ -174,6 +174,23 @@
                             </Border>
                         </controls:AdvancedOnly>
                     </StackPanel>
+                    <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}">
+                        <StackPanel>
+                            <controls:SettingSwitchRow x:Name="GameSummaryRow" Title="Game Summary"
+                                ToolTip="Show play time, temperatures, and power after a game closes. Games under one minute and time asleep are not counted."
+                                IsChecked="{Binding IsGameSummaryEnabled, Mode=TwoWay}"/>
+                            <TextBlock x:Name="LastGameSummary" Text="{Binding LastGameSummaryText}" TextWrapping="Wrap" FontSize="12" Margin="4,2,4,4"
+                                       Foreground="{DynamicResource TextSecondaryBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
                     <TextBlock Text="{Binding GameModeStatus, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="4,4">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">

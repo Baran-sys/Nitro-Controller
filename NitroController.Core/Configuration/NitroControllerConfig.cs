@@ -59,6 +59,9 @@ namespace NitroController.Core.Configuration
     {
         public bool Enabled { get; set; } = false;
         public List<GameProfile> Profiles { get; set; } = new();
+        /// <summary>Show play time, temperatures and power after a game closes.</summary>
+        public bool SummaryEnabled { get; set; } = true;
+        public NitroController.Core.Services.GameSummaryResult? LastSummary { get; set; }
     }
 
     public sealed class GeneralConfig
@@ -110,6 +113,9 @@ namespace NitroController.Core.Configuration
 
         /// <summary>Slow down background polling from 1s to 3s when UI is hidden and temperatures are cool/stable.</summary>
         public bool AdaptiveIdlePolling { get; set; } = true;
+
+        /// <summary>The first-start window has been shown.</summary>
+        public bool WelcomeShown { get; set; } = false;
 
         /// <summary>Notify when the CPU stays at 95°C or higher for 30 seconds.</summary>
         public bool HeatWarningEnabled { get; set; } = true;
@@ -207,6 +213,9 @@ namespace NitroController.Core.Configuration
 
         /// <summary>Automatically engage Windows Energy Saver when on battery.</summary>
         public bool BatteryEnergySaver { get; set; } = false;
+
+        /// <summary>CPU cores used on battery: Windows, PreferEfficiency or OnlyEfficiency.</summary>
+        public string CorePolicy { get; set; } = "Windows";
 
         /// <summary>Opt-in: on sudden AC power loss, downgrade Turbo/Performance to Balanced (keeping fan settings intact) and restore on AC return.</summary>
         public bool AutoDowngradeOnPowerLoss { get; set; } = false;

@@ -126,6 +126,12 @@
           "title": "Manage CPU Limits With ThrottleStop",
           "description": "Keep writing CPU limits and Turbo while ThrottleStop is running. Off leaves them to it."
         },
+        "WelcomeShown": {
+          "type": "boolean",
+          "default": false,
+          "title": "Welcome Shown",
+          "description": "The first-start window has been shown."
+        },
         "HeatWarningEnabled": {
           "type": "boolean",
           "default": true,
@@ -350,6 +356,17 @@
           "default": true,
           "description": "Acer 80% battery charge care limit toggle. Default true (80%).",
           "title": "Charge Limit Enabled"
+        },
+        "CorePolicy": {
+          "type": "string",
+          "enum": [
+            "Windows",
+            "PreferEfficiency",
+            "OnlyEfficiency"
+          ],
+          "default": "Windows",
+          "title": "Cores on Battery",
+          "description": "CPU cores used on battery, on CPUs with P-cores and E-cores."
         },
         "BatteryEnergySaver": {
           "type": "boolean",
@@ -1115,6 +1132,20 @@
           "default": false,
           "title": "Enabled",
           "description": "Apply game profiles automatically."
+        },
+        "SummaryEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Game Summary",
+          "description": "Show play time, temperatures and power after a game closes."
+        },
+        "LastSummary": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "title": "Last Game Summary",
+          "description": "Written by the app."
         },
         "Profiles": {
           "type": "array",

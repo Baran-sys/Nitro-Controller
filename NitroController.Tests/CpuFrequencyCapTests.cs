@@ -18,15 +18,15 @@ public class CpuFrequencyCapTests
     [TestMethod]
     public void Cap_KeepsLowerLimits_AndGivesTheOldValuesBack()
     {
-        var before = new CpuFrequencyLimits(0, 2000, 0, 4800);
+        var before = new uint[] { 0, 2000, 0, 4800 };
         _windows.Values[_windows.Active] = before;
         var cap = NewCap();
         Assert.IsTrue(cap.Apply(3000));
-        Assert.AreEqual(new CpuFrequencyLimits(3000, 2000, 3000, 3000), _windows.Values[_windows.Active]);
+        CollectionAssert.AreEqual(new uint[] { 3000, 2000, 3000, 3000 }, _windows.Values[_windows.Active]);
         Assert.IsTrue(cap.Apply(2500));
-        Assert.AreEqual(new CpuFrequencyLimits(2500, 2000, 2500, 2500), _windows.Values[_windows.Active]);
+        CollectionAssert.AreEqual(new uint[] { 2500, 2000, 2500, 2500 }, _windows.Values[_windows.Active]);
         Assert.IsTrue(cap.Apply(null));
-        Assert.AreEqual(before, _windows.Values[_windows.Active]);
+        CollectionAssert.AreEqual(before, _windows.Values[_windows.Active]);
         Assert.IsFalse(File.Exists(Backup));
     }
 
@@ -35,7 +35,7 @@ public class CpuFrequencyCapTests
     {
         Assert.IsTrue(NewCap().Apply(2000));
         Assert.IsTrue(NewCap().Apply(null), "A new process has only the file.");
-        Assert.AreEqual(default, _windows.Values[_windows.Active]);
+        CollectionAssert.AreEqual(new uint[4], _windows.Values[_windows.Active]);
     }
 
     [TestMethod]
@@ -43,9 +43,9 @@ public class CpuFrequencyCapTests
     {
         var cap = NewCap();
         Assert.IsTrue(cap.Apply(3000));
-        _windows.Values[_windows.Active] = _windows.Values[_windows.Active] with { Dc = 1800 };
+        _windows.Values[_windows.Active] = [3000, 1800, 3000, 3000];
         Assert.IsTrue(cap.Apply(null));
-        Assert.AreEqual(new CpuFrequencyLimits(0, 1800, 0, 0), _windows.Values[_windows.Active]);
+        CollectionAssert.AreEqual(new uint[] { 0, 1800, 0, 0 }, _windows.Values[_windows.Active]);
     }
 
     [TestMethod]
@@ -54,11 +54,11 @@ public class CpuFrequencyCapTests
         var cap = NewCap();
         Guid first = _windows.Active, second = Guid.NewGuid();
         Assert.IsTrue(cap.Apply(3000));
-        _windows.Values[second] = default;
+        _windows.Values[second] = new uint[4];
         _windows.Active = second;
         Assert.IsTrue(cap.Apply(3000));
-        Assert.AreEqual(default, _windows.Values[first]);
-        Assert.AreEqual(3000u, _windows.Values[second].Ac);
+        CollectionAssert.AreEqual(new uint[4], _windows.Values[first]);
+        Assert.AreEqual(3000u, _windows.Values[second][0]);
 
         // A deleted plan must not block the limit forever.
         _windows.Values.Remove(second);
@@ -72,7 +72,7 @@ public class CpuFrequencyCapTests
     {
         _windows.RefuseCap = true;
         Assert.IsFalse(NewCap().Apply(3000));
-        Assert.AreEqual(default, _windows.Values[_windows.Active]);
+        CollectionAssert.AreEqual(new uint[4], _windows.Values[_windows.Active]);
         Assert.IsFalse(File.Exists(Backup));
     }
 
@@ -106,17 +106,80 @@ public class CpuFrequencyCapTests
         Assert.IsFalse(warning.Process(null, 3_601_000));
     }
 
-    private sealed class FakePolicy : ICpuFrequencyPolicy
+    [TestMethod]
+    public void BatteryCores_ReturnToTheOwnWindowsSetting()
+    {
+        _windows.Values[_windows.Active] = [3, 5];
+        var cores = new BatteryCorePreference(_windows, Backup);
+        Assert.IsTrue(cores.Apply(BatteryCorePolicy.PreferEfficiency));
+        CollectionAssert.AreEqual(new uint[] { 4, 4 }, _windows.Values[_windows.Active]);
+        Assert.IsTrue(cores.Apply(BatteryCorePolicy.OnlyEfficiency));
+        CollectionAssert.AreEqual(new uint[] { 3, 3 }, _windows.Values[_windows.Active]);
+        Assert.IsTrue(cores.Apply(BatteryCorePolicy.Windows));
+        CollectionAssert.AreEqual(new uint[] { 3, 5 }, _windows.Values[_windows.Active]);
+        foreach (string? value in new[] { null, "", "nonsense", "7" })
+            Assert.AreEqual(BatteryCorePolicy.Windows, BatteryCorePreference.Parse(value));
+        Assert.AreEqual(BatteryCorePolicy.OnlyEfficiency, BatteryCorePreference.Parse("OnlyEfficiency"));
+    }
+
+    [TestMethod]
+    public void GameSummary_LeavesOutSleepAndShortGames()
+    {
+        var recorder = new GameSummaryRecorder();
+        recorder.Begin("Oyun", 0);
+        for (int s = 0; s <= 50; s++) recorder.Add(80, 60, 40, 0, s * 1000L);
+        Assert.IsNull(recorder.End(DateTime.Now), "Under a minute.");
+        Assert.IsNull(recorder.End(DateTime.Now), "Nothing is running.");
+
+        recorder.Begin("Oyun", 0);
+        for (int s = 0; s <= 60; s++) recorder.Add(80, null, 40, 0, s * 1000L);
+        recorder.Begin("Oyun", 36_000_000); // The watcher reports the same game again after waking up.
+        for (int s = 0; s <= 20; s++) recorder.Add(92, null, 60, 0, 36_000_000 + s * 3000L);
+        var result = recorder.End(DateTime.Now)!;
+        Assert.AreEqual(120, result.Seconds, "Ten hours asleep do not count.");
+        Assert.AreEqual((86, 92, 50), (result.CpuAverageC, result.CpuMaximumC, result.CpuAverageWatts));
+        Assert.IsNull(result.GpuAverageC);
+        Assert.IsNull(result.GpuAverageWatts, "A sleeping GPU is not an average of 0 W.");
+
+        recorder.Begin("Oyun", 0);
+        for (int s = 0; s <= 60; s++) recorder.Add(80, 60, 40, 50, s * 1000L);
+        recorder.Pause(60_000);
+        recorder.Add(99, 99, 99, 99, 61_000);
+        recorder.Begin("Oyun", 70_000);
+        for (int s = 70; s <= 80; s++) recorder.Add(80, 60, 40, 50, s * 1000L);
+        var kept = recorder.End(DateTime.Now)!;
+        Assert.AreEqual((70, (int?)80), (kept.Seconds, kept.CpuMaximumC), "Saving the games keeps the run.");
+
+        recorder.Begin("Oyun", 0);
+        for (int s = 0; s <= 90; s++) recorder.Add(80, 60, 40, 50, s * 1000L);
+        recorder.Pause(90_000);
+        recorder.Begin("Oyun", 86_400_000);
+        Assert.IsNull(recorder.End(DateTime.Now), "The next day is a new run.");
+
+        string text = NitroController.Frontend.ViewModels.MainViewModel.FormatGameSummary(result with { Seconds = 3900 });
+        Assert.HasCount(2, text.Split('\n'));
+        StringAssert.Contains(text, "92°C");
+    }
+
+    [TestMethod]
+    public void Welcome_IsOnlyForNewInstallations()
+    {
+        Assert.IsTrue(NitroController.Frontend.Views.WelcomeWindow.IsNeeded(new()));
+        Assert.IsFalse(NitroController.Frontend.Views.WelcomeWindow.IsNeeded(new() { WelcomeShown = true }));
+        Assert.IsFalse(NitroController.Frontend.Views.WelcomeWindow.IsNeeded(new() { LastVerifiedHardwareFingerprint = "an update" }));
+    }
+
+    private sealed class FakePolicy : IPowerPlanValues
     {
         public Guid Active { get; set; } = Guid.NewGuid();
-        public Dictionary<Guid, CpuFrequencyLimits> Values { get; } = [];
+        public Dictionary<Guid, uint[]> Values { get; } = [];
         public bool RefuseCap { get; set; }
-        public FakePolicy() => Values[Active] = default;
+        public FakePolicy() => Values[Active] = new uint[4];
         public Guid? ActiveScheme() => Active;
-        public CpuFrequencyLimits? Read(Guid scheme) => Values.TryGetValue(scheme, out var value) ? value : null;
-        public bool Write(Guid scheme, CpuFrequencyLimits limits)
+        public uint[]? Read(Guid scheme) => Values.TryGetValue(scheme, out var value) ? value : null;
+        public bool Write(Guid scheme, uint[] limits)
         {
-            if (RefuseCap && limits != default) { Values[scheme] = limits with { Dc = 0 }; return false; }
+            if (RefuseCap && limits.Any(v => v != 0)) { Values[scheme] = [limits[0], 0, limits[2], limits[3]]; return false; }
             Values[scheme] = limits;
             return true;
         }

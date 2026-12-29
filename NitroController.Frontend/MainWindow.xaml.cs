@@ -112,6 +112,7 @@ namespace NitroController.Frontend
             }
             if (!isTestHost)
             {
+                vm.WelcomeHandler = ShowWelcome;
                 vm.TrayIconVisibilityHandler = visible => _trayIconManager?.SetVisible(visible);
                 vm.TrayCpuTempDisplayHandler = show =>
                 {

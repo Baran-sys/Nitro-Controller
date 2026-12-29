@@ -399,6 +399,7 @@ namespace NitroController.Frontend.ViewModels
             SmartBoost.SetBaseMode(CpuBoostMode);
             TelemetryCoordinator.SnapshotAvailable += OnSmartBoostTelemetry;
             TelemetryCoordinator.SnapshotAvailable += OnHeatWarningTelemetry;
+            TelemetryCoordinator.SnapshotAvailable += OnGameSummaryTelemetry;
             UpdateSmartBoostDemand();
             if (_hw is MockHardwareService)
                 InitializeMockHardwareDiscovery();
@@ -578,6 +579,9 @@ namespace NitroController.Frontend.ViewModels
                     RefreshStartupVerificationBanner();
                 });
 
+                if (Views.WelcomeWindow.IsNeeded(NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General))
+                    _ = _dispatcher.InvokeAsync(() => WelcomeHandler?.Invoke(verification));
+
                 if (verification.IsFirstRunOrHardwareChanged)
                 {
                     try
@@ -599,6 +603,8 @@ namespace NitroController.Frontend.ViewModels
                 AppLogger.Log($"[DeviceVerify] Startup verification failed: {ex.Message}");
             }
         }
+
+        internal Action<NitroController.Core.Diagnostics.DeviceVerificationResult>? WelcomeHandler { get; set; }
 
         private void OnPowerModeChanged(object? sender, byte mode)
         {
@@ -650,6 +656,8 @@ namespace NitroController.Frontend.ViewModels
             _applicationReady.TrySetResult();
             TelemetryCoordinator.SnapshotAvailable -= OnSmartBoostTelemetry;
             TelemetryCoordinator.SnapshotAvailable -= OnHeatWarningTelemetry;
+            TelemetryCoordinator.SnapshotAvailable -= OnGameSummaryTelemetry;
+            TelemetryCoordinator.SetDemand(TelemetryDemand.GameSummary, false);
             UpdateHeatWarningDemand();
             ReleaseCpuFrequencyCap();
             TelemetryCoordinator.SetDemand(TelemetryDemand.SmartBoost, false);

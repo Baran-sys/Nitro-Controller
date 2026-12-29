@@ -492,6 +492,9 @@ public sealed class CpuTelemetryReader : IDisposable
         IntPtr buffer,
         ref uint returnedLength);
 
+    /// <summary>True for a CPU with both P-cores and E-cores.</summary>
+    public static bool IsHybridCpu { get; } = BuildECoreMap(Environment.ProcessorCount).Any(isEfficiency => isEfficiency);
+
     private static bool[] BuildECoreMap(int logicalCount)
     {
         var isECore = new bool[Math.Max(0, logicalCount)];

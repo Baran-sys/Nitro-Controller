@@ -15,7 +15,8 @@ public enum TelemetryDemand
     SmartBoost = 1 << 3,
     FanWindow = 1 << 4,
     FanCalibration = 1 << 5,
-    HeatWarning = 1 << 6
+    HeatWarning = 1 << 6,
+    GameSummary = 1 << 7
 }
 
 public readonly record struct FrameTelemetry(double? FramesPerSecond, double? FrameTimeMilliseconds, int? ProcessId);
@@ -304,6 +305,8 @@ public static class TelemetryCoordinator
                     metrics |= TelemetryMetrics.Temperatures | TelemetryMetrics.CpuFanRpm | TelemetryMetrics.GpuFanRpm;
                 if ((demand & (TelemetryDemand.SmartBoost | TelemetryDemand.HeatWarning)) != 0)
                     metrics |= TelemetryMetrics.Temperatures;
+                if (demand.HasFlag(TelemetryDemand.GameSummary))
+                    metrics |= TelemetryMetrics.Temperatures | TelemetryMetrics.CpuPower | TelemetryMetrics.GpuPower;
                 return metrics;
             }
         }
