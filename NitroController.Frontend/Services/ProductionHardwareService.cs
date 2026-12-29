@@ -293,6 +293,8 @@ namespace NitroController.Frontend.Services
 
         public bool IsDustDefenderSupported() => _wmi.IsDustDefenderSupported();
         public bool IsDustDefenderRunning() => _wmi.IsDustDefenderRunning();
+        public NitroController.Core.Hardware.CoolBoostState ReadCoolBoost() => _wmi.ReadCoolBoost();
+        public NitroController.Core.Hardware.CoolBoostState SetCoolBoost(bool enabled) => _wmi.SetCoolBoost(enabled);
         public string BuildEcProbeReport() =>
             NitroController.Core.Diagnostics.EcProbeReportBuilder.FormatReport(_wmi.CollectEcProbeData());
 

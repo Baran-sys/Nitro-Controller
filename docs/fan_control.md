@@ -105,6 +105,30 @@ Boost is on. Otherwise Acer's firmware alone is in charge in Auto and Max.
 Identical targets are not rewritten on a timer. Writes pause while Dust Defender
 runs. The Fans window warns when another monitoring tool may be using the EC.
 
+## CoolBoost
+
+CoolBoost is Acer's own setting that raises the highest fan speed the firmware
+uses in Auto. The switch is in the Fans window. The choice is saved as
+`Fans.CoolBoost`; as long as you have not made one, the app leaves the laptop's
+own setting alone.
+
+It is on only while the active mode uses Auto fans. The app switches it off for
+Max, Custom and calibration, and checks it again after mode changes and sleep.
+Every change is read back. It can only make the fans faster and the firmware
+keeps it by itself, so it stays as it was when the app exits.
+
+| Models | Switch |
+|---|---|
+| AN515-45, AN515-57 | Works if the firmware answers. Switching and reading back were confirmed on these models by other open-source projects, not yet with this app. |
+| AN515-44, AN515-55, AN515-56, AN517-41, AN517-52, AN517-53, AN517-54 | Dimmed. Acer's manuals name CoolBoost, but the firmware call has not been confirmed. |
+| All others | Dimmed. AN515-58 and PHN16-71 are known to refuse it. |
+
+If you own a dimmed model that has CoolBoost in NitroSense, you can help without
+changing anything through this app: save an **EC Probe** report from the Diagnostics
+window with CoolBoost off in
+NitroSense and another one with it on, and post both. The `CoolBoost` line should
+change from `Raw=0x0` to `Raw=0x100`.
+
 ## Calibration
 
 Calibration measures how fast your fans really turn at each duty. On hardware

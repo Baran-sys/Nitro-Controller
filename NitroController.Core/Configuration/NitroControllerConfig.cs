@@ -520,6 +520,8 @@ namespace NitroController.Core.Configuration
         public int? HardOverrideCpuTempC { get; set; }
         /// <summary>Optional user-configured GPU hard thermal override temperature (°C). Null uses automatic policy (default 86°C / Limit-1).</summary>
         public int? HardOverrideGpuTempC { get; set; }
+        /// <summary>Acer CoolBoost while a mode uses Auto fans. Null leaves the laptop's own setting alone.</summary>
+        public bool? CoolBoost { get; set; }
         public FanCalibrationData? Calibration { get; set; }
         public DirectEcVerificationRecord? DirectEcVerification { get; set; }
         public ModeFanCurveConfig Quiet { get; set; } = ModeFanCurveConfig.CreateDefaultQuiet();

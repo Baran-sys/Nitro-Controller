@@ -228,6 +228,43 @@ public sealed class SimpleSettingsTests
     }
 
     [TestMethod]
+    public void FanWindow_DimsCoolBoostWhereItIsMissing() => RunIsolated(nameof(FanWindow_DimsCoolBoostWhereItIsMissing), () =>
+    {
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        dynamic model = new ExpandoObject();
+        model.IsCoolBoostOn = false;
+        model.CanUseCoolBoost = false;
+        model.CoolBoostBlockedReason = null;
+        var window = new FanCurveWindow { DataContext = model, Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var row = (SettingSwitchRow)window.FindName("CoolBoostRow");
+            Assert.IsTrue(row.IsVisible);
+            Assert.IsFalse(row.IsEnabled);
+            Assert.IsLessThan(1.0, row.Opacity);
+            Assert.AreEqual(LocalizationService.Translate(FeatureSupport.DefaultReason), row.ToolTip);
+            Snapshot(window, "coolboost-missing");
+
+            model.CoolBoostBlockedReason = NitroController.Frontend.ViewModels.MainViewModel.CoolBoostReason(NitroController.Core.Hardware.CoolBoostSupport.Unconfirmed);
+            StringAssert.StartsWith((string)row.ToolTip, "Acer bu modelde");
+
+            model.CanUseCoolBoost = true;
+            model.IsCoolBoostOn = true;
+            Assert.IsTrue(row.IsEnabled);
+            Assert.AreEqual(1.0, row.Opacity);
+            Assert.IsTrue(row.IsChecked);
+            StringAssert.StartsWith((string)row.ToolTip, "Acer'ın kendi ayarı");
+            row.IsChecked = false;
+            Assert.IsFalse((bool)model.IsCoolBoostOn);
+            row.IsChecked = true;
+            Snapshot(window, "coolboost");
+        }
+        finally { window.Close(); }
+    });
+
+    [TestMethod]
     public void FanFolders_OpenWithoutChangingAnything_AndHideAdvancedSettings() => RunIsolated(nameof(FanFolders_OpenWithoutChangingAnything_AndHideAdvancedSettings), () =>
     {
         LocalizationService.SetLanguage("tr-TR", persist: false);

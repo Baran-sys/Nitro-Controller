@@ -398,6 +398,7 @@ public partial class MainViewModel
             }
         }
         UpdateFanDemand();
+        SyncCoolBoost();
         DiagnosticMessage = saved
             ? $"{ProfileManager.ModeToProfileName(mode)} fan settings saved."
             : $"{ProfileManager.ModeToProfileName(mode)} fan settings could not be saved. The settings file cannot be written.";
@@ -2456,6 +2457,13 @@ public partial class MainViewModel
 
     private void RestoreFanMode()
     {
+        RestoreFanModeCore();
+        // The mode may use other fans now, and a mode change or sleep may have reset the firmware's setting.
+        SyncCoolBoost();
+    }
+
+    private void RestoreFanModeCore()
+    {
         if (_fanControlGate == null || _fanFollower == null)
             return;
 
@@ -2858,6 +2866,9 @@ public partial class MainViewModel
             _calibratingFans = true;
             UpdateFanDemand();
         }
+
+        // It would raise the Auto speeds that the calibration measures.
+        await Task.Run(SyncCoolBoost);
 
         if (restoredDirectEc)
         {

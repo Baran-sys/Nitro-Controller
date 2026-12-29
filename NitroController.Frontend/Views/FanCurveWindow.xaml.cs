@@ -61,6 +61,7 @@ public partial class FanCurveWindow : Window
         {
             ConstrainWindowHeight();
             if (Vm == null) return;
+            _ = Vm.RefreshCoolBoostAsync();
             _loading = true;
             _mode = Vm.ResolveSupportedPowerMode(Vm.ActivePowerMode);
             ProfileRow.SelectedItem = ProfileManager.ModeToProfileName(_mode);

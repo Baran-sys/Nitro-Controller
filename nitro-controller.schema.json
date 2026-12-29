@@ -648,6 +648,15 @@
           "default": null,
           "title": "GPU Hard Override Temperature (°C)"
         },
+        "CoolBoost": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "title": "CoolBoost",
+          "description": "Acer CoolBoost while a mode uses Auto fans. Null leaves the laptop's own setting alone. Ignored on laptops without it."
+        },
         "Quiet": {
           "$ref": "#/definitions/ModeFanCurve",
           "title": "Quiet"
