@@ -55,5 +55,11 @@ internal static partial class UiText
             hi: "NVIDIA GPU बंद होने पर उपलब्ध नहीं है। पहले स्वतः पर जाएँ।",
             es: "No disponible mientras la GPU NVIDIA está apagada. Cambie primero a Auto.",
             fr: "Indisponible lorsque le GPU NVIDIA est désactivé. Passez d’abord en Auto.");
+        AddAll("The NVIDIA driver does not report a temperature limit that can be changed. It can only answer while the NVIDIA GPU is on.",
+            tr: "NVIDIA sürücüsü değiştirilebilir bir sıcaklık sınırı bildirmiyor. Yalnızca NVIDIA GPU açıkken cevap verebilir.",
+            zh: "NVIDIA 驱动没有报告可更改的温度限制。只有在 NVIDIA GPU 开启时它才能作答。",
+            hi: "NVIDIA ड्राइवर बदली जा सकने वाली तापमान सीमा नहीं बताता। वह केवल NVIDIA GPU चालू होने पर ही उत्तर दे सकता है।",
+            es: "El controlador de NVIDIA no indica un límite de temperatura modificable. Solo puede responder mientras la GPU NVIDIA está encendida.",
+            fr: "Le pilote NVIDIA ne signale aucune limite de température modifiable. Il ne peut répondre que lorsque le GPU NVIDIA est allumé.");
     }
 }

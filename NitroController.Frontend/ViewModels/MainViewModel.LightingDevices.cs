@@ -242,7 +242,7 @@ public partial class MainViewModel
         && d.Leds.Count(l => l.Name.Length == 1 && char.IsLetter(l.Name[0])) >= 20);
     public bool ShowLightingDeviceTabs => HasLightingDevices;
     public int LightingDeviceTabColumns => Math.Max(1, LightingDevices.Count);
-    public bool ShowLegacyTargetTabs => !HasLightingDevices && HasCoverLighting;
+    public bool ShowLegacyTargetTabs => !HasLightingDevices;
     public bool IsLogoLightingDevice => SelectedLightingDevice != null && IsLogoLightingKind(SelectedLightingDevice);
     public bool IsLegacyKeyboardEditorVisible =>
         (!HasLightingDevices && IsKeyboardTabSelected)

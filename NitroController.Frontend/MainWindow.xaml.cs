@@ -125,14 +125,11 @@ namespace NitroController.Frontend
                 {
                     GetState = () =>
                     {
-                        var modes = new List<(byte, string)>();
+                        var modes = new List<(byte, string, bool)>();
                         foreach (byte m in NitroController.Mode.ProfileManager.AllModes)
-                        {
-                            if (vm.IsPowerModeSupported(m))
-                                modes.Add((m, LocalizationService.Translate(NitroController.Mode.ProfileManager.ModeToProfileName(m))));
-                        }
+                            modes.Add((m, LocalizationService.Translate(NitroController.Mode.ProfileManager.ModeToProfileName(m)), vm.IsPowerModeSupported(m)));
                         return new Services.TrayIconManager.TrayMenuSnapshot(
-                            SupportedModes: modes,
+                            Modes: modes,
                             ActiveMode: (byte)vm.ActivePowerMode,
                             ActiveFanMode: vm.GetActiveFanControlModeLabel(),
                             IsBatteryLimitEnabled: vm.IsBatteryLimitEnabled,

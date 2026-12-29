@@ -177,7 +177,7 @@
                                         ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,6"/>
                                     <controls:SettingSwitchRow x:Name="UseDirectEcFanControlRow" Title="Direct EC Smooth Fan Control"
                                         ToolTip="Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified Compal EC laptops with smooth N-step PWM control and automatic thermal/exit safety restore."
-                                        IsChecked="False" Visibility="Collapsed" Margin="0,0,0,2"/>
+                                        controls:FeatureSupport.IsSupported="False" IsChecked="False" Margin="0,0,0,2"/>
                                 </StackPanel>
                             </Expander>
                         </controls:AdvancedOnly>

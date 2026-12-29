@@ -319,10 +319,12 @@
                             </Border>
                         </controls:AdvancedOnly>
 
-                        <!-- GPU THERMAL TARGET (Hidden when NVAPI thermal policy is unsupported) -->
+                        <!-- GPU THERMAL TARGET (Dimmed when NVAPI thermal policy is unsupported) -->
                         <controls:AdvancedOnly>
                             <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0,8,0,0"
-                                    Visibility="{Binding IsGpuThermalTargetSupported, Converter={StaticResource BoolToVis}}">
+                                    x:Name="GpuThermalTargetSection"
+                                    controls:FeatureSupport.IsSupported="{Binding IsGpuThermalTargetSupported}"
+                                    controls:FeatureSupport.Reason="The NVIDIA driver does not report a temperature limit that can be changed. It can only answer while the NVIDIA GPU is on.">
                                 <StackPanel>
                                     <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
                                         <Grid.ColumnDefinitions>
@@ -336,6 +338,8 @@
                                         <controls:RectangularSwitch x:Name="SwitchApplyGpuThermalTarget" Grid.Column="1"
                                             Width="56" Height="28" VerticalAlignment="Center"
                                             ToolTipService.ShowOnDisabled="True"
+                                            controls:FeatureSupport.IsSupported="{Binding IsGpuThermalTargetSupported}" controls:FeatureSupport.DimmedOpacity="1"
+                                            controls:FeatureSupport.Reason="The NVIDIA driver does not report a temperature limit that can be changed. It can only answer while the NVIDIA GPU is on."
                                             ToolTip="Lower the NVIDIA GPU thermal throttle target temperature via NVAPI for cooler operation."
                                             AutomationProperties.AutomationId="EnableGpuThermalTarget"
                                             AutomationProperties.Name="Apply GPU thermal target"

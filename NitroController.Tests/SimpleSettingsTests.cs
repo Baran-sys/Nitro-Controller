@@ -215,12 +215,67 @@ public sealed class SimpleSettingsTests
         }
     });
 
+    [TestMethod]
+    public void TuningWindow_DimsWhatTheLaptopDoesNotHave() => RunIsolated(nameof(TuningWindow_DimsWhatTheLaptopDoesNotHave), () =>
+        AssertDimmed(vm => new ModeSettingsWindow { DataContext = vm }, "tuning-unsupported", window =>
+        {
+            var modes = (ComboBox)window.FindName("ComboModeSelect");
+            var eco = (ComboBoxItem)modes.Items[0]!;
+            Assert.IsTrue(eco.Visibility == Visibility.Visible && !eco.IsEnabled);
+            Assert.IsTrue(((ComboBoxItem)modes.Items[1]!).IsEnabled);
+            Assert.IsLessThan(1.0, ((UIElement)window.FindName("GpuThermalTargetSection")).Opacity);
+            return (FrameworkElement)window.FindName("SwitchApplyGpuThermalTarget");
+        }));
+
+    [TestMethod]
+    public void FanWindow_DimsWhatTheLaptopDoesNotHave() => RunIsolated(nameof(FanWindow_DimsWhatTheLaptopDoesNotHave), () =>
+        AssertDimmed(vm => new FanCurveWindow { DataContext = vm }, "fan-unsupported",
+            window => (FrameworkElement)window.FindName("UseDirectEcFanControlRow")));
+
+    [TestMethod]
+    public void LightingWindow_DimsOnlyTheLogoTab() => RunIsolated(nameof(LightingWindow_DimsOnlyTheLogoTab), () =>
+        AssertDimmed(vm => new KeyboardWindow { DataContext = vm }, "keyboard-no-logo", window =>
+        {
+            var tabs = (LabeledTabSwitcher)window.FindName("TabLightingTarget");
+            Assert.IsTrue(((FrameworkElement)tabs.Template.FindName("PART_LeftRadio", tabs)).IsEnabled);
+            Assert.AreEqual(0, tabs.SelectedIndex);
+            return (FrameworkElement)tabs.Template.FindName("PART_RightRadio", tabs);
+        }));
+
+    private static void AssertDimmed(Func<NitroController.Frontend.ViewModels.MainViewModel, Window> create,
+        string snapshot, Func<Window, FrameworkElement> find)
+    {
+        AdvancedSettings.Current.Show = true;
+        Window window = create(new NitroController.Frontend.ViewModels.MainViewModel(new NoDdsLaptop()));
+        window.Left = window.Top = -3000;
+        window.ShowInTaskbar = false;
+        try
+        {
+            window.Show();
+            foreach (Expander folder in Rows<Expander>((DependencyObject)window.Content)) folder.IsExpanded = true;
+            // Loaded handlers read the laptop's features, and the view model loads the saved language.
+            window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
+            LocalizationService.SetLanguage("tr-TR", persist: false);
+            window.UpdateLayout();
+            LocalizationService.LocalizeWindow(window);
+            FrameworkElement element = find(window);
+            Assert.IsTrue(element.IsVisible);
+            Assert.IsFalse(element.IsEnabled);
+            string reason = FeatureSupport.GetReason(element) ?? FeatureSupport.DefaultReason;
+            Assert.AreEqual(LocalizationService.Translate(reason), element.ToolTip);
+            Assert.AreNotEqual(reason, element.ToolTip, "The reason must be translated.");
+            Snapshot(window, snapshot);
+        }
+        finally { window.Close(); }
+    }
+
     private sealed class NoDdsLaptop : MockHardwareService, IHardwareService
     {
         bool IHardwareService.IsDdsAvailable => true;
         bool IHardwareService.IsDdsSupported() => false;
         NitroController.Gpu.DdsStatus? IHardwareService.GetDdsStatus() => null; // the driver answers with an error
         int? IHardwareService.GetGpuMuxMode() => 0;
+        bool IHardwareService.IsCoverLightingAvailable => false;
         IReadOnlyList<byte> IHardwareService.GetSupportedPowerModes() => [0x00, 0x01, 0x04, 0x05];
     }
 

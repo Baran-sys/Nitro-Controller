@@ -138,7 +138,7 @@ namespace NitroController.Frontend.Views
             _ => 2
         };
 
-        private void ApplySupportedModeVisibility(MainViewModel vm)
+        private void DimUnsupportedModes(MainViewModel vm)
         {
             if (ComboModeSelect == null) return;
             for (int i = 0; i < ComboModeSelect.Items.Count && i < 5; i++)
@@ -146,8 +146,7 @@ namespace NitroController.Frontend.Views
                 if (ComboModeSelect.Items[i] is System.Windows.Controls.ComboBoxItem item)
                 {
                     bool supported = vm.IsPowerModeSupported(ModeByteForEditorIndex(i));
-                    item.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
-                    item.IsEnabled = supported;
+                    Controls.FeatureSupport.SetIsSupported(item, supported);
                 }
             }
         }
@@ -156,7 +155,7 @@ namespace NitroController.Frontend.Views
         {
             if (DataContext is MainViewModel vm)
             {
-                ApplySupportedModeVisibility(vm);
+                DimUnsupportedModes(vm);
                 byte resolvedMode = vm.ResolveSupportedPowerMode(vm.ActivePowerMode);
                 _selectedModeIndex = EditorIndexForModeByte(resolvedMode);
             }

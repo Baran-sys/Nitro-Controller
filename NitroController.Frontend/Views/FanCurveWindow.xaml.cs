@@ -177,7 +177,7 @@ public partial class FanCurveWindow : Window
         if (UseDirectEcFanControlRow == null)
             return;
         bool supported = Vm?.IsDirectEcFanControlSupported == true;
-        UseDirectEcFanControlRow.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+        Controls.FeatureSupport.SetIsSupported(UseDirectEcFanControlRow, supported);
         var profile = Vm?.ActiveDirectEcProfile;
         if (supported && profile is not null)
         {

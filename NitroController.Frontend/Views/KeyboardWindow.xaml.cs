@@ -36,7 +36,6 @@ namespace NitroController.Frontend.Views
                 {
                     if (!hasCoverLogo)
                     {
-                        TabLightingTarget.Visibility = Visibility.Collapsed;
                         if (vm.SelectedLightingTab != 0)
                             vm.SelectedLightingTab = 0;
                     }
