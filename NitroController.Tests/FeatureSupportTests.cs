@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using NitroController.Core.Configuration;
 using NitroController.Core.Services;
 using NitroController.Frontend.Controls;
@@ -104,6 +105,40 @@ public class FeatureSupportTests
     }
 
     [TestMethod]
+    [DataRow(true, 0u)] // dGPU Only: there is no second GPU to switch to
+    [DataRow(false, 5u)] // the driver could not carry out the request
+    public void UncertainNo_IsNotRemembered(bool biosDiscrete, uint kmdResponse) => WithSettings(() =>
+    {
+        var first = Create(OtherModel);
+        first.RecallDdsSupport("uncertain");
+        first.IsBiosDiscreteGpuActive = biosDiscrete;
+        first.ApplyStartupGpuState(biosDiscrete, false, No with { KmdResponse = kmdResponse }, true, !biosDiscrete);
+
+        var next = Create(OtherModel);
+        next.RecallDdsSupport("uncertain");
+        next.ApplyStartupGpuState(false, false, null, false, true);
+        Assert.AreEqual(GpuFeatureSupport.Unknown, next.DdsSupportState);
+    });
+
+    [TestMethod]
+    public void WrongRememberedNo_IsCorrectedWhenTheGpuWakes() => WithSettings(() =>
+    {
+        var before = Create(OtherModel);
+        before.RecallDdsSupport("wrong");
+        before.ApplyStartupGpuState(false, false, No, true, true);
+
+        var vm = Create(OtherModel, new AwakeWithDds());
+        vm.RecallDdsSupport("wrong");
+        vm.ApplyStartupGpuState(false, false, null, false, true); // the GPU sleeps
+        Assert.IsTrue(vm.IsGpuAutoActive);
+        Assert.IsFalse(vm.CanUseAdvancedOptimus);
+
+        vm.RetryGpuDiscoveryIfUnknown();
+        PumpUntil(() => vm.CanUseAdvancedOptimus);
+        Assert.IsTrue(vm.CanUseAdvancedOptimus && vm.CanUseHybridGpu);
+    });
+
+    [TestMethod]
     public async Task FirmwareMux_IsReadAgainAfterARefusedRead()
     {
         var hardware = new LateMux();
@@ -160,6 +195,25 @@ public class FeatureSupportTests
         finally { LocalizationService.SetLanguage(language, persist: false); }
     });
 
+    private static void WithSettings(Action test)
+    {
+        var store = ConfigurationService.Instance;
+        var original = store.GetCurrent();
+        try { test(); }
+        finally { store.Save(original); }
+    }
+
+    // Results come back through the dispatcher.
+    private static void PumpUntil(Func<bool> done)
+    {
+        long end = Environment.TickCount64 + 10_000;
+        while (!done() && Environment.TickCount64 < end)
+        {
+            Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+            Thread.Sleep(5);
+        }
+    }
+
     private static void OnStaThread(Action test)
     {
         Exception? failure = null;
@@ -177,10 +231,18 @@ public class FeatureSupportTests
             typeof(MainViewModel).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(vm, value);
         Set("_hw", hardware ?? new MockHardwareService());
         Set("_activeGpuMuxMode", -1);
+        if (hardware is AwakeWithDds) Set("_dispatcher", Dispatcher.CurrentDispatcher);
         Set("<AvailableRefreshRates>k__BackingField", new ObservableCollection<string>());
         vm.SystemModelProvider = () => model;
         vm.IntegratedGpuDisplayProvider = () => true;
         return vm;
+    }
+
+    private sealed class AwakeWithDds : MockHardwareService, IHardwareService
+    {
+        bool? IHardwareService.IsDiscreteGpuDisabled => false;
+        bool IHardwareService.IsNvidiaGpuAwake() => true;
+        DdsStatus? IHardwareService.GetDdsStatus() => Yes;
     }
 
     private sealed class LateMux : MockHardwareService, IHardwareService

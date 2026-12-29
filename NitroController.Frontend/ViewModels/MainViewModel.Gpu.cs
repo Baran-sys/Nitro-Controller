@@ -349,8 +349,11 @@ namespace NitroController.Frontend.ViewModels
 
         internal void RetryGpuDiscoveryIfUnknown()
         {
+            // A "no" that is only remembered is still checked once, or a wrong one would dim the modes for good.
+            bool onlyRemembered = _lastDdsStatus is null && _rememberedDdsSupport == false
+                && !HybridGpuMode.IsKnownModelWithoutDds(CurrentSystemModel);
             if (_disposed || ActiveGpuMuxMode >= 0 ||
-                IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive || IsHybridWithoutDdsActive ||
+                IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive || (IsHybridWithoutDdsActive && !onlyRemembered) ||
                 IsDdsUnsupported(_lastDdsStatus) ||
                 System.Threading.Volatile.Read(ref _gpuSwitchInProgress) != 0)
                 return;
@@ -395,7 +398,10 @@ namespace NitroController.Frontend.ViewModels
             {
                 _lastDdsStatus = status;
                 _isDdsConfirmedUnsupported = !status.IsSupported;
-                RememberDdsSupport(status.IsSupported);
+                // With the BIOS MUX on the NVIDIA GPU there is no second GPU to switch to, and a failed request says
+                // nothing either. Neither "no" holds for the next start.
+                if (status.IsSupported || (!IsBiosDiscreteGpuActive && status.KmdResponse == 0))
+                    RememberDdsSupport(status.IsSupported);
             }
             if (!IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && status is { IsSupported: true, KmdResponse: 0 })
             {
