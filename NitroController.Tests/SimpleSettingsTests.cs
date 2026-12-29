@@ -207,7 +207,12 @@ public sealed class SimpleSettingsTests
                 Assert.IsTrue(tile.IsEnabled);
             Snapshot(window, "main-no-dds");
         }
-        finally { window.Close(); }
+        finally
+        {
+            // Close alone hides it in the tray, and its window events would outlive this thread.
+            typeof(NitroController.Frontend.MainWindow).GetField("_isExplicitExit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(window, true);
+            window.Close();
+        }
     });
 
     private sealed class NoDdsLaptop : MockHardwareService, IHardwareService
