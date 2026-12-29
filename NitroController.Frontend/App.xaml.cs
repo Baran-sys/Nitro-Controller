@@ -233,8 +233,12 @@ namespace NitroController.Frontend
             };
         }
 
+        /// <summary>Window tests need the app's resources, but its startup would reach the real hardware or the running copy.</summary>
+        internal static bool SkipStartupForTests { get; set; }
+
         protected override void OnStartup(StartupEventArgs e)
         {
+            if (SkipStartupForTests) return;
             try { StartApplication(e); }
             catch (Exception ex)
             {

@@ -46,7 +46,7 @@ public partial class MainViewModel
         if (mode != ActivePowerMode || !NitroController.Mode.ProfileManager.IsSupportedMode(mode)) return (new(true, string.Empty), false);
         var tuning = (TuningConfigurationReader?.Invoke() ?? TuningStore.GetCurrent()).Tuning;
         var saved = ProfileForMode(tuning, mode);
-        bool cpuOff = !keepCpuLimits && !AreCpuLimitsUnsupported && (saved.ApplyCpuLimits || HasMode(_cpuLimitsWrittenModes, mode));
+        bool cpuOff = !keepCpuLimits && !AreCpuLimitsUnsupported && !IsCpuLimitsManagedElsewhere && (saved.ApplyCpuLimits || HasMode(_cpuLimitsWrittenModes, mode));
         bool gpuOff = !keepGpuLimits && (saved.ApplyGpuLimits || HasMode(_gpuLimitsWrittenModes, mode));
 
         // Writing the GPU limits that stay on selects the mode again anyway.

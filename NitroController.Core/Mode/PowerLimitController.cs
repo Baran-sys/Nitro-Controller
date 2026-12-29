@@ -29,6 +29,11 @@ namespace NitroController.Mode
         {
             lock (CpuLimitGate)
             {
+            if (NitroController.Core.Diagnostics.ExternalTuningLock.SkipWrite(NitroController.Core.Diagnostics.ExternalTuningArea.CpuLimits))
+            {
+                LastCpuPowerLimitStatus = NitroController.Core.Hardware.CpuPowerLimitController.ManagedByThrottleStopStatus;
+                return true;
+            }
             if (NitroController.Core.Hardware.CpuVendorHelper.IsAmd)
             {
                 var (smuOk, smuStatus) = NitroController.Core.Hardware.AmdRyzenSmuController.TryApplyPowerLimits(pl1Watts, pl2Watts);
@@ -80,7 +85,11 @@ namespace NitroController.Mode
             }
         }
 
-        public static bool SetCpuBoost(int value)
+        public static bool SetCpuBoost(int value) =>
+            NitroController.Core.Diagnostics.ExternalTuningLock.SkipWrite(NitroController.Core.Diagnostics.ExternalTuningArea.CpuLimits) || WriteCpuBoost(value);
+
+        /// <summary>Writes while ThrottleStop runs too; the caller decides whether that is right.</summary>
+        public static bool WriteCpuBoost(int value)
         {
             lock (PowerCfgGate)
             {

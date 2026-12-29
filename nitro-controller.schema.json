@@ -114,6 +114,18 @@
           "title": "Adaptive Idle Polling",
           "description": "Poll sensors less often while the window is hidden and the laptop is cool."
         },
+        "ManageGpuClocksWithAfterburner": {
+          "type": "boolean",
+          "default": false,
+          "title": "Manage GPU Clocks With Afterburner",
+          "description": "Keep writing GPU clocks while MSI Afterburner is running. Off leaves them to it."
+        },
+        "ManageCpuLimitsWithThrottleStop": {
+          "type": "boolean",
+          "default": false,
+          "title": "Manage CPU Limits With ThrottleStop",
+          "description": "Keep writing CPU limits and Turbo while ThrottleStop is running. Off leaves them to it."
+        },
         "KeepAwakeEnabled": {
           "type": "boolean",
           "default": false,

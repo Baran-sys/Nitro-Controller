@@ -407,6 +407,8 @@ public sealed class CpuPowerLimitController
         int? staticPl2FloorWatts = null,
         bool restoreMsrToStaticFloor = false)
     {
+        if (NitroController.Core.Diagnostics.ExternalTuningLock.SkipWrite(NitroController.Core.Diagnostics.ExternalTuningArea.CpuLimits))
+            return new CombinedTransactionResult(true, false, false, false, true, ManagedByThrottleStopStatus);
         lock (_gate)
         {
             if (mchbarBase == 0 && restoreMsrToStaticFloor
@@ -436,6 +438,12 @@ public sealed class CpuPowerLimitController
             if (!HasCustomMsrLimits)
             {
                 status = string.Empty;
+                return true;
+            }
+            // HasCustomMsrLimits stays set, so the first mode change without ThrottleStop clears them.
+            if (NitroController.Core.Diagnostics.ExternalTuningLock.SkipWrite(NitroController.Core.Diagnostics.ExternalTuningArea.CpuLimits))
+            {
+                status = ManagedByThrottleStopStatus;
                 return true;
             }
             var result = RestoreStaticMsrLimitsLocked(staticPl1Watts, staticPl2Watts, tauSeconds);
@@ -650,6 +658,7 @@ public sealed class CpuPowerLimitController
     }
 
     /// <summary>Added when only the MSR could be written: the CPU follows the lower of the MSR and MMIO limits.</summary>
+    public const string ManagedByThrottleStopStatus = "ThrottleStop is running, so CPU limits are left to it.";
     public const string MsrOnlyNote = " The firmware may still hold the CPU to a lower limit of its own.";
 
     /// <summary>

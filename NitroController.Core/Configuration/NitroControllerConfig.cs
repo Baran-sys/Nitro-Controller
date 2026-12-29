@@ -75,6 +75,12 @@ namespace NitroController.Core.Configuration
         /// <summary>Whether hardware tuning controls are enabled.</summary>
         public bool HardwareTuningEnabled { get; set; } = false;
 
+        /// <summary>Keep writing GPU clocks while MSI Afterburner runs. Off: they are left to it.</summary>
+        public bool ManageGpuClocksWithAfterburner { get; set; } = false;
+
+        /// <summary>Keep writing CPU limits and Turbo while ThrottleStop runs. Off: they are left to it.</summary>
+        public bool ManageCpuLimitsWithThrottleStop { get; set; } = false;
+
         /// <summary>Whether the system tray icon is disabled (hidden).</summary>
         public bool DisableTrayIcon { get; set; } = false;
 

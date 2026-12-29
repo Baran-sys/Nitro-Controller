@@ -87,6 +87,15 @@ Example of an unset user profile (an excerpt; other nullable fields are left out
 }
 ```
 
+### MSI Afterburner and ThrottleStop
+
+While MSI Afterburner is running, the app does not write GPU core and memory clocks or the GPU frequency ceiling. While ThrottleStop is running, it does not write PL1, PL2, Tau or CPU boost, and Smart Boost does not lower CPU boost. Power modes, fans and lighting keep working. The tuning window says who manages what. Two switches in `General` change this:
+
+- `ManageGpuClocksWithAfterburner`: keep writing GPU clocks while MSI Afterburner is running (off by default).
+- `ManageCpuLimitsWithThrottleStop`: keep writing CPU limits and boost while ThrottleStop is running (off by default).
+
+Closing the other program writes nothing by itself. The saved values return with **Apply now** in the tuning window or with the next mode change.
+
 ## Overlay layout
 
 `ScalePercent` is 50–200. `BackgroundOpacityPercent` and `TextOpacityPercent` are 0–100, where 0 is transparent. Position presets use Left/Center/Right and Top/Center/Bottom. Each entry in `Slots` chooses `CpuMetric`, `GpuMetric` and `ShowGraph`. `None` requests no sensor for that column. Turning a graph off does not disable its numeric metric's collection. Missing sensor readings display N/A.

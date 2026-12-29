@@ -117,6 +117,7 @@
 
                         <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0,0,0,8">
                             <StackPanel>
+                                <controls:ExternalToolNote DataContext="{Binding CpuLimitsNote}"/>
                                 <controls:SettingDropdownRow x:Name="DropdownCpuBoost" Title="CPU Boost" DropdownMinWidth="220"
                                     ToolTip="Controls Windows processor performance boost policy for the selected power mode."/>
                                 <controls:SettingDropdownRow x:Name="DropdownWindowsPowerMode" Title="OS Power Mode" DropdownMinWidth="220"
@@ -131,7 +132,7 @@
                         <controls:AdvancedOnly>
                             <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
+                                    <Grid x:Name="CpuLimitsHeader" Style="{StaticResource OriginalSectionTitlePanelStyle}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
@@ -272,7 +273,8 @@
                         <controls:AdvancedOnly>
                             <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0">
                                 <StackPanel>
-                                    <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
+                                    <controls:ExternalToolNote DataContext="{Binding GpuClocksNote}"/>
+                                    <Grid x:Name="GpuClocksHeader" Style="{StaticResource OriginalSectionTitlePanelStyle}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>

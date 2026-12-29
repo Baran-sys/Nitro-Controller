@@ -121,6 +121,11 @@ public partial class MainViewModel
             return new(false, "PROCHOT offset must be between 0 and 63°C.");
         if (DriverTuningExecutor is not null) return DriverTuningExecutor(request);
 
+        if (request.ApplyCpuLimits && IsCpuLimitsManagedElsewhere)
+        {
+            Core.Diagnostics.ExternalTuningLock.SkipWrite(Core.Diagnostics.ExternalTuningArea.CpuLimits);
+            request = request with { ApplyCpuLimits = false };
+        }
         if (request.ApplyCpuLimits && AreCpuLimitsUnsupported)
             return new(false, "CPU power limits are not available on AMD processors. Turn CPU limits off and try again.");
 
@@ -381,7 +386,7 @@ public partial class MainViewModel
                     applyProchotOffset ? prochotOffsetCelsius : null, applyCpuLimits, applyGpuLimits, restoreMsrToStaticFloor)));
                 if (!applied.Success) throw new InvalidOperationException(applied.Status);
                 OwnCpuLimitUntouched = applied.OwnCpuLimitUntouched;
-                if (applyCpuLimits) _cpuLimitsWrittenModes |= 1 << mode;
+                if (applyCpuLimits && !IsCpuLimitsManagedElsewhere) _cpuLimitsWrittenModes |= 1 << mode;
                 // Reset writes the laptop's own GPU limits, so nothing is left to undo.
                 if (applyGpuLimits) _gpuLimitsWrittenModes = persistApplySwitches ? _gpuLimitsWrittenModes | 1 << mode : _gpuLimitsWrittenModes & ~(1 << mode);
             }

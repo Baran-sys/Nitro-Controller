@@ -100,6 +100,7 @@ namespace NitroController.Frontend
                 }
             }
 
+            NitroController.Core.Diagnostics.ExternalTuningLock.Enabled = hw is not MockHardwareService;
             var vm = new MainViewModel(hw);
             if (hardwareFallbackWarning is not null)
             {

@@ -573,6 +573,7 @@ namespace NitroController.Gpu
         {
             core = Math.Clamp(core, MinCoreOffset, MaxCoreOffset);
             memory = Math.Clamp(memory, MinMemoryOffset, MaxMemoryOffset);
+            if (SkipForAfterburner()) return 1;
 
             var target = GetTuningApplyTarget(allowRefreshDevice: true);
             if (target == TuningApplyTarget.Unavailable)
@@ -641,8 +642,24 @@ namespace NitroController.Gpu
 
         public bool ResetGpuClockCeiling() => ApplyOrQueueClockCeiling(0);
 
+        /// <summary>
+        /// MSI Afterburner sets the same clocks. Writes still waiting for the GPU to wake up are dropped too, so
+        /// they do not surprise it later.
+        /// </summary>
+        private bool SkipForAfterburner()
+        {
+            if (!NitroController.Core.Diagnostics.ExternalTuningLock.SkipWrite(NitroController.Core.Diagnostics.ExternalTuningArea.GpuClocks)) return false;
+            lock (_pendingTuningGate)
+            {
+                _pendingClockOffsets = null;
+                _pendingClockCeilingMhz = null;
+            }
+            return true;
+        }
+
         private bool ApplyOrQueueClockCeiling(int ceilingMhz)
         {
+            if (SkipForAfterburner()) return true;
             var target = GetTuningApplyTarget(allowRefreshDevice: true);
             if (target == TuningApplyTarget.Unavailable)
                 return false;
@@ -685,6 +702,8 @@ namespace NitroController.Gpu
                     clocks = _pendingClockOffsets;
                     ceiling = _pendingClockCeilingMhz;
                 }
+                if (!clocks.HasValue && !ceiling.HasValue) return;
+                if (SkipForAfterburner()) return;
 
                 if (clocks.HasValue)
                     ApplyClocksImmediate(clocks.Value.Core, clocks.Value.Memory);

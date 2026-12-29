@@ -229,7 +229,7 @@ namespace NitroController.Frontend.ViewModels
             req =>
             {
                 if (req.Epoch == System.Threading.Volatile.Read(ref _smartBoostEpoch))
-                    NitroController.Mode.PowerLimitController.SetCpuBoost(req.Mode);
+                    WriteSmartBoost(req.Mode);
             },
             (_, latest) => latest);
 

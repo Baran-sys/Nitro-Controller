@@ -21,6 +21,11 @@ namespace NitroController.Frontend.Views
             Interval = TimeSpan.FromSeconds(3)
         };
 
+        private readonly System.Windows.Threading.DispatcherTimer _externalToolTimer = new()
+        {
+            Interval = TimeSpan.FromSeconds(3)
+        };
+
         public ModeSettingsWindow()
         {
             InitializeComponent();
@@ -36,6 +41,7 @@ namespace NitroController.Frontend.Views
                 _verificationTimer.Stop();
                 SetVerificationText(string.Empty);
             };
+            _externalToolTimer.Tick += async (_, _) => await RefreshExternalToolsAsync();
             LimitHeight(SystemParameters.WorkArea.Height);
             Services.WindowPlacement.TrackWorkAreaHeight(this, LimitHeight);
             Loaded += ModeSettingsWindow_Loaded;
@@ -48,6 +54,7 @@ namespace NitroController.Frontend.Views
             Closed += (_, _) =>
             {
                 _verificationTimer.Stop();
+                _externalToolTimer.Stop();
                 if (DataContext is MainViewModel vm)
                     vm.PropertyChanged -= OnTuningVmPropertyChanged;
                 DropdownCpuBoost.SelectionChanged -= CpuBoostDropdown_Changed;
@@ -81,6 +88,15 @@ namespace NitroController.Frontend.Views
                 await vm.RefreshProchotLockStateAsync();
             }
             SyncFromViewModel();
+            await RefreshExternalToolsAsync();
+            if (IsLoaded) _externalToolTimer.Start();
+        }
+
+        private async System.Threading.Tasks.Task RefreshExternalToolsAsync()
+        {
+            if (DataContext is not MainViewModel vm) return;
+            await vm.RefreshExternalTuningAsync();
+            UpdateApplyLimitPanels();
         }
 
         private void OnTuningVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -321,17 +337,23 @@ namespace NitroController.Frontend.Views
 
         private void UpdateApplyLimitPanels()
         {
+            var tuning = DataContext as MainViewModel;
+            bool cpuHere = tuning?.CpuLimitsNote.State != ExternalToolNoteState.Managed;
+            bool clocksHere = tuning?.GpuClocksNote.State != ExternalToolNoteState.Managed;
+            if (CpuLimitsHeader != null) CpuLimitsHeader.IsEnabled = cpuHere;
+            if (GpuClocksHeader != null) GpuClocksHeader.IsEnabled = clocksHere;
+            if (DropdownCpuBoost != null) DropdownCpuBoost.IsEnabled = cpuHere;
             if (CpuLimitsPanel != null)
-                CpuLimitsPanel.IsEnabled = SwitchApplyCpuLimits?.IsChecked == true;
+                CpuLimitsPanel.IsEnabled = cpuHere && SwitchApplyCpuLimits?.IsChecked == true;
             bool gpuAvailable = DataContext is MainViewModel { IsGpuProfileTuningAvailable: true };
             if (GpuLimitsPanel != null)
                 GpuLimitsPanel.IsEnabled = gpuAvailable && SwitchApplyGpuLimits?.IsChecked == true;
             bool fallbackAvailable = DataContext is MainViewModel { IsGpuClockLockFallbackAvailable: true };
             if (GpuClockLockPanel != null)
-                GpuClockLockPanel.IsEnabled = fallbackAvailable && SwitchApplyGpuLimits?.IsChecked == true;
+                GpuClockLockPanel.IsEnabled = clocksHere && fallbackAvailable && SwitchApplyGpuLimits?.IsChecked == true;
             bool clocksAvailable = DataContext is MainViewModel { IsGpuClockTuningAvailable: true };
             if (GpuClocksPanel != null)
-                GpuClocksPanel.IsEnabled = clocksAvailable && SwitchApplyGpuClocks?.IsChecked == true;
+                GpuClocksPanel.IsEnabled = clocksHere && clocksAvailable && SwitchApplyGpuClocks?.IsChecked == true;
             bool thermalAvailable = DataContext is MainViewModel { IsGpuThermalTargetSupported: true };
             if (GpuThermalTargetPanel != null)
                 GpuThermalTargetPanel.IsEnabled = thermalAvailable && SwitchApplyGpuThermalTarget?.IsChecked == true;
@@ -674,7 +696,7 @@ namespace NitroController.Frontend.Views
                 if (verified) _drafts.MarkSaved(_selectedModeIndex);
                 LoadModeData();
                 string message = verified
-                    ? Services.LocalizationService.Translate("Applied and read back successfully.")
+                    ? Services.LocalizationService.Translate(vm.AppliedNote)
                     : (string.IsNullOrWhiteSpace(vm.DiagnosticMessage)
                         ? Services.LocalizationService.Translate("Could not apply.")
                         : Services.LocalizationService.Translate(vm.DiagnosticMessage));
@@ -788,7 +810,7 @@ namespace NitroController.Frontend.Views
                 bool boostOk = (vm.ActivePowerMode != boostMode || await vm.ApplyCpuBoostForModeAsync(boostMode)) && released;
                 SetVerificationText(
                     boostOk
-                        ? Services.LocalizationService.Translate("Applied and read back successfully.")
+                        ? Services.LocalizationService.Translate(vm.AppliedNote)
                         : Services.LocalizationService.Translate("Could not apply."),
                     boostOk
                         ? TryFindResource("SuccessTextBrush") as Brush ?? Brushes.LightGreen
@@ -849,8 +871,7 @@ namespace NitroController.Frontend.Views
                 }
 
                 string message = verified
-                    ? Services.LocalizationService.Translate(vm.OwnCpuLimitUntouched
-                        ? MainViewModel.OwnCpuLimitNote : "Applied and read back successfully.")
+                    ? Services.LocalizationService.Translate(vm.AppliedNote)
                     : (string.IsNullOrWhiteSpace(vm.DiagnosticMessage)
                         ? Services.LocalizationService.Translate("Could not apply.")
                         : Services.LocalizationService.Translate(vm.DiagnosticMessage));

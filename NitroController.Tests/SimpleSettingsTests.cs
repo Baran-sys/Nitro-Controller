@@ -4,9 +4,11 @@ using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using NitroController.Core.Diagnostics;
 using NitroController.Core.Services;
 using NitroController.Frontend.Controls;
 using NitroController.Frontend.Services;
+using NitroController.Frontend.ViewModels;
 using NitroController.Frontend.Views;
 
 namespace NitroController.Tests;
@@ -259,6 +261,55 @@ public sealed class SimpleSettingsTests
     });
 
     [TestMethod]
+    public void TuningWindow_LeavesValuesToTheOtherProgram() => RunIsolated(nameof(TuningWindow_LeavesValuesToTheOtherProgram), () =>
+    {
+        AdvancedSettings.Current.Show = true;
+        string[] running = ["MSIAfterburner", "ThrottleStop"];
+        ExternalMonitorDetector.ProcessNameProvider = () => running;
+        var vm = new MainViewModel(new MockHardwareService());
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        ExternalTuningLock.Enabled = true;
+        typeof(MainViewModel).GetMethod("SetTuningEnabledState", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(vm, [true]);
+        var window = new ModeSettingsWindow { DataContext = vm, Left = -3000, Top = -3000, ShowInTaskbar = false };
+        bool Enabled(string name) => ((UIElement)window.FindName(name)).IsEnabled;
+        void Refresh()
+        {
+            var refresh = vm.RefreshExternalTuningAsync();
+            Assert.IsTrue(PumpUntil(() => refresh.IsCompleted));
+            typeof(ModeSettingsWindow).GetMethod("UpdateApplyLimitPanels", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(window, null);
+        }
+        try
+        {
+            window.Show();
+            Assert.IsTrue(PumpUntil(() => vm.CpuLimitsNote.IsVisible && vm.GpuClocksNote.IsVisible));
+            Refresh();
+            Assert.IsFalse(Enabled("SwitchApplyCpuLimits") || Enabled("DropdownCpuBoost") || Enabled("SwitchApplyGpuClocks"));
+            Assert.IsTrue(Enabled("DropdownWindowsPowerMode") && Enabled("BtnReset"), "Only the overlapping settings are locked.");
+            var notes = Notes(window).ToArray();
+            Assert.HasCount(2, notes);
+            Assert.IsTrue(PumpUntil(() => notes.All(n => n.ActualHeight > 60)), "Both notes must be drawn.");
+            Snapshot(window, "tuning-managed");
+            ((ScrollViewer)window.FindName("TuningScroll")).ScrollToEnd();
+            PumpUntil(() => ((ScrollViewer)window.FindName("TuningScroll")).VerticalOffset > 0);
+            Snapshot(window, "tuning-managed-end");
+
+            vm.CpuLimitsNote.ChoiceCommand!.Execute(null);
+            Assert.IsTrue(PumpUntil(() => vm.CpuLimitsNote.State == ExternalToolNoteState.ManagedHere));
+            Refresh();
+            Assert.IsTrue(Enabled("SwitchApplyCpuLimits") && Enabled("DropdownCpuBoost"));
+            Assert.AreEqual(ExternalToolNoteState.Managed, vm.GpuClocksNote.State, "The other choice is separate.");
+
+            running = [];
+            Refresh();
+            Assert.IsFalse(vm.CpuLimitsNote.IsVisible || vm.GpuClocksNote.IsVisible);
+        }
+        finally { window.Close(); }
+
+        static IEnumerable<ExternalToolNote> Notes(DependencyObject node) => node is ExternalToolNote note ? [note]
+            : LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>().SelectMany(Notes);
+    });
+
+    [TestMethod]
     public void MouseWheel_ScrollsThePage_InsteadOfChangingAClosedDropdown() => RunIsolated(nameof(MouseWheel_ScrollsThePage_InsteadOfChangingAClosedDropdown), () =>
     {
         var row = new NitroController.Frontend.Controls.SettingDropdownRow { ItemsSource = new[] { "Automatic", "Music", "Movies" } };
@@ -314,7 +365,7 @@ public sealed class SimpleSettingsTests
     public void AutomationWindow_AddsChangesAndRemovesARule() => RunIsolated(nameof(AutomationWindow_AddsChangesAndRemovesARule), () =>
     {
         LocalizationService.SetLanguage("tr-TR", persist: false);
-        var model = new NitroController.Frontend.ViewModels.AutomationRulesViewModel(["Quiet", "Balanced", "Turbo"], ["144 Hz", "60 Hz"], () => { });
+        var model = new AutomationRulesViewModel(["Quiet", "Balanced", "Turbo"], ["144 Hz", "60 Hz"], () => { });
         var window = new AutomationWindow { DataContext = model, Left = -3000, Top = -3000, ShowInTaskbar = false };
         try
         {
@@ -431,6 +482,7 @@ public sealed class SimpleSettingsTests
         Exception? failure = null;
         var thread = new Thread(() =>
         {
+            NitroController.Frontend.App.SkipStartupForTests = true;
             var app = new NitroController.Frontend.App();
             try
             {
