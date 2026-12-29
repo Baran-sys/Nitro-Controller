@@ -129,6 +129,10 @@
                             <controls:SettingSwitchRow Title="CPU Temp in Tray"
                                                       ToolTip="Display the live CPU temperature directly on the system tray icon."
                                                       IsChecked="{Binding IsShowCpuTempInTrayEnabled, Mode=TwoWay}"/>
+
+                            <controls:SettingSwitchRow Title="Open Near Tray"
+                                                      ToolTip="Open the main window next to the system tray instead of in the middle of the screen."
+                                                      IsChecked="{Binding IsOpenNearTrayEnabled, Mode=TwoWay}"/>
                         </StackPanel>
                     </Expander>
 

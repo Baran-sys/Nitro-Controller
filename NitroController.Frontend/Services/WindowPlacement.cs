@@ -77,6 +77,43 @@ internal static class WindowPlacement
         }
     }
 
+    /// <summary>
+    /// Moves a window next to the system tray and returns the space it was placed in, or null when Windows does
+    /// not tell. The tray is always on the primary monitor. A hidden taskbar can lie on the monitor below it, so
+    /// the monitor is not looked up from the taskbar.
+    /// </summary>
+    public static TrayArea? PlaceNextToTray(Window window)
+    {
+        nint handle = new WindowInteropHelper(window).Handle;
+        nint monitor = MonitorFromWindow(nint.Zero, MonitorDefaultToPrimary);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (handle == nint.Zero || monitor == nint.Zero || !GetMonitorInfo(monitor, ref info)) return null;
+
+        nint tray = FindWindow("Shell_TrayWnd", null);
+        PixelRect? taskbar = tray != nint.Zero && IsWindowVisible(tray) && GetWindowRect(tray, out PixelRect bar) ? bar : null;
+
+        TrayArea? area = null;
+        // Arriving on a monitor with another scale resizes the window, so place it again with the new size.
+        for (int pass = 0; pass < 3; pass++)
+        {
+            double scale = ScaleOf(handle);
+            area = WindowPlacementMath.NextToTray(info.Monitor, info.WorkArea, scale, taskbar);
+            if (!MoveTo(handle, area.Value)) return null;
+            if (ScaleOf(handle) == scale) break;
+            window.UpdateLayout();
+        }
+        return area;
+    }
+
+    /// <summary>Puts a window in its corner of <paramref name="area"/> with the size it has now.</summary>
+    public static bool MoveTo(nint handle, TrayArea area)
+    {
+        if (!GetWindowRect(handle, out PixelRect bounds)) return false;
+        PixelPoint position = area.Place(bounds.Width, bounds.Height);
+        if (position != new PixelPoint(bounds.Left, bounds.Top)) Move(handle, position);
+        return true;
+    }
+
     public static bool TryGetBounds(nint handle, out PixelRect bounds) => GetWindowRect(handle, out bounds);
 
     private static void MoveInside(Window window)
@@ -110,6 +147,7 @@ internal static class WindowPlacement
     private static void Move(nint handle, PixelPoint position) =>
         SetWindowPos(handle, nint.Zero, position.X, position.Y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
 
+    private const uint MonitorDefaultToPrimary = 1;
     private const uint MonitorDefaultToNearest = 2;
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoZOrder = 0x0004;
@@ -134,6 +172,13 @@ internal static class WindowPlacement
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint FindWindow(string className, string? windowName);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(nint window);
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);

@@ -18,6 +18,15 @@ internal readonly record struct OverlayArea(PixelRect Monitor, PixelRect Work, d
     public int Px(double dips) => (int)Math.Round(dips * Scale);
 }
 
+/// <summary>Space for a window next to the tray, in physical pixels, and the corner of it that is nearest to the tray.</summary>
+internal readonly record struct TrayArea(PixelRect Space, bool Right, bool Bottom)
+{
+    /// <summary>Position of a window in that corner. The top left of a window that is too large stays visible.</summary>
+    public PixelPoint Place(int width, int height) => new(
+        Right ? Math.Max(Space.Left, Space.Right - width) : Space.Left,
+        Bottom ? Math.Max(Space.Top, Space.Bottom - height) : Space.Top);
+}
+
 /// <summary>Window positions, without any call into Windows.</summary>
 internal static class WindowPlacementMath
 {
@@ -27,6 +36,7 @@ internal static class WindowPlacementMath
     private const double WorkAreaBottomGapDips = 16.0;
     private const double HiddenTaskbarBottomGapDips = 20.0;
     private const int EdgeOffsetPixels = 14;
+    private const double TrayGapDips = 12.0;
 
     /// <summary>Nearest position with the whole window inside; the top left corner wins when it does not fit.</summary>
     public static PixelPoint MoveInside(PixelRect window, PixelRect work) => new(
@@ -56,6 +66,36 @@ internal static class WindowPlacementMath
             "BottomRight" => new PixelPoint(right, PillBottom(area, taskbar) - height),
             _ => new PixelPoint(centered, PillBottom(area, taskbar) - height)
         };
+    }
+
+    /// <summary>
+    /// The part of the primary monitor a window next to the tray may use, and the corner the tray is in.
+    /// A taskbar that hides itself takes nothing from the work area, so it only counts while it is on the screen.
+    /// </summary>
+    public static TrayArea NextToTray(PixelRect monitor, PixelRect work, double scale, PixelRect? taskbar)
+    {
+        int gap = (int)Math.Round(TrayGapDips * scale);
+        var free = work;
+        bool right = true, bottom = true;
+        if (taskbar is { } bar)
+        {
+            bool open = Math.Min(bar.Right, monitor.Right) - Math.Max(bar.Left, monitor.Left) >= TaskbarVisibleMinHeightDips * scale
+                && Math.Min(bar.Bottom, monitor.Bottom) - Math.Max(bar.Top, monitor.Top) >= TaskbarVisibleMinHeightDips * scale;
+            if (bar.Width >= bar.Height)
+            {
+                bottom = bar.Top + bar.Bottom >= monitor.Top + monitor.Bottom;
+                if (open && bottom) free.Bottom = Math.Min(free.Bottom, monitor.Bottom - bar.Height);
+                else if (open) free.Top = Math.Max(free.Top, monitor.Top + bar.Height);
+            }
+            else
+            {
+                right = bar.Left + bar.Right >= monitor.Left + monitor.Right;
+                if (open && right) free.Right = Math.Min(free.Right, monitor.Right - bar.Width);
+                else if (open) free.Left = Math.Max(free.Left, monitor.Left + bar.Width);
+            }
+        }
+
+        return new TrayArea(new PixelRect(free.Left + gap, free.Top + gap, free.Right - gap, free.Bottom - gap), right, bottom);
     }
 
     private static int PillBottom(OverlayArea area, PixelRect? taskbar)

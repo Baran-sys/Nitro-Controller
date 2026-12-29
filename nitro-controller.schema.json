@@ -150,6 +150,12 @@
           "title": "Show CPU Temp In Tray",
           "description": "Show the CPU temperature on the tray icon."
         },
+        "OpenNearTray": {
+          "type": "boolean",
+          "default": false,
+          "title": "Open Near Tray",
+          "description": "Open the main window next to the system tray instead of in the middle of the screen."
+        },
         "ModeFlashEnabled": {
           "type": "boolean",
           "default": true,

@@ -126,6 +126,9 @@ namespace NitroController.Core.Configuration
         /// <summary>Render live CPU temperature on the system tray icon.</summary>
         public bool ShowCpuTempInTray { get; set; } = false;
 
+        /// <summary>Open the main window next to the system tray instead of in the middle of the screen.</summary>
+        public bool OpenNearTray { get; set; } = false;
+
         /// <summary>Briefly flash keyboard in the selected power mode's color on mode switch.</summary>
         public bool ModeFlashEnabled { get; set; } = true;
 
