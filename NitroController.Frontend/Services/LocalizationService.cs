@@ -170,7 +170,8 @@ public static class LocalizationService
                     LocalizeTree(actions);
                 return;
             case LabeledTabSwitcher tabs:
-                Apply(tabs, LabeledTabSwitcher.LeftTextProperty); Apply(tabs, LabeledTabSwitcher.RightTextProperty); return;
+                Apply(tabs, LabeledTabSwitcher.LeftTextProperty); Apply(tabs, LabeledTabSwitcher.RightTextProperty);
+                tabs.LocalizeToolTips(); return;
             case TextBlock external when GetIsExternalText(external):
                 return;
             case TextBlock text:

@@ -61,6 +61,27 @@ namespace NitroController.Frontend.Controls
             set => SetValue(SelectedIndexProperty, value);
         }
 
+        /// <summary>False when the laptop does not have what the right tab controls; the tab is then dimmed.</summary>
+        public static readonly DependencyProperty IsRightSupportedProperty =
+            DependencyProperty.Register(nameof(IsRightSupported), typeof(bool), typeof(LabeledTabSwitcher),
+                new PropertyMetadata(true, (d, _) => ((LabeledTabSwitcher)d).UpdateRightSupport()));
+
+        public bool IsRightSupported
+        {
+            get => (bool)GetValue(IsRightSupportedProperty);
+            set => SetValue(IsRightSupportedProperty, value);
+        }
+
+        internal void LocalizeToolTips()
+        {
+            if (_rightRadio != null) NitroController.Frontend.Services.LocalizationService.LocalizeToolTip(_rightRadio);
+        }
+
+        private void UpdateRightSupport()
+        {
+            if (_rightRadio != null) FeatureSupport.SetIsSupported(_rightRadio, IsRightSupported);
+        }
+
         public static readonly RoutedEvent SelectionChangedEvent =
             EventManager.RegisterRoutedEvent(nameof(SelectionChanged), RoutingStrategy.Bubble, typeof(RoutedEventHandler), typeof(LabeledTabSwitcher));
 
@@ -96,6 +117,7 @@ namespace NitroController.Frontend.Controls
             }
 
             UpdateRadioStates();
+            UpdateRightSupport();
         }
 
         private void OnRadioChecked(object sender, RoutedEventArgs e)
