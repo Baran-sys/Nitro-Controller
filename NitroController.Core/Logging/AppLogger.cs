@@ -43,6 +43,7 @@ namespace NitroController
             "[PowerMode]",
             "[Startup]",
             "[AutoAdapt]",
+            "[BootLighting]",
             "[Warning]",
             "WARN"
         ];

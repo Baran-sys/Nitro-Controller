@@ -95,8 +95,8 @@ namespace NitroController.Frontend.Services
                     <AllowStartOnDemand>true</AllowStartOnDemand>
                     <Enabled>true</Enabled>
                     <Hidden>true</Hidden>
-                    <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
-                    <Priority>6</Priority>
+                    <ExecutionTimeLimit>PT3M</ExecutionTimeLimit>
+                    <Priority>2</Priority>
                   </Settings>
                   <Triggers>
                     <BootTrigger>
