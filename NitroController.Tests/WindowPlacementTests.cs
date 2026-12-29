@@ -1,3 +1,8 @@
+using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Threading;
 using NitroController.Frontend.Services;
 
 namespace NitroController.Tests;
@@ -45,6 +50,48 @@ public class WindowPlacementTests
     }
 
     [TestMethod]
+    public void NextToTray_SitsAboveAnOpenTaskbar()
+    {
+        var area = WindowPlacementMath.NextToTray(FullHd, new PixelRect(0, 0, 1920, 1032), 1.0, new PixelRect(0, 1032, 1920, 1080));
+        Assert.AreEqual(new PixelPoint(1920 - 12 - 455, 1032 - 12 - 700), area.Place(455, 700));
+        Assert.AreEqual(1032 - 12 - 800, area.Place(455, 800).Y, "A taller window grows upwards.");
+
+        var scaled = WindowPlacementMath.NextToTray(FullHd, new PixelRect(0, 0, 1920, 1008), 1.5, new PixelRect(0, 1008, 1920, 1080));
+        Assert.AreEqual(new PixelPoint(1920 - 18 - 683, 1008 - 18 - 900), scaled.Place(683, 900));
+    }
+
+    [TestMethod]
+    public void NextToTray_FollowsATaskbarThatHidesItself()
+    {
+        // The work area is the whole monitor in both cases.
+        var hidden = WindowPlacementMath.NextToTray(FullHd, FullHd, 1.0, new PixelRect(0, 1078, 1920, 1126));
+        Assert.AreEqual(new PixelPoint(1453, 1080 - 12 - 700), hidden.Place(455, 700));
+        var open = WindowPlacementMath.NextToTray(FullHd, FullHd, 1.0, new PixelRect(0, 1032, 1920, 1080));
+        Assert.AreEqual(new PixelPoint(1453, 1032 - 12 - 700), open.Place(455, 700));
+        var sliding = WindowPlacementMath.NextToTray(FullHd, FullHd, 1.0, new PixelRect(0, 1050, 1920, 1098));
+        Assert.AreEqual(open, sliding, "A taskbar that is still sliding in ends fully open.");
+        Assert.AreEqual(hidden, WindowPlacementMath.NextToTray(FullHd, FullHd, 1.0, null));
+    }
+
+    [TestMethod]
+    public void NextToTray_FollowsATaskbarOnAnotherEdge()
+    {
+        var top = WindowPlacementMath.NextToTray(FullHd, new PixelRect(0, 48, 1920, 1080), 1.0, new PixelRect(0, 0, 1920, 48));
+        Assert.AreEqual(new PixelPoint(1453, 60), top.Place(455, 700));
+        var left = WindowPlacementMath.NextToTray(FullHd, new PixelRect(62, 0, 1920, 1080), 1.0, new PixelRect(0, 0, 62, 1080));
+        Assert.AreEqual(new PixelPoint(74, 368), left.Place(455, 700));
+        var right = WindowPlacementMath.NextToTray(FullHd, new PixelRect(0, 0, 1858, 1080), 1.0, new PixelRect(1858, 0, 1920, 1080));
+        Assert.AreEqual(new PixelPoint(1858 - 12 - 455, 368), right.Place(455, 700));
+    }
+
+    [TestMethod]
+    public void NextToTray_KeepsTheTitleBarOfATallWindowOnTheScreen()
+    {
+        var area = WindowPlacementMath.NextToTray(FullHd, new PixelRect(0, 0, 1920, 1032), 1.0, new PixelRect(0, 1032, 1920, 1080));
+        Assert.AreEqual(new PixelPoint(1453, 12), area.Place(455, 1300));
+    }
+
+    [TestMethod]
     public void ModePill_UsesTheMonitorItIsShownOn()
     {
         var left = new PixelRect(-2560, 0, 0, 1440);
@@ -60,5 +107,76 @@ public class WindowPlacementTests
         var area = new OverlayArea(FullHd, FullHd, 1.0, 180, 48);
         Assert.AreEqual(1080 - 20 - 48, WindowPlacementMath.ModePill("BottomCenter", area, new PixelRect(0, 1078, 1920, 1126)).Y);
         Assert.AreEqual(1080 - 20 - 48, WindowPlacementMath.ModePill("BottomRight", area, null).Y);
+    }
+
+    [TestMethod]
+    public void TrayAnchor_GrowsUpwardsUntilTheWindowIsDragged() => RunSta(() =>
+    {
+        var window = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+            ShowActivated = false, Width = 300, Height = 200, Left = 0, Top = 0
+        };
+        var anchor = new TrayAnchor(window);
+        WindowPlacement.KeepGrowthOnScreen(window);
+        try
+        {
+            window.Show();
+            Assert.IsFalse(anchor.WasPlaced);
+            Assert.IsTrue(anchor.Place());
+            Assert.IsTrue(anchor.WasPlaced);
+            var placed = Bounds(window);
+            Assert.IsGreaterThan(0, placed.Left);
+
+            Resize(window, 260);
+            var grown = Bounds(window);
+            Assert.IsGreaterThan(placed.Height, grown.Height);
+            Assert.AreEqual((placed.Left, placed.Bottom), (grown.Left, grown.Bottom));
+            Resize(window, 200);
+            Assert.AreEqual(placed, Bounds(window));
+
+            var rect = placed;
+            _ = SendMessage(new WindowInteropHelper(window).Handle, 0x0216, 0, ref rect); // WM_MOVING, as in a drag.
+            window.Left = 20;
+            window.Top = 30;
+            var dragged = Bounds(window);
+            Resize(window, 260);
+            Assert.AreEqual((dragged.Left, dragged.Top), (Bounds(window).Left, Bounds(window).Top), "A dragged window stays where the user put it.");
+
+            Assert.IsTrue(anchor.Place());
+            Assert.AreEqual(grown, Bounds(window), "Opening it again brings it back.");
+        }
+        finally { window.Close(); }
+    });
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern nint SendMessage(nint window, int message, nint wParam, ref PixelRect rect);
+
+    private static void Resize(Window window, double height)
+    {
+        window.Height = height;
+        window.UpdateLayout();
+        window.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+    }
+
+    private static PixelRect Bounds(Window window)
+    {
+        Assert.IsTrue(WindowPlacement.TryGetBounds(new WindowInteropHelper(window).Handle, out PixelRect bounds));
+        return bounds;
+    }
+
+    private static void RunSta(Action body)
+    {
+        ExceptionDispatchInfo? failure = null;
+        var thread = new Thread(() =>
+        {
+            try { body(); }
+            catch (Exception ex) { failure = ExceptionDispatchInfo.Capture(ex); }
+            finally { Dispatcher.CurrentDispatcher.InvokeShutdown(); }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        failure?.Throw();
     }
 }

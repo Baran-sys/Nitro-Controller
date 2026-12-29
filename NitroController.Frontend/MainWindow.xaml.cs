@@ -45,6 +45,7 @@ namespace NitroController.Frontend
                     viewModel.SetMainWindowTelemetryVisible(IsVisible && WindowState != WindowState.Minimized);
             }
             StateChanged += (_, _) => SyncMainWindowTelemetry();
+            _trayAnchor = new TrayAnchor(this);
             WindowPlacement.KeepGrowthOnScreen(this);
             IsVisibleChanged += (_, _) =>
             {

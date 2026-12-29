@@ -195,6 +195,7 @@ namespace NitroController.Frontend.ViewModels
                 IsAdaptiveIdlePollingEnabled = cfg.General.AdaptiveIdlePolling;
                 IsKeepAwakeEnabled = cfg.General.KeepAwakeEnabled;
                 IsShowCpuTempInTrayEnabled = cfg.General.ShowCpuTempInTray;
+                IsOpenNearTrayEnabled = cfg.General.OpenNearTray;
                 IsModeFlashEnabled = cfg.General.ModeFlashEnabled;
                 IsWindowPinned = cfg.General.WindowPinned;
                 IsGlobalHotkeyEnabled = cfg.General.GlobalToggleShortcutEnabled;
@@ -265,6 +266,7 @@ namespace NitroController.Frontend.ViewModels
                     cfg.General.AdaptiveIdlePolling = IsAdaptiveIdlePollingEnabled;
                     cfg.General.KeepAwakeEnabled = IsKeepAwakeEnabled;
                     cfg.General.ShowCpuTempInTray = IsShowCpuTempInTrayEnabled;
+                    cfg.General.OpenNearTray = IsOpenNearTrayEnabled;
                     cfg.General.ModeFlashEnabled = IsModeFlashEnabled;
                     cfg.General.ModeKeyAction = ModeKeyLabelToConfig(SelectedModeKeyAction);
                     cfg.General.ModeKeyProgramPath = ModeKeyProgramPath;

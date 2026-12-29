@@ -11,6 +11,7 @@ public partial class MainWindow
 {
     private static readonly TimeSpan HiddenToolWindowCleanupDelay = TimeSpan.FromSeconds(60);
     private DispatcherTimer? _hiddenToolWindowCleanupTimer;
+    private Services.TrayAnchor? _trayAnchor;
 
     private void CancelHiddenToolWindowCleanup()
     {
@@ -64,6 +65,19 @@ public partial class MainWindow
             Services.MemoryOptimizer.ScheduleBackgroundTrim(delayMs: 300, aggressiveWorkingSetTrim: false);
     }
 
+    private void PlaceOnOpen()
+    {
+        if (DataContext is ViewModels.MainViewModel { IsOpenNearTrayEnabled: true } && _trayAnchor?.Place() == true)
+            return;
+        if (_trayAnchor?.WasPlaced == true)
+        {
+            // The option was switched off: go back to the middle, where the window opens without it.
+            _trayAnchor.Release();
+            ApplyResponsivePercentageSize();
+        }
+        Services.WindowPlacement.BringBackIfUnreachable(this);
+    }
+
     public void ShowAndRestore()
     {
         RunOnUi(() =>
@@ -83,7 +97,7 @@ public partial class MainWindow
                     Services.FluentWindowAnimator.PrepareWindowEnter(this, fromOffsetYDips: 14.0, fromScale: 0.975);
                     Services.WindowSystemShadow.SuppressBorderNow(this);
                     Show();
-                    Services.WindowPlacement.BringBackIfUnreachable(this);
+                    PlaceOnOpen();
                     Services.WindowSystemShadow.SuppressBorderNow(this);
                     Services.FluentWindowAnimator.AnimateWindowEnter(this, fromOffsetYDips: 14.0, fromScale: 0.975, durationMs: 205);
                     _ = Services.UpdateCheckService.TryPromptPendingUpdateAsync();

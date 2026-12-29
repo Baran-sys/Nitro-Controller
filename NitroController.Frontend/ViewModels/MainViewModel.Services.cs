@@ -282,6 +282,7 @@ namespace NitroController.Frontend.ViewModels
         [ObservableProperty] private bool _isShowCpuTempInTrayEnabled = false;
         [ObservableProperty] private bool _isModeFlashEnabled = true;
         [ObservableProperty] private bool _isWindowPinned = false;
+        [ObservableProperty] private bool _isOpenNearTrayEnabled = false;
         [ObservableProperty] private bool _isWinKeyLocked = false;
         [ObservableProperty] private bool _isGlobalHotkeyEnabled = true;
         [ObservableProperty] private bool _isLockKeyOsdEnabled = true;
@@ -595,6 +596,16 @@ namespace NitroController.Frontend.ViewModels
             catch (Exception ignored) { AppLogger.Ignored(ignored); }
             TrayCpuTempDisplayHandler?.Invoke(value);
             DiagnosticMessage = value ? "Tray icon now shows live CPU temperature." : "Tray icon restored to Nitro-Controller logo.";
+        }
+
+        partial void OnIsOpenNearTrayEnabledChanged(bool value)
+        {
+            if (_disposed) return;
+            try
+            {
+                NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.OpenNearTray = value);
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
         }
 
         partial void OnIsModeFlashEnabledChanged(bool value)
