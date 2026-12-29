@@ -243,7 +243,7 @@
               </TextBlock>
             </Grid>
             <UniformGrid Columns="5" Rows="1" Margin="0,2,0,2">
-              <Button AutomationProperties.Name="Auto" Height="52" Margin="2.5" CommandParameter="1" Command="{Binding SetGpuMuxModeCommand}"
+              <Button AutomationProperties.Name="Auto" Height="Auto" MinHeight="52" Margin="2.5" CommandParameter="1" Command="{Binding SetGpuMuxModeCommand}"
                       ToolTip="NVIDIA Dynamic Display Switch: uses iGPU on desktop for efficiency and switches live to NVIDIA GPU during 3D loads without reboot.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonActionStyle}" TargetType="{x:Type Button}">
@@ -261,7 +261,7 @@
                   <TextBlock Text="Auto" FontSize="{DynamicResource FontSizeTile}" HorizontalAlignment="Center" TextAlignment="Center" />
                 </StackPanel>
               </Button>
-              <Button AutomationProperties.Name="iGPU Only" Height="52" Margin="2.5" CommandParameter="igpu" Command="{Binding SetGpuMuxModeCommand}" controls:FeatureSupport.IsSupported="{Binding CanUseIgpuOnly}" controls:FeatureSupport.Reason="{Binding IgpuOnlyBlockedReason}"
+              <Button AutomationProperties.Name="iGPU Only" Height="Auto" MinHeight="52" Margin="2.5" CommandParameter="igpu" Command="{Binding SetGpuMuxModeCommand}" controls:FeatureSupport.IsSupported="{Binding CanUseIgpuOnly}" controls:FeatureSupport.Reason="{Binding IgpuOnlyBlockedReason}"
                       ToolTip="Run strictly on the integrated GPU and disable the discrete NVIDIA GPU in Windows for maximum battery life.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonActionStyle}" TargetType="{x:Type Button}">
@@ -279,7 +279,7 @@
                   <TextBlock Text="iGPU Only" FontSize="{DynamicResource FontSizeTile}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
                 </StackPanel>
               </Button>
-              <Button AutomationProperties.Name="Hybrid" Height="52" Margin="2.5" CommandParameter="0" Command="{Binding SetGpuMuxModeCommand}" controls:FeatureSupport.IsSupported="{Binding CanUseHybridGpu}" controls:FeatureSupport.Reason="{Binding HybridGpuBlockedReason}"
+              <Button AutomationProperties.Name="Hybrid" Height="Auto" MinHeight="52" Margin="2.5" CommandParameter="0" Command="{Binding SetGpuMuxModeCommand}" controls:FeatureSupport.IsSupported="{Binding CanUseHybridGpu}" controls:FeatureSupport.Reason="{Binding HybridGpuBlockedReason}"
                       ToolTip="Optimus mode: integrated GPU always drives the display while the NVIDIA GPU sleeps when idle or renders 3D apps through iGPU.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonActionStyle}" TargetType="{x:Type Button}">
@@ -307,7 +307,7 @@
                   <TextBlock Text="Hybrid" FontSize="{DynamicResource FontSizeTile}" HorizontalAlignment="Center" TextAlignment="Center" />
                 </StackPanel>
               </Button>
-              <Button AutomationProperties.Name="Advanced Optimus" Height="52" Margin="2.5" CommandParameter="2" Command="{Binding SetGpuMuxModeCommand}" controls:FeatureSupport.IsSupported="{Binding CanUseAdvancedOptimus}" controls:FeatureSupport.Reason="{Binding AdvancedOptimusBlockedReason}"
+              <Button AutomationProperties.Name="Advanced Optimus" Height="Auto" MinHeight="52" Margin="2.5" CommandParameter="2" Command="{Binding SetGpuMuxModeCommand}" controls:FeatureSupport.IsSupported="{Binding CanUseAdvancedOptimus}" controls:FeatureSupport.Reason="{Binding AdvancedOptimusBlockedReason}"
                       ToolTip="Connect the internal display directly to the NVIDIA GPU via DDS without rebooting for lowest latency and highest FPS.">
                 <FrameworkElement.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonActionStyle}" TargetType="{x:Type Button}">
@@ -325,7 +325,7 @@
                   <TextBlock Text="Advanced Optimus" FontSize="{DynamicResource FontSizeTile}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
                 </StackPanel>
               </Button>
-              <Button AutomationProperties.Name="dGPU Only" Height="52" Margin="2.5" Command="{Binding SetBiosDiscreteGpuCommand}" controls:FeatureSupport.IsSupported="{Binding IsDgpuOnlySupported}" controls:FeatureSupport.Reason="{Binding DgpuOnlyBlockedReason}"
+              <Button AutomationProperties.Name="dGPU Only" Height="Auto" MinHeight="52" Margin="2.5" Command="{Binding SetBiosDiscreteGpuCommand}" controls:FeatureSupport.IsSupported="{Binding IsDgpuOnlySupported}" controls:FeatureSupport.Reason="{Binding DgpuOnlyBlockedReason}"
                       ToolTip="Switch the firmware MUX exclusively to the discrete NVIDIA GPU and bypass iGPU (requires restart).">
                 <Button.Style>
                   <Style BasedOn="{StaticResource OriginalRButtonActionStyle}" TargetType="{x:Type Button}">
