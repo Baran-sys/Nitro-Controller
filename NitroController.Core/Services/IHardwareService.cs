@@ -59,6 +59,9 @@ namespace NitroController.Core.Services
         event EventHandler<double>? ExternalEcContentionDetected { add { } remove { } }
         bool IsDustDefenderSupported() => false;
         bool IsDustDefenderRunning() => false;
+        NitroController.Core.Hardware.CoolBoostState ReadCoolBoost() => default;
+        /// <summary>Returns the state read back after the change; an unsupported laptop is never written.</summary>
+        NitroController.Core.Hardware.CoolBoostState SetCoolBoost(bool enabled) => default;
         string BuildEcProbeReport() => "EC Probe unavailable on mock hardware.";
         bool IsDirectEcFanControlSupported => false;
         bool IsDirectEcCandidateHardware => IsDirectEcFanControlSupported;

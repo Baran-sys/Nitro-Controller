@@ -1385,7 +1385,8 @@ namespace NitroController.Helpers
                 EcHid: ecHidSnap,
                 BaseBoardProduct: AcerModel.BaseBoardProduct,
                 EcVersion: AcerModel.EcVersion,
-                CompalMmio: compalMmio);
+                CompalMmio: compalMmio,
+                CoolBoostAnswer: SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, CoolBoostControl.Query));
         }
 
         private static System.Collections.Generic.IReadOnlyList<string> GetWmiClassMethods(ManagementObject? obj)
@@ -1485,6 +1486,19 @@ namespace NitroController.Helpers
 
             ulong? raw = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, AcerWmi.ApgeFunctions.DustDefenderStatusQuery);
             return raw.HasValue && ((raw.Value >> 24) & 0xFF) == 1;
+        }
+
+        private CoolBoostControl? _coolBoost;
+        private CoolBoostControl CoolBoost => _coolBoost ??= new CoolBoostControl(SendApgeCommand, AcerModel.ProductName);
+
+        public CoolBoostState ReadCoolBoost()
+        {
+            lock (_lock) return CoolBoost.Read();
+        }
+
+        public CoolBoostState SetCoolBoost(bool enabled)
+        {
+            lock (_lock) return CoolBoost.Set(enabled);
         }
 
         public bool GetLedTimeout()
