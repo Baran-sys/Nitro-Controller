@@ -13,10 +13,12 @@ public static class DdsStartupProbe
     public static (DdsStatus? Status, bool Unsupported) Read(IHardwareService hardware)
     {
         // IsDiscreteGpuDisabled is false only for a present and enabled NVIDIA GPU.
-        if (hardware.IsDiscreteGpuDisabled == false && !hardware.IsNvidiaGpuAwake())
+        bool? disabled = hardware.IsDiscreteGpuDisabled;
+        if (disabled == false && !hardware.IsNvidiaGpuAwake())
             return (null, false);
+        // With an NVIDIA GPU in the laptop, a control library that is missing or does not start is a failed read too.
         if (!hardware.IsDdsAvailable)
-            return (null, true);
+            return (null, disabled is null);
 
         DdsStatus? status = hardware.GetDdsStatus();
         return (status, status is { IsSupported: false });

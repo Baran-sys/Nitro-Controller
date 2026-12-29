@@ -208,6 +208,16 @@ public static class LocalizationService
         }
     }
 
+    internal static void LocalizeToolTip(DependencyObject element) => Apply(element, ToolTipService.ToolTipProperty);
+
+    /// <summary>The value before translation.</summary>
+    internal static object? Original(DependencyObject target, DependencyProperty property)
+    {
+        object? value = target.GetValue(property);
+        return value is string shown && Texts.TryGetValue(target, out var properties)
+            && properties.TryGetValue(property, out LocalizedText? text) ? text.OriginalOf(shown) : value;
+    }
+
     private static void Apply(DependencyObject target, DependencyProperty property)
     {
         if (BindingOperations.IsDataBound(target, property) || target.GetValue(property) is not string current || string.IsNullOrWhiteSpace(current))

@@ -745,7 +745,7 @@ namespace NitroController.Frontend.ViewModels
                         }
                         case AutomationActionType.SleepDgpu:
                         {
-                            if (ShowIgpuOnlyTile && SetGpuMuxModeCommand.CanExecute("igpu"))
+                            if (CanUseIgpuOnly && SetGpuMuxModeCommand.CanExecute("igpu"))
                                 SetGpuMuxModeCommand.Execute("igpu");
                             break;
                         }

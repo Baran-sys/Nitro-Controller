@@ -220,6 +220,12 @@ namespace NitroController.Core.Configuration
 
         /// <summary>Preferred GPU mode index: 0 = Integrated, 1 = Dynamic/Optimus, 2 = Discrete.</summary>
         public int GpuModePreference { get; set; } = 1;
+
+        /// <summary>Whether the NVIDIA driver reported Advanced Optimus (DDS) support; null until it has answered.</summary>
+        public bool? AdvancedOptimusSupported { get; set; }
+
+        /// <summary>Laptop, BIOS and NVIDIA driver that AdvancedOptimusSupported belongs to. It is asked again when one changes.</summary>
+        public string? AdvancedOptimusCheckedOn { get; set; }
     }
 
     public sealed class TuningConfig

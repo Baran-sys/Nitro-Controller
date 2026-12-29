@@ -150,6 +150,82 @@ public sealed class SimpleSettingsTests
     }
 
     [TestMethod]
+    public void UnsupportedFeatures_StayListedButDimmed() => RunIsolated(nameof(UnsupportedFeatures_StayListedButDimmed), () =>
+    {
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        var laptop = SupportedLaptop();
+        var values = (IDictionary<string, object?>)laptop;
+        foreach (string name in new[] { "IsBatteryCalibrationSupported", "IsUsbChargingSupported", "CanChangeUsbCharging",
+            "IsLcdOverdriveSupported", "IsDtsAvailable", "IsBootSoundSupported" }) values[name] = false;
+        var window = new SettingsWindow { DataContext = laptop, Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            ((SettingSwitchRow)window.FindName("ShowAdvancedRow")).IsChecked = true;
+            foreach (Expander group in ((Panel)window.FindName("SettingsGroups")).Children.OfType<Expander>()) group.IsExpanded = true;
+            window.UpdateLayout();
+            LocalizationService.LocalizeWindow(window);
+            var rows = Rows<UserControl>((DependencyObject)window.Content).Where(r => r.IsVisible).ToList();
+            foreach (string title in new[] { "Battery Calibration", "USB Power-Off Charging", "LCD Overdrive", "DTS Audio Preset", "Boot Sound" })
+            {
+                var row = rows.Single(r => r.GetType().GetProperty("Title")?.GetValue(r) as string == LocalizationService.Translate(title));
+                Assert.IsFalse(row.IsEnabled, title);
+                Assert.IsLessThan(1.0, row.Opacity, title);
+                Assert.AreEqual(LocalizationService.Translate(FeatureSupport.DefaultReason), row.ToolTip, title);
+            }
+            Snapshot(window, "settings-unsupported");
+        }
+        finally { window.Close(); }
+    });
+
+    [TestMethod]
+    public void MainWindow_DimsModesTheLaptopDoesNotHave() => RunIsolated(nameof(MainWindow_DimsModesTheLaptopDoesNotHave), () =>
+    {
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        var window = new NitroController.Frontend.MainWindow(new NoDdsLaptop()) { Left = -3000, Top = -3000 };
+        var vm = (NitroController.Frontend.ViewModels.MainViewModel)window.DataContext;
+        vm.SystemModelProvider = () => "Nitro AN515-58";
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            LocalizationService.LocalizeWindow(window);
+            var buttons = Rows<Button>((DependencyObject)window.Content).ToList();
+            Button Tile(string command, object? parameter) => buttons.Single(b => Equals(b.CommandParameter, parameter)
+                && b.Command == vm.GetType().GetProperty(command)!.GetValue(vm));
+            Button hybrid = Tile("SetGpuMuxModeCommand", "0"), optimus = Tile("SetGpuMuxModeCommand", "2"), eco = Tile("SetModeCommand", "6");
+            foreach (Button tile in new[] { hybrid, optimus, eco })
+            {
+                Assert.IsTrue(tile.IsVisible);
+                Assert.IsFalse(tile.IsEnabled);
+            }
+            Assert.AreEqual(LocalizationService.Translate(vm.HybridGpuBlockedReason), hybrid.ToolTip);
+            Assert.AreNotEqual(vm.HybridGpuBlockedReason, hybrid.ToolTip, "The reason must be translated.");
+            foreach (Button tile in new[] { Tile("SetGpuMuxModeCommand", "1"), Tile("SetGpuMuxModeCommand", "igpu"), Tile("SetBiosDiscreteGpuCommand", null), Tile("SetModeCommand", "1") })
+                Assert.IsTrue(tile.IsEnabled);
+            Snapshot(window, "main-no-dds");
+        }
+        finally { window.Close(); }
+    });
+
+    private sealed class NoDdsLaptop : MockHardwareService, IHardwareService
+    {
+        bool IHardwareService.IsDdsAvailable => true;
+        bool IHardwareService.IsDdsSupported() => false;
+        NitroController.Gpu.DdsStatus? IHardwareService.GetDdsStatus() => null; // the driver answers with an error
+        int? IHardwareService.GetGpuMuxMode() => 0;
+        IReadOnlyList<byte> IHardwareService.GetSupportedPowerModes() => [0x00, 0x01, 0x04, 0x05];
+    }
+
+    private static IEnumerable<T> Rows<T>(DependencyObject node) where T : DependencyObject
+    {
+        if (node is T found) { yield return found; yield break; }
+        foreach (object child in LogicalTreeHelper.GetChildren(node))
+            if (child is DependencyObject next)
+                foreach (T row in Rows<T>(next)) yield return row;
+    }
+
+    [TestMethod]
     public void FanFolders_OpenWithoutChangingAnything_AndHideAdvancedSettings() => RunIsolated(nameof(FanFolders_OpenWithoutChangingAnything_AndHideAdvancedSettings), () =>
     {
         LocalizationService.SetLanguage("tr-TR", persist: false);

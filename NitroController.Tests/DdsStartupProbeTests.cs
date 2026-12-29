@@ -39,6 +39,12 @@ public sealed class DdsStartupProbeTests
         Assert.AreEqual((null, true), DdsStartupProbe.Read(hardware));
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)] // disabled in Windows
+    public void ControlLibraryThatDoesNotStart_IsNotTakenForUnsupported(bool disabled) =>
+        Assert.AreEqual((null, false), DdsStartupProbe.Read(new Hardware { Available = false, Disabled = disabled }));
+
     private sealed class Hardware : MockHardwareService, IHardwareService
     {
         public bool Available { get; init; } = true;

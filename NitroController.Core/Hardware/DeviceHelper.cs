@@ -549,6 +549,24 @@ namespace NitroController.Helpers
         /// mode from normal Optimus/Hybrid mode, where the NVIDIA adapter remains
         /// enabled but may be idle.
         /// </summary>
+        /// <summary>Hardware id and driver version of a GPU, read from Windows without waking it; null when unknown.</summary>
+        public static string? GetDisplayDriverId(string hardwareIdSubstring)
+        {
+            try
+            {
+                using var searcher = new ManagementObjectSearcher("SELECT PNPDeviceID, DriverVersion FROM Win32_VideoController");
+                foreach (ManagementObject device in searcher.Get())
+                {
+                    string id = device["PNPDeviceID"] as string ?? string.Empty;
+                    if (id.Contains(hardwareIdSubstring, StringComparison.OrdinalIgnoreCase)
+                        && device["DriverVersion"] is string { Length: > 0 } version)
+                        return $"{id.Split('\\').ElementAtOrDefault(1)} {version}";
+                }
+            }
+            catch (Exception ex) { AppLogger.Log($"GetDisplayDriverId failed: {ex.Message}"); }
+            return null;
+        }
+
         public static bool? IsDisplayDeviceDisabled(string hardwareIdSubstring)
         {
             try

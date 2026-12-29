@@ -139,6 +139,16 @@ namespace NitroController.Gpu
             return null;
         }
 
+        private string? _lastInitFailure;
+
+        // The app keeps asking while support is unknown, so the same failure is logged only once.
+        private void LogInitFailure(string message)
+        {
+            if (_lastInitFailure == message) return;
+            _lastInitFailure = message;
+            AppLogger.Log(message);
+        }
+
         private bool EnsureInitializedLocked()
         {
             if (_isInitialized) return true;
@@ -146,7 +156,7 @@ namespace NitroController.Gpu
             string? dllPath = ResolveNvCplPath();
             if (string.IsNullOrEmpty(dllPath))
             {
-                AppLogger.Log("NvidiaDdsService: nvcpl.dll could not be found.");
+                LogInitFailure("NvidiaDdsService: nvcpl.dll could not be found.");
                 return false;
             }
 
@@ -154,7 +164,7 @@ namespace NitroController.Gpu
             if (_hModule == IntPtr.Zero)
             {
                 int error = Marshal.GetLastWin32Error();
-                AppLogger.Log($"NvidiaDdsService: LoadLibrary failed for {dllPath} (Error {error}).");
+                LogInitFailure($"NvidiaDdsService: LoadLibrary failed for {dllPath} (Error {error}).");
                 return false;
             }
 
@@ -170,7 +180,7 @@ namespace NitroController.Gpu
                 if (pInit == IntPtr.Zero || pClose == IntPtr.Zero || pGetInfo == IntPtr.Zero ||
                     pGetSetting == IntPtr.Zero || pSetSetting == IntPtr.Zero || pExecute == IntPtr.Zero)
                 {
-                    AppLogger.Log("NvidiaDdsService: Required NvCplApi exports not found in nvcpl.dll.");
+                    LogInitFailure("NvidiaDdsService: Required NvCplApi exports not found in nvcpl.dll.");
                     FreeLibrary(_hModule);
                     _hModule = IntPtr.Zero;
                     return false;
@@ -186,7 +196,7 @@ namespace NitroController.Gpu
                 int initResult = _init();
                 if (initResult != 0)
                 {
-                    AppLogger.Log($"NvidiaDdsService: NvCplApiInit returned {initResult}.");
+                    LogInitFailure($"NvidiaDdsService: NvCplApiInit returned {initResult}.");
                     FreeLibrary(_hModule);
                     _hModule = IntPtr.Zero;
                     return false;
@@ -198,7 +208,7 @@ namespace NitroController.Gpu
             }
             catch (Exception ex)
             {
-                AppLogger.Log($"NvidiaDdsService: Initialization exception: {ex.Message}");
+                LogInitFailure($"NvidiaDdsService: Initialization exception: {ex.Message}");
                 if (_hModule != IntPtr.Zero)
                 {
                     FreeLibrary(_hModule);
