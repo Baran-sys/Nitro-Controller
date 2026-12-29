@@ -269,6 +269,56 @@ public sealed class SimpleSettingsTests
         finally { window.Close(); }
     }
 
+    [TestMethod]
+    public void ToolWindows_OpenRightAfterEachOther_WithoutFreezing() => RunIsolated(nameof(ToolWindows_OpenRightAfterEachOther_WithoutFreezing), () =>
+    {
+        var window = new NitroController.Frontend.MainWindow(new MockHardwareService()) { Left = -3000, Top = -3000 };
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        T Open<T>() where T : Window
+        {
+            typeof(NitroController.Frontend.MainWindow).GetMethod("ShowToolWindow", Hidden)!.MakeGenericMethod(typeof(T)).Invoke(window, null);
+            return Application.Current.Windows.OfType<T>().Single();
+        }
+        var clock = Stopwatch.StartNew();
+        long last = 0, longest = 0;
+        var beat = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(20) };
+        beat.Tick += (_, _) => { longest = Math.Max(longest, clock.ElapsedMilliseconds - last); last = clock.ElapsedMilliseconds; };
+        void Pump(int ms)
+        {
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var end = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+            end.Tick += (_, _) => { end.Stop(); frame.Continue = false; };
+            end.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+        }
+        try
+        {
+            window.Show();
+            Pump(500);
+            last = clock.ElapsedMilliseconds;
+            beat.Start();
+            foreach (int pause in new[] { 0, 50, 250, 600 })
+            {
+                var tuning = Open<ModeSettingsWindow>();
+                Pump(400);
+                tuning.Close();
+                if (pause > 0) Pump(pause);
+                var fans = Open<FanCurveWindow>();
+                Pump(400);
+                Assert.IsTrue(fans.IsVisible);
+                fans.Close();
+                Pump(pause + 20);
+            }
+            Console.WriteLine($"Longest freeze: {longest} ms");
+            Assert.IsLessThan(5000, longest);
+        }
+        finally
+        {
+            typeof(NitroController.Frontend.MainWindow).GetField("_isExplicitExit", Hidden)!.SetValue(window, true);
+            window.Close();
+        }
+    });
+
     private sealed class NoDdsLaptop : MockHardwareService, IHardwareService
     {
         bool IHardwareService.IsDdsAvailable => true;
