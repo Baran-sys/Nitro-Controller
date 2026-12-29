@@ -162,6 +162,16 @@ public class CoolBoostTests
     });
 
     [TestMethod]
+    public void CalibrationCancelledAtItsStart_BringsItBack() => WithSettings(FanControlMode.Auto, true, hardware =>
+    {
+        hardware.HasDirectEc = true;
+        var vm = Create(hardware);
+        var result = vm.RunFanCalibrationAsync(cancellationToken: new CancellationToken(canceled: true)).GetAwaiter().GetResult();
+        Assert.AreEqual(FanCalibrationStatus.Cancelled, result.Status);
+        CollectionAssert.AreEqual(new[] { false, true }, hardware.Requests);
+    });
+
+    [TestMethod]
     public void FailedChange_KeepsTheEarlierChoice() => WithSettings(FanControlMode.Auto, false, hardware =>
     {
         hardware.Answer = _ => new CoolBoostState(CoolBoostSupport.Unknown);
@@ -253,6 +263,9 @@ public class CoolBoostTests
         public readonly List<bool> Requests = [];
         public CoolBoostState Current = new(CoolBoostSupport.Supported);
         public Func<bool, CoolBoostState>? Answer;
+        public bool HasDirectEc;
+        bool IHardwareService.IsDirectEcFanControlSupported => HasDirectEc;
+        bool IHardwareService.RestoreDirectEcFansToAuto() => HasDirectEc;
         public CoolBoostState ReadCoolBoost() => Current;
         public CoolBoostState SetCoolBoost(bool enabled)
         {
