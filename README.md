@@ -36,14 +36,16 @@
 
 ---
 
-## What's New in v3.7.3
+## What's New in v3.8.0
 
 > [!TIP]
 > **Upgrading from PreySense?** Your settings (`preysense.json`), fan curves, and startup task carry over automatically. Versions up to 3.6.4 cannot install this update by themselves: download `NitroController.exe` and put it in the same folder.
 
-- **Safer fans**: the fan watchdog now also returns the fans to Auto when Windows ends Nitro-Controller together with the app it was opened from.
-- **From 3.7.2: automation rules in the app**: change the mode, fans, refresh rate, or keyboard light by power source, external display, time, or running app. Switch on **Show Advanced Settings** to see them.
-- **From 3.7.2: new commands**: `--safe-mode`, `--exit`, and `--status --json` for scripts.
+- **Setup program**: installs to Program Files, so the keyboard can get your color before you sign in. `NitroController.exe` still works without installing.
+- **Less heat and noise**: a CPU speed limit, for everything or for one game, a choice of CPU cores for battery, and a warning when the CPU stays at 95 °C or higher.
+- **Game summary**: play time, temperatures, and power after a game closes.
+- **Works with MSI Afterburner and ThrottleStop**: while one of them runs, Nitro-Controller leaves the clocks or limits it manages alone.
+- **One settings folder**: settings and logs are now in `C:\ProgramData\Nitro-Controller`. Your settings are copied there, and the old file stays.
 
 See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/latest) for the full list.
 
@@ -67,6 +69,8 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 
 - **Intel Core & AMD Ryzen**: Supports Intel Core (10th–14th Gen, Core Ultra) and AMD Ryzen mobile CPUs for EC modes, fan curves, and boost policies. CPU power readings need an Intel CPU.
 - **PawnIO Driver (optional)**: One-click installer for the official Microsoft-signed **PawnIO** driver enabling Intel PL1/PL2 power limits (`MSR 0x610`) and CPU power, voltage, and clock readings. The PROCHOT offset can be read but not changed. CPU power limits are not available on AMD. Without PawnIO, CPU clocks come from Windows (`CallNtPowerInformation`). Some anti-cheats block it; see [Anti-Cheat](#anti-cheat).
+- **CPU Speed Limit & Cores on Battery**: Cap the CPU clock on battery and charger, and let Windows prefer E-cores on battery (CPUs with P-cores and E-cores). The earlier Windows values return when the app closes.
+- **MSI Afterburner & ThrottleStop**: While one of them runs, its clocks or limits are left to it. You can choose to keep managing them here.
 - **GPU MUX & Lazy NVAPI Tuning**: Full **Auto (DDS)**, **Hybrid (Optimus)**, **Advanced Optimus**, **dGPU Only** (with black-screen safety guard), and **iGPU Only** support. Core/VRAM clock offsets, a GPU thermal target, and NVML frequency ceilings. Clock changes wait instead of waking a sleeping discrete GPU from D3cold.
 
 ### 3. RGB Keyboard & Display-Synced Lighting
@@ -87,7 +91,7 @@ See the [release notes](https://github.com/Baran-sys/Nitro-Controller/releases/l
 - **Battery Health Limiter**: Hardware 80% charge cap on AC plus **One-Time 100% Charge** for travel (auto-reverts to 80% when full or unplugged). Acer's firmware offers nothing in between.
 - **Auto Refresh Rate & LCD Overdrive**: Drops panel refresh rate to 60 Hz on battery, restores the highest rate on AC; toggles LCD Overdrive on supported panels.
 - **Acer OEM Debloater**: Disables heavy OEM services (such as `AcerCareCenterService`, `PredatorSenseService`, `AcerAgentService`) and can turn them back on.
-- **Per-Game Profiles**: Finds installed Steam, Epic, GOG, and Xbox games. Each game can have its own performance mode, fan mode, CPU and GPU settings, and keyboard light off, applied while it runs.
+- **Per-Game Profiles**: Finds installed Steam, Epic, GOG, and Xbox games. Each game can have its own performance mode, fan mode, CPU and GPU settings, CPU speed limit, and keyboard light off, applied while it runs. A summary with play time, temperatures, and power follows when it closes.
 
 ### 5. HUD Overlay & Telemetry
 <p align="center">
@@ -137,7 +141,8 @@ Tried it on another model? Please [open an issue](https://github.com/Baran-sys/N
 ## Installation
 
 1. Download the latest release from [**GitHub Releases**](https://github.com/Baran-sys/Nitro-Controller/releases/latest):
-   - **`NitroController.exe`** *(Recommended)* — Self-contained single-file executable, no .NET runtime required.
+   - **`NitroController-3.8.0-Setup.exe`** *(Recommended)* — Installs to Program Files. Needed for your keyboard color before sign-in.
+   - **`NitroController.exe`** — Portable: a self-contained single file, no .NET runtime required.
    - **`NitroController-FrameworkDependent.exe`** — Lightweight build for systems with [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) installed.
 2. Run as **Administrator** (required for WMI/EC hardware access).
 3. *(Optional)* Accept the one-click **PawnIO** prompt to unlock power limits (PL1/PL2) on Intel CPUs.
