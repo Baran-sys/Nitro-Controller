@@ -636,7 +636,11 @@ namespace NitroController.Frontend
 
             _startupCompleted = true;
             // Only now: a version that fails to start must leave the previous exe in place.
-            _ = Task.Run(() => Services.UpdateInstaller.CleanUpLeftoversAsync(Environment.ProcessPath, TimeSpan.FromSeconds(2)));
+            _ = Task.Run(() =>
+            {
+                Services.InstalledVersionEntry.Update(Environment.ProcessPath, Services.UpdateCheckService.CurrentVersion);
+                return Services.UpdateInstaller.CleanUpLeftoversAsync(Environment.ProcessPath, TimeSpan.FromSeconds(2));
+            });
         }
 
         private static bool TryAcquireSingleInstanceMutex(int maxWaitMs)

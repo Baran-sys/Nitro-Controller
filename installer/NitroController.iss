@@ -7,11 +7,18 @@
 #define MyAppPublisher "Baran-sys"
 #define MyAppURL "https://github.com/Baran-sys/Nitro-Controller"
 #define MyAppExeName "NitroController.exe"
+; Another exe can be packed with: ISCC /DSourceExe=C:\path\NitroController.exe
+#ifndef SourceExe
+  #define SourceExe "..\dist\NitroController.exe"
+#endif
 
 [Setup]
 AppId={{8D6B5F7A-9C3E-4A21-A01E-77F5C1E90A4B}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+; Without the version, which an update from inside the app would leave outdated in the name.
+UninstallDisplayName={#MyAppName}
+VersionInfoVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}/issues
@@ -33,12 +40,14 @@ AppMutex=PreySenseApp_Unique_System_Mutex_999
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
-Source: "..\dist\NitroController.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceExe}"; DestDir: "{app}"; DestName: "{#MyAppExeName}"; Flags: ignoreversion
 
 ; The exe had another name up to 3.6.4.
 [InstallDelete]
