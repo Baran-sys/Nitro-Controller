@@ -307,6 +307,16 @@ public class V35ThermalAndBugFixTests
     }
 
     [TestMethod]
+    public void BootLighting_FirstWritesAColorThatDiffersByOneStep()
+    {
+        System.Drawing.Color[] saved = [System.Drawing.Color.FromArgb(0x4A, 0, 0xFF), System.Drawing.Color.FromArgb(255, 0, 0)];
+        var nudged = NitroController.Frontend.App.NudgedColors(saved);
+        Assert.AreEqual(System.Drawing.Color.FromArgb(0x4A, 0, 0xFE), nudged[0]);
+        Assert.AreEqual(System.Drawing.Color.FromArgb(255, 0, 1), nudged[1]);
+        Assert.IsLessThan(NitroController.Frontend.App.BootLightingPassesMs.Length, NitroController.Frontend.App.BootLightingRelightPass);
+    }
+
+    [TestMethod]
     public void StartupTaskService_BuildBootLightingTaskXml_UsesBootTriggerSystemAndApplyLightingArg()
     {
         string xml = StartupTaskService.BuildBootLightingTaskXml(@"C:\Program Files\NitroController\NitroController.exe");

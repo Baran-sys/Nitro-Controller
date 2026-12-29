@@ -46,7 +46,7 @@ behavior. Firmware **Auto** remains the way to run Acer's own fan policy.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | Ramp up | 2 s | How fast the fan may speed up, 0–10 s. A short median filter removes single-sample temperature spikes; it is off when this is 0. |
-| Ramp down | 4 s | How fast the fan may slow down, 0–10 s. |
+| Ramp down | 4 s | How fast the fan may slow down, 0–10 s. From a high speed it falls faster, and gently near the end. |
 | Cooldown dwell | 3 s | How long the temperature must stay lower before the fan slows down, 0–10 s. |
 | Hysteresis | 2 °C | Temperature drop needed before the fan slows down, 0–5 °C. |
 | Minimum speed (`MinRpmFloor`) | 1800 RPM | Lowest speed the curve asks for, 0–4000 RPM. By default the fan is handed back to firmware Auto below it. |

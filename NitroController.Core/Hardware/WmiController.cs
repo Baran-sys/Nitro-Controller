@@ -413,6 +413,18 @@ namespace NitroController.Helpers
             return null;
         }
 
+        /// <summary>What the firmware says the keyboard shows now, for the log. Only reads.</summary>
+        public string DescribeKeyboardLighting()
+        {
+            var zones = new string[4];
+            for (int i = 0; i < 4; i++)
+            {
+                ulong raw = SendCommand("GetGamingRgbKb", 1uL << i).output;
+                zones[i] = $"{(raw >> 8) & 0xFF:X2}{(raw >> 16) & 0xFF:X2}{(raw >> 24) & 0xFF:X2}";
+            }
+            return $"zones={string.Join("/", zones)}, brightness={TryReadHardwareKeyboardBrightness()?.ToString() ?? "N/A"}";
+        }
+
         public int? GetKeyboardBrightness()
         {
             return TryReadHardwareKeyboardBrightness() ?? Math.Clamp((int)_brightness, 0, 100);

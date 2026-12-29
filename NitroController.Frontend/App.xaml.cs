@@ -264,6 +264,16 @@ namespace NitroController.Frontend
             finally { foreach (var process in processes) process.Dispose(); }
         }
 
+        /// <summary>
+        /// The firmware keeps the saved color over a restart while the keyboard itself falls back to red. Writing the
+        /// value it already holds may then change nothing, so a color that differs by one step is written first.
+        /// </summary>
+        internal static System.Drawing.Color[] NudgedColors(System.Drawing.Color[] colors) =>
+            [.. colors.Select(c => System.Drawing.Color.FromArgb(c.R, c.G, c.B == 0 ? 1 : c.B - 1))];
+
+        /// <summary>The write that also turns the light off and on, in case a changed color alone is not enough.</summary>
+        internal const int BootLightingRelightPass = 2;
+
         private static void ApplyBootLightingHeadless()
         {
             try
@@ -292,8 +302,15 @@ namespace NitroController.Frontend
                 }
 
                 byte appliedBrightness = 0;
-                void ApplyOnce()
+                void ApplyOnce(bool relight)
                 {
+                    void Show(System.Drawing.Color[] colors, byte level)
+                    {
+                        wmi.SetZoneColors(NudgedColors(colors), relight ? (byte)0 : level);
+                        System.Threading.Thread.Sleep(relight ? 250 : 60);
+                        wmi.SetZoneColors(colors, level);
+                    }
+
                     bool isMode = string.Equals(keyboard.EffectTag, "MODE", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(keyboard.EffectTag, "HW:Mode", StringComparison.OrdinalIgnoreCase);
                     // Read on every pass: the charger can be unplugged while Windows starts.
@@ -308,7 +325,7 @@ namespace NitroController.Frontend
                         var (z1, z2, z3, z4) = NitroController.Rgb.ModeKeyLighting.GetZoneColors(
                             activeMode,
                             new NitroController.Core.Configuration.DeviceLightingConfig { PowerModeColors = cfg.Lighting.PowerModeColors });
-                        wmi.SetZoneColors(new[]
+                        Show(new[]
                         {
                             System.Drawing.ColorTranslator.FromHtml(z1),
                             System.Drawing.ColorTranslator.FromHtml(z2),
@@ -329,7 +346,7 @@ namespace NitroController.Frontend
                     }
                     else
                     {
-                        wmi.SetZoneColors(keyboard.BuildEffectiveZoneColors(), brightness);
+                        Show(keyboard.BuildEffectiveZoneColors(), brightness);
                     }
 
                     wmi.SetLedTimeoutSeconds(timeoutSeconds);
@@ -351,9 +368,11 @@ namespace NitroController.Frontend
                         AppLogger.Log($"[BootLighting] A user signed in and the app took over after {pass} writes.");
                         break;
                     }
-                    ApplyOnce();
+                    string before = wmi.DescribeKeyboardLighting();
+                    ApplyOnce(relight: pass == BootLightingRelightPass);
                     AppLogger.Log($"[BootLighting] Write {pass + 1} at {Environment.TickCount64 / 1000}s after Windows " +
-                        $"(effect={keyboard.EffectTag}, brightness={appliedBrightness}%, keyboard controller={wmi.IsEnekRgbAvailable}).");
+                        $"(effect={keyboard.EffectTag}, brightness={appliedBrightness}%, keyboard controller={wmi.IsEnekRgbAvailable}, " +
+                        $"before: {before}, after: {wmi.DescribeKeyboardLighting()}, CPU {wmi.CpuTemp}°C, fans {wmi.CpuFanRpm}/{wmi.GpuFanRpm} RPM).");
                 }
             }
             catch (Exception ex)
