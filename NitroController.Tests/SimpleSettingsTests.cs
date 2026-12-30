@@ -560,6 +560,8 @@ public sealed class SimpleSettingsTests
     {
         AdvancedSettings.Current.Show = true;
         string[] running = ["MSIAfterburner", "ThrottleStop"];
+        // The plan of the test computer would otherwise decide whether the power mode can be chosen.
+        NitroController.Mode.WindowsPowerPlans.ListReader = () => [];
         ExternalMonitorDetector.ProcessNameProvider = () => running;
         var vm = new MainViewModel(new MockHardwareService());
         LocalizationService.SetLanguage("tr-TR", persist: false);
