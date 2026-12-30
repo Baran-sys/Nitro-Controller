@@ -23,6 +23,21 @@ namespace NitroController.Mode
         /// </summary>
         public static Func<byte, int?>? PerModeOverlayResolver { get; set; }
 
+        /// <summary>The Windows power plan the user paired with a mode, or null.</summary>
+        public static Func<byte, Guid?>? PerModePlanResolver { get; set; }
+
+        /// <summary>Selects the Windows power mode; the power plan stays as it is.</summary>
+        public static void ApplyOverlay(int overlay)
+        {
+            if (WindowsPowerPlans.WritesBlocked) return;
+            _ = PowerSetActiveOverlayScheme(overlay switch
+            {
+                OverlayEfficiency => NitroController.Helpers.AcerWmi.WindowsPowerOverlayEfficiency,
+                OverlayPerformance => NitroController.Helpers.AcerWmi.WindowsPowerOverlayPerformance,
+                _ => NitroController.Helpers.AcerWmi.WindowsPowerOverlayBalanced
+            });
+        }
+
         public static int OverlaySchemeForMode(byte acerMode)
         {
             int defaultOverlay = acerMode switch
@@ -62,13 +77,15 @@ namespace NitroController.Mode
         {
             try
             {
+                // The user's own choice comes before the built-in plans.
+                if (PerModePlanResolver?.Invoke(acerMode) is { } chosen && WindowsPowerPlans.Activate(chosen))
+                    return true;
                 Guid target = PowerSchemeForMode(acerMode);
-                if (PowerSetActiveScheme(0, in target) == 0)
+                if (WindowsPowerPlans.Activate(target))
                     return true;
                 if (target != SchemeBalanced)
                 {
-                    Guid balanced = SchemeBalanced;
-                    return PowerSetActiveScheme(0, in balanced) == 0;
+                    return WindowsPowerPlans.Activate(SchemeBalanced);
                 }
                 return false;
             }
@@ -79,6 +96,6 @@ namespace NitroController.Mode
         }
 
         [DllImport("powrprof.dll")]
-        private static extern uint PowerSetActiveScheme(nint root, in Guid scheme);
+        private static extern uint PowerSetActiveOverlayScheme(Guid scheme);
     }
 }

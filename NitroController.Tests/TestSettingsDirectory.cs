@@ -11,6 +11,8 @@ public sealed class TestSettingsDirectory
     public static void Initialize(TestContext context)
     {
         NitroController.Core.Hardware.SharedLockNames.Scope = @"Local\NitroControllerTests-" + Guid.NewGuid().ToString("N") + "-";
+        // The tests must not change the power plan or power mode of the computer they run on.
+        NitroController.Mode.WindowsPowerPlans.WritesBlocked = true;
         _originalDirectory = Directory.GetCurrentDirectory();
         _settingsDirectory = Path.Combine(Path.GetTempPath(), "NitroControllerTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_settingsDirectory);

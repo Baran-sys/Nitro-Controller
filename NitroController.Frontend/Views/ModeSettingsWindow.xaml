@@ -120,8 +120,12 @@
                                 <controls:ExternalToolNote DataContext="{Binding CpuLimitsNote}"/>
                                 <controls:SettingDropdownRow x:Name="DropdownCpuBoost" Title="CPU Boost" DropdownMinWidth="220"
                                     ToolTip="Controls Windows processor performance boost policy for the selected power mode."/>
+                                <controls:SettingDropdownRow x:Name="DropdownPowerPlan" Title="Windows Power Plan" DropdownMinWidth="220" DropdownWidth="220"
+                                    ToolTip="Windows power plan to select together with this performance mode. The list shows every plan on this computer, including the ones you added. Applied at once."/>
                                 <controls:SettingDropdownRow x:Name="DropdownWindowsPowerMode" Title="OS Power Mode" DropdownMinWidth="220"
                                     ToolTip="Override the OS power overlay (Best Power Efficiency, Balanced, or Best Performance) paired with this performance mode."/>
+                                <TextBlock x:Name="PowerModeNote" Text="Windows offers the power mode only on plans based on Balanced." TextWrapping="Wrap" Margin="0,0,0,6"
+                                    FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed"/>
                                 <controls:SettingDropdownRow x:Name="DropdownCpuSpeedLimit" Title="CPU Speed Limit" DropdownMinWidth="220"
                                     ToolTip="Highest CPU clock speed, on battery and charger. A lower limit means less heat and noise, but less performance. Applied at once; the earlier Windows value returns when the app closes."
                                     ItemsSource="{Binding CpuSpeedLimitNames}"

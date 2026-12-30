@@ -102,6 +102,7 @@ namespace NitroController.Mode
 
         private static bool RunPowerCfg(string args)
         {
+            if (WindowsPowerPlans.WritesBlocked) return true;
             bool success = RunCommand(System.IO.Path.Combine(Environment.SystemDirectory, "powercfg.exe"), args, 5000, out string error);
             if (!success) AppLogger.Error($"powercfg {args} failed: {error}");
             return success;

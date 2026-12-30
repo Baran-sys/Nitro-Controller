@@ -43,6 +43,7 @@ namespace NitroController.Frontend.ViewModels
 
                 // 1. Per-mode Windows Power Mode overlay resolver
                 WindowsPowerPolicy.PerModeOverlayResolver = ResolveWindowsPowerModeOverrideForAcerMode;
+                WindowsPowerPolicy.PerModePlanResolver = mode => PowerPlanForMode(mode);
 
                 // 2. Global Mode Cycle Hotkey (Ctrl+Shift+F5)
                 _isGlobalModeCycleHotkeyEnabled = cfg.General.GlobalModeCycleHotkeyEnabled;
@@ -275,8 +276,7 @@ namespace NitroController.Frontend.ViewModels
                 {
                     _ = Task.Run(() =>
                     {
-                        try { WindowsPowerPolicy.TryApplyPowerSchemeForMode(editedMode); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
-                        _ = FollowPowerPlanAsync();
+                        try { WindowsPowerPolicy.ApplyOverlay(WindowsPowerPolicy.OverlaySchemeForMode(editedMode)); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                     });
                 }
             }

@@ -31,6 +31,7 @@ public static class WindowsCpuBoostPolicy
 
     public static bool Restore(CpuBoostPolicySnapshot snapshot)
     {
+        if (WindowsPowerPlans.WritesBlocked) return true;
         try
         {
             Guid scheme = snapshot.Scheme;

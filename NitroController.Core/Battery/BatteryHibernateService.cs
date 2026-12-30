@@ -37,6 +37,7 @@ public static class BatteryHibernateService
     public static bool TrySetBatteryHibernateAfterMinutes(int minutes, out string? error)
     {
         error = null;
+        if (NitroController.Mode.WindowsPowerPlans.WritesBlocked) return true;
         int normalized = NormalizeMinutes(minutes);
         uint seconds = (uint)(normalized * 60);
         IntPtr activeSchemePtr = IntPtr.Zero;
