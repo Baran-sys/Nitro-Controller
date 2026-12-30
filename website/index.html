@@ -226,13 +226,14 @@
     <div class="wrap">
       <h2 id="install-title">Install</h2>
       <ol>
-        <li>Download <code>NitroController.exe</code> from the <a href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">latest release</a>. It is a single file and needs no .NET installation.</li>
+        <li>Download <code>NitroController-…-Setup.exe</code> from the <a href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">latest release</a>. It needs no .NET installation.</li>
         <li>Optional: check the file. Run this in PowerShell in your download folder and compare the result with <code>SHA256SUMS</code> on the release page. Upper and lower case do not matter.
-          <pre><code>Get-FileHash .\NitroController.exe</code></pre></li>
-        <li>Run it as administrator.</li>
+          <pre><code>Get-FileHash .\NitroController-*-Setup.exe</code></pre></li>
+        <li>Open it and allow administrator rights. It installs to Program Files, so your keyboard can show its color before you sign in.</li>
         <li>Optional: accept the PawnIO prompt if you want CPU power limits.</li>
         <li>Recommended: in Settings, switch on Show Advanced Settings and turn off Acer Services. This stops Acer's background services.</li>
       </ol>
+      <p>Prefer not to install? <code>NitroController.exe</code> on the same page is a single file that you run as administrator.</p>
       <p>There is also a smaller <code>NitroController-FrameworkDependent.exe</code> for PCs that already have the .NET 10 Desktop Runtime.</p>
     </div>
   </section>

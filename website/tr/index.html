@@ -226,13 +226,14 @@
     <div class="wrap">
       <h2 id="install-title">Kurulum</h2>
       <ol>
-        <li><a href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">Son sürümden</a> <code>NitroController.exe</code> dosyasını indir. Tek dosyadır, .NET kurmana gerek yok.</li>
+        <li><a href="https://github.com/Baran-sys/Nitro-Controller/releases/latest">Son sürümden</a> <code>NitroController-…-Setup.exe</code> dosyasını indir. .NET kurmana gerek yok.</li>
         <li>İsteğe bağlı: dosyayı kontrol et. İndirme klasöründe PowerShell'de bunu çalıştır ve sonucu sürüm sayfasındaki <code>SHA256SUMS</code> ile karşılaştır. Büyük küçük harf farkı önemli değil.
-          <pre><code>Get-FileHash .\NitroController.exe</code></pre></li>
-        <li>Yönetici olarak çalıştır.</li>
+          <pre><code>Get-FileHash .\NitroController-*-Setup.exe</code></pre></li>
+        <li>Aç ve yönetici iznini ver. Program Files'a kurulur, böylece klavyen oturum açmadan önce de kendi rengini gösterebilir.</li>
         <li>İsteğe bağlı: CPU güç sınırlarını istiyorsan PawnIO sorusunu kabul et.</li>
         <li>Önerilir: Ayarlar'da Gelişmiş Ayarları Göster'i aç ve Acer Servisleri'ni kapat. Bu, Acer'ın arka plan servislerini durdurur.</li>
       </ol>
+      <p>Kurmak istemiyor musun? Aynı sayfadaki <code>NitroController.exe</code> tek dosyadır, yönetici olarak çalıştırman yeter.</p>
       <p>.NET 10 Desktop Runtime kurulu bilgisayarlar için daha küçük <code>NitroController-FrameworkDependent.exe</code> dosyası da var.</p>
     </div>
   </section>
