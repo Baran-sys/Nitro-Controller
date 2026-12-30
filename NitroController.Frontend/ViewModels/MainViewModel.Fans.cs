@@ -2602,6 +2602,7 @@ public partial class MainViewModel
             if (!released)
                 AppLogger.Error("[FanControl] The fans could not be verified back in Auto at exit; leaving the recovery to FanGuard.");
             _fansReleasedForExit = released;
+            RestoreCoolBoostForExitLocked();
             return released;
         }
     }
@@ -2879,6 +2880,7 @@ public partial class MainViewModel
             {
                 lock (_fanControlGate) { _calibratingFans = false; _fanCalibrationCts = null; }
                 UpdateFanDemand();
+                await Task.Run(RestoreFanMode);
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
             }
         }

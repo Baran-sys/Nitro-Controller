@@ -77,6 +77,15 @@ internal static class WindowPlacement
         }
     }
 
+    /// <summary>What a place next to the tray depends on; null when Windows does not tell.</summary>
+    public static (PixelRect Monitor, PixelRect Work, double Scale)? ReadTrayScreen(Window window)
+    {
+        nint monitor = MonitorFromWindow(nint.Zero, MonitorDefaultToPrimary);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (monitor == nint.Zero || !GetMonitorInfo(monitor, ref info)) return null;
+        return (info.Monitor, info.WorkArea, ScaleOf(new WindowInteropHelper(window).Handle));
+    }
+
     /// <summary>
     /// Moves a window next to the system tray and returns the space it was placed in, or null when Windows does
     /// not tell. The tray is always on the primary monitor. A hidden taskbar can lie on the monitor below it, so

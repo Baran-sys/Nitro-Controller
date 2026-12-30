@@ -149,6 +149,41 @@ public class WindowPlacementTests
         finally { window.Close(); }
     });
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void TrayAnchor_LeavesAPlaceThatIsGoneAfterAScreenChange(bool onlyTheMessage) => RunSta(() =>
+    {
+        var window = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
+            ShowActivated = false, Width = 300, Height = 200, Left = 0, Top = 0
+        };
+        Func<Window, (PixelRect, PixelRect, double)?> real = WindowPlacement.ReadTrayScreen;
+        var larger = new PixelRect(0, 0, 7680, 4320);
+        // As if the window had been placed while a larger screen was the primary one.
+        var anchor = new TrayAnchor(window) { ScreenReader = _ => (larger, larger, 1.0) };
+        try
+        {
+            window.Show();
+            Assert.IsTrue(anchor.Place());
+            typeof(TrayAnchor).GetField("_area", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .SetValue(anchor, new TrayArea(larger, true, true));
+            var placed = Bounds(window);
+            anchor.ScreenReader = real;
+
+            var unused = default(PixelRect);
+            if (onlyTheMessage)
+            {
+                window.Left = window.Top = 10; // Windows moves a window whose monitor is gone.
+                _ = SendMessage(new WindowInteropHelper(window).Handle, 0x007E, 0, ref unused); // WM_DISPLAYCHANGE
+            }
+            Resize(window, onlyTheMessage ? 200 : 260);
+            Assert.AreEqual((placed.Left, placed.Bottom), (Bounds(window).Left, Bounds(window).Bottom));
+        }
+        finally { window.Close(); }
+    });
+
     [DllImport("user32.dll", EntryPoint = "SendMessageW")]
     private static extern nint SendMessage(nint window, int message, nint wParam, ref PixelRect rect);
 
