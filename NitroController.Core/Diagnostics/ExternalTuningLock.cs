@@ -15,7 +15,7 @@ public enum ExternalTuningArea
 }
 
 /// <summary>
-/// Keeps this app from writing GPU clocks while MSI Afterburner runs, and CPU limits or Turbo while ThrottleStop
+/// Keeps this app from writing GPU clocks while MSI Afterburner runs or a scheduled task starts it, and CPU limits or Turbo while ThrottleStop
 /// runs. Checked right where the values are written, so mode changes, game profiles, wake-up and exit all obey it.
 /// Fans, power modes and lighting are never held back.
 /// </summary>
@@ -52,6 +52,10 @@ public static class ExternalTuningLock
         }
     }
 
+    /// <summary>MSI Afterburner applies its clocks from a scheduled task and need not stay open.</summary>
+    public static bool IsToolScheduled(ExternalTuningArea area) =>
+        Enabled && area == ExternalTuningArea.GpuClocks && ScheduledAfterburner.Exists();
+
     /// <summary>True when the user chose to keep managing this area here while the other program runs.</summary>
     public static bool IsOverridden(ExternalTuningArea area)
     {
@@ -62,7 +66,8 @@ public static class ExternalTuningLock
             : general.ManageCpuLimitsWithThrottleStop;
     }
 
-    public static bool IsManagedElsewhere(ExternalTuningArea area) => IsToolRunning(area) && !IsOverridden(area);
+    public static bool IsManagedElsewhere(ExternalTuningArea area) =>
+        (IsToolRunning(area) || IsToolScheduled(area)) && !IsOverridden(area);
 
     /// <summary>Asked right before a write. Remembers a skipped one, so the user can be offered to apply it later.</summary>
     public static bool SkipWrite(ExternalTuningArea area)
@@ -71,7 +76,7 @@ public static class ExternalTuningLock
         lock (Gate)
         {
             if (skip && !Skipped[(int)area])
-                AppLogger.Log($"[ExternalTuning] {(area == ExternalTuningArea.GpuClocks ? AfterburnerProcess : ThrottleStopProcess)} is running; {area} are left to it.");
+                AppLogger.Log($"[ExternalTuning] {(area == ExternalTuningArea.GpuClocks ? AfterburnerProcess : ThrottleStopProcess)} is running or scheduled; {area} are left to it.");
             Skipped[(int)area] = skip;
         }
         return skip;
@@ -93,5 +98,6 @@ public static class ExternalTuningLock
         }
         Enabled = false;
         OverrideReader = null;
+        ScheduledAfterburner.TaskXmlProvider = null;
     }
 }

@@ -4,6 +4,8 @@ internal static partial class UiText
 {
     internal const string GpuClocksManagedEn = "{0} is running and manages GPU clocks. Nitro-Controller does not change them.";
     internal const string CpuLimitsManagedEn = "{0} is running and manages CPU limits and Turbo. Nitro-Controller does not change them, and Smart Boost does not lower Turbo.";
+    internal const string GpuClocksScheduledEn = "{0} sets GPU clocks from a scheduled task, even while it is closed. Nitro-Controller does not change them.";
+    internal const string BothToolsScheduledEn = "{0} also sets GPU clocks from a scheduled task. Both programs may change the same settings.";
     internal const string BothToolsManageEn = "{0} is running too. Both programs may change the same settings.";
     internal const string ToolSettingsNotAppliedEn = "Your settings here were not applied while {0} was managing them.";
     internal const string OpenToolEn = "Open {0}";
@@ -31,6 +33,18 @@ internal static partial class UiText
             hi: "{0} चल रहा है और CPU सीमाएँ व Turbo संभाल रहा है। Nitro-Controller इन्हें नहीं बदलता, और Smart Boost Turbo कम नहीं करता।",
             es: "{0} está abierto y gestiona los límites de la CPU y Turbo. Nitro-Controller no los cambia y Smart Boost no reduce Turbo.",
             fr: "{0} est ouvert et gère les limites du CPU et le Turbo. Nitro-Controller ne les modifie pas et Smart Boost ne réduit pas le Turbo.");
+        AddAll(GpuClocksScheduledEn,
+            tr: "{0}, kapalıyken bile GPU saatlerini zamanlanmış görevle ayarlıyor. Nitro-Controller bunları değiştirmez.",
+            zh: "即使 {0} 已关闭，它也会通过计划任务设置 GPU 频率。Nitro-Controller 不会更改这些频率。",
+            hi: "{0} बंद होने पर भी शेड्यूल किए गए कार्य से GPU क्लॉक सेट करता है। Nitro-Controller उन्हें नहीं बदलता।",
+            es: "{0} ajusta las frecuencias de la GPU con una tarea programada, incluso cuando está cerrado. Nitro-Controller no las cambia.",
+            fr: "{0} règle les fréquences du GPU via une tâche planifiée, même lorsqu'il est fermé. Nitro-Controller ne les modifie pas.");
+        AddAll(BothToolsScheduledEn,
+            tr: "{0} da GPU saatlerini zamanlanmış görevle ayarlıyor. İki program aynı ayarları değiştirebilir.",
+            zh: "{0} 也会通过计划任务设置 GPU 频率。两个程序可能会更改相同的设置。",
+            hi: "{0} भी शेड्यूल किए गए कार्य से GPU क्लॉक सेट करता है। दोनों प्रोग्राम एक ही सेटिंग बदल सकते हैं।",
+            es: "{0} también ajusta las frecuencias de la GPU con una tarea programada. Ambos programas pueden cambiar los mismos ajustes.",
+            fr: "{0} règle aussi les fréquences du GPU via une tâche planifiée. Les deux programmes peuvent modifier les mêmes réglages.");
         AddAll(BothToolsManageEn,
             tr: "{0} da açık. İki program aynı ayarları değiştirebilir.",
             zh: "{0} 也在运行。两个程序可能会更改相同的设置。",
