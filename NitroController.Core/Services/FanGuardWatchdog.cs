@@ -582,8 +582,35 @@ public static class FanGuardClient
         return false; // Graceful exit, no recovery needed.
     }
 
+    // The EC can ignore writes for most of a second. Kept short, so a restarted app does not lose fans it took back.
+    private static readonly int[] ReleaseRetryWaitsMs = [100, 200, 400, 800];
+
+    /// <summary>
+    /// Nobody is left to try again after the watchdog, so a release that fails is repeated.
+    /// The WMI reset follows each try: on hardware without Direct-EC it is the one that counts.
+    /// </summary>
+    internal static bool ReleaseWithRetries(Func<bool> releaseDirectEc, Action resetWmi, Action<int> wait)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            bool released = releaseDirectEc();
+            resetWmi();
+            if (released || attempt == ReleaseRetryWaitsMs.Length)
+                return released;
+            wait(ReleaseRetryWaitsMs[attempt]);
+        }
+    }
+
     public static void RestoreSystemFansToAuto()
     {
+        if (!ReleaseWithRetries(TryReleaseDirectEc, ResetWmiFans, Thread.Sleep))
+            AppLogger.Error("[FanGuard] The Direct-EC fans could not be verified back in Auto.");
+    }
+
+    /// <summary>Returns false if a Direct-EC override may still be held.</summary>
+    private static bool TryReleaseDirectEc()
+    {
+        bool released = true;
         // 1. Release any latched Compal Direct-EC override (INIT=0 / DirectOverrideBit=1) first,
         // because Compal ENE 8051 EC firmware ignores WMI SetFanBehavior(0) while INIT=0 is latched.
         try
@@ -606,10 +633,11 @@ public static class FanGuardClient
                         allowUnverifiedCandidateForQualification: true);
                     using (ecCtrl)
                     {
+                        released = qual.Qualified && ecCtrl is not null;
                         if (qual.Qualified && ecCtrl is not null && ecCtrl.IsHardwareOverrideEngaged())
                         {
-                            bool ok = ecCtrl.RestoreAuto();
-                            AppLogger.Log($"[FanGuard] Parent lost; Compal Direct-EC override detected and {(ok ? "released to EC Auto" : "release attempted")}.");
+                            released = ecCtrl.RestoreAuto();
+                            AppLogger.Log($"[FanGuard] Parent lost; Compal Direct-EC override detected and {(released ? "released to EC Auto" : "release failed")}.");
                         }
                     }
                 }
@@ -618,8 +646,13 @@ public static class FanGuardClient
         catch (Exception ex)
         {
             AppLogger.Log($"[FanGuard] Direct-EC fan restore attempt failed: {ex.Message}");
+            return false;
         }
+        return released;
+    }
 
+    private static void ResetWmiFans()
+    {
         // 2. Always restore Acer WMI fan behavior to Auto as well.
         try
         {

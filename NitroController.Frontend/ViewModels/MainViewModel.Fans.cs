@@ -2580,7 +2580,8 @@ public partial class MainViewModel
             try { _fanCalibrationCts?.Cancel(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
 
             bool released = false;
-            for (int attempt = 0; attempt < 3 && !released; attempt++)
+            int attempt = 0;
+            for (; attempt < 3 && !released; attempt++)
             {
                 if (attempt > 0)
                     (FanRetryWait ?? Thread.Sleep)(200);
@@ -2601,6 +2602,8 @@ public partial class MainViewModel
             released &= !_calibratingFans;
             if (!released)
                 AppLogger.Error("[FanControl] The fans could not be verified back in Auto at exit; leaving the recovery to FanGuard.");
+            else if (attempt > 1)
+                AppLogger.Log($"[FanControl] The fans are verified back in Auto at exit after {attempt} tries.");
             _fansReleasedForExit = released;
             RestoreCoolBoostForExitLocked();
             return released;
