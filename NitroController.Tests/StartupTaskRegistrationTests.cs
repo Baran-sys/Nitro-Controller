@@ -86,6 +86,38 @@ public class StartupTaskRegistrationTests
     }
 
     [TestMethod]
+    [DataRow("7")]
+    [DataRow(null)]
+    public void TaskOfAnOlderVersion_IsRenewedToRunAtNormalPriority(string? priority)
+    {
+        var doc = XDocument.Parse(BuildLogonTaskXml(_exe, User));
+        var element = doc.Descendants(Ns + "Priority").Single();
+        if (priority is null) element.Remove(); // Windows drops the default, which is 7.
+        else element.Value = priority;
+        var fake = new Scheduler { Xml = doc.ToString() };
+        Assert.IsTrue(Create(fake).ReconcileExisting());
+        Assert.AreEqual(1, fake.Creates);
+        Assert.AreEqual("4", XDocument.Parse(fake.Xml!).Descendants(Ns + "Priority").Single().Value);
+    }
+
+    [TestMethod]
+    public void LowPriorityProcess_IsRaisedToNormal_AndAHigherOneIsKept()
+    {
+        using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 20 127.0.0.1")
+            { CreateNoWindow = true, UseShellExecute = false })!;
+        try
+        {
+            child.PriorityClass = System.Diagnostics.ProcessPriorityClass.BelowNormal;
+            NitroController.Frontend.App.EnsureNormalPriority(child);
+            Assert.AreEqual(System.Diagnostics.ProcessPriorityClass.Normal, child.PriorityClass);
+            child.PriorityClass = System.Diagnostics.ProcessPriorityClass.AboveNormal;
+            NitroController.Frontend.App.EnsureNormalPriority(child);
+            Assert.AreEqual(System.Diagnostics.ProcessPriorityClass.AboveNormal, child.PriorityClass);
+        }
+        finally { child.Kill(); }
+    }
+
+    [TestMethod]
     public void RegistrationRequiresReadback_NotJustSuccessfulCreateExitCode()
     {
         var fake = new Scheduler { CorruptReadback = true };
@@ -114,6 +146,7 @@ public class StartupTaskRegistrationTests
                 <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
                 <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
                 <StartWhenAvailable>true</StartWhenAvailable>
+                <Priority>4</Priority>
                 <IdleSettings>
                   <StopOnIdleEnd>false</StopOnIdleEnd>
                   <RestartOnIdle>false</RestartOnIdle>
