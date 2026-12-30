@@ -13,6 +13,7 @@ internal static partial class UiText
     internal const string ManageHereAnywayEn = "Manage here anyway";
     internal const string ApplyNowEn = "Apply now";
     internal const string CurrentGpuClocksEn = "Now: core {0} MHz, memory {1} MHz";
+    internal const string CurrentGpuUndervoltEn = "Now: undervolt, at most {0} MHz at {1} mV (core {2} MHz, memory {3} MHz)";
     internal const string GpuClocksUnreadableEn = "Current GPU clocks could not be read. The GPU may be asleep.";
     internal const string CurrentCpuLimitsEn = "Now: PL1 {0} W, PL2 {1} W";
     internal const string CpuLimitsUnreadableEn = "Current CPU limits could not be read.";
@@ -69,6 +70,12 @@ internal static partial class UiText
             hi: "अभी: कोर {0} MHz, मेमोरी {1} MHz",
             es: "Ahora: núcleo {0} MHz, memoria {1} MHz",
             fr: "Actuellement : cœur {0} MHz, mémoire {1} MHz");
+        AddAll(CurrentGpuUndervoltEn,
+            tr: "Şu an: undervolt, {1} mV'de en çok {0} MHz (çekirdek {2} MHz, bellek {3} MHz)",
+            zh: "当前：降压，{1} mV 时最高 {0} MHz（核心 {2} MHz，显存 {3} MHz）",
+            hi: "अभी: अंडरवोल्ट, {1} mV पर अधिकतम {0} MHz (कोर {2} MHz, मेमोरी {3} MHz)",
+            es: "Ahora: undervolt, como máximo {0} MHz a {1} mV (núcleo {2} MHz, memoria {3} MHz)",
+            fr: "Actuellement : undervolt, au plus {0} MHz à {1} mV (cœur {2} MHz, mémoire {3} MHz)");
         AddAll(GpuClocksUnreadableEn,
             tr: "Şu anki GPU saat hızları okunamadı. GPU uykuda olabilir.",
             zh: "无法读取当前 GPU 频率。GPU 可能处于休眠状态。",
