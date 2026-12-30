@@ -56,6 +56,10 @@ public static class ExternalTuningLock
     public static bool IsToolScheduled(ExternalTuningArea area) =>
         Enabled && area == ExternalTuningArea.GpuClocks && ScheduledAfterburner.Exists();
 
+    /// <summary>The program to start when this area's tool is closed but installed.</summary>
+    public static string? FindClosedProgram(ExternalTuningArea area) =>
+        area == ExternalTuningArea.GpuClocks ? ScheduledAfterburner.FindProgram() : null;
+
     /// <summary>True when the user chose to keep managing this area here while the other program runs.</summary>
     public static bool IsOverridden(ExternalTuningArea area)
     {

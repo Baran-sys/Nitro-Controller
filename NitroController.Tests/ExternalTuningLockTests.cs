@@ -64,7 +64,28 @@ public class ExternalTuningLockTests
         var note = new ExternalToolNoteViewModel(ExternalTuningArea.GpuClocks);
         note.Show(ExternalToolNoteState.Managed, "x", running: false);
         Assert.IsTrue(note.IsVisible);
-        Assert.IsFalse(note.CanOpen, "A closed program has no window to bring forward.");
+        Assert.IsFalse(note.CanOpen, "Nothing to open when the program is not found.");
+        note.Show(ExternalToolNoteState.Managed, "x", running: false, canStart: true);
+        Assert.IsTrue(note.CanOpen, "A closed but installed program can be started from here.");
+    }
+
+    [TestMethod]
+    public void ClosedAfterburner_IsFoundWhereItsTaskStartsIt()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "Nitro & Test " + Guid.NewGuid().ToString("N"));
+        string exe = Path.Combine(folder, "MSIAfterburner.exe");
+        Directory.CreateDirectory(folder);
+        try
+        {
+            File.WriteAllText(exe, "");
+            string xml = $"<Task><Actions><Exec><Command>\"{exe.Replace("&", "&amp;")}\"</Command><Arguments>/s</Arguments></Exec></Actions></Task>";
+            Assert.AreEqual(exe, ScheduledAfterburner.ProgramPath(xml), ignoreCase: true);
+            Run("explorer");
+            ScheduledAfterburner.TaskXmlProvider = () => [xml];
+            Assert.AreEqual(exe, ExternalTuningLock.FindClosedProgram(ExternalTuningArea.GpuClocks), ignoreCase: true);
+            Assert.IsNull(ExternalTuningLock.FindClosedProgram(ExternalTuningArea.CpuLimits));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
     }
 
     [TestMethod]

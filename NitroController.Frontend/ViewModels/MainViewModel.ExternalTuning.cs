@@ -61,8 +61,9 @@ public partial class MainViewModel
         _refreshingExternalTuning = true;
         try
         {
-            var (gpu, cpu) = await Task.Run(() => (ReadNote(ExternalTuningArea.GpuClocks), ReadNote(ExternalTuningArea.CpuLimits)));
-            GpuClocksNote.Show(gpu.State, gpu.Values, gpu.Running);
+            var (gpu, cpu, canStart) = await Task.Run(() => (ReadNote(ExternalTuningArea.GpuClocks), ReadNote(ExternalTuningArea.CpuLimits),
+                ExternalTuningLock.FindClosedProgram(ExternalTuningArea.GpuClocks) is not null));
+            GpuClocksNote.Show(gpu.State, gpu.Values, gpu.Running, canStart);
             CpuLimitsNote.Show(cpu.State, cpu.Values, cpu.Running);
         }
         catch (Exception ex) { AppLogger.Error($"[ExternalTuning] {ex.Message}"); }
