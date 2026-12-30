@@ -569,6 +569,12 @@ namespace NitroController.Gpu
             }
         }
 
+        /// <summary>The curve active on the GPU, such as an undervolt from MSI Afterburner. Never wakes a sleeping GPU.</summary>
+        public GpuCurveReading? ReadVoltageCurve() =>
+            IsValid && _internalGpu is not null && GetGpuState() == GpuState.Active
+                ? NvapiVoltageCurve.TryRead(_internalGpu.Handle.MemoryAddress)
+                : null;
+
         public int SetClocks(int core, int memory)
         {
             core = Math.Clamp(core, MinCoreOffset, MaxCoreOffset);

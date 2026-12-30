@@ -76,12 +76,20 @@ public partial class MainViewModel
             ExternalTuningLock.IsOverridden(area), ExternalTuningLock.HasSkippedWrite(area));
         if (state is ExternalToolNoteState.None or ExternalToolNoteState.NotAppliedYet) return (state, string.Empty, running);
         if (area == ExternalTuningArea.GpuClocks)
-            return (state, Gpu.NvidiaGpuControl.Shared.GetClocks(out int core, out int memory)
-                ? LocalizationService.Format(UiText.CurrentGpuClocksEn, core.ToString("+0;-0;0"), memory.ToString("+0;-0;0"))
-                : LocalizationService.Translate(UiText.GpuClocksUnreadableEn), running);
+            return (state, DescribeGpuClocks(Gpu.NvidiaGpuControl.Shared.ReadVoltageCurve()
+                ?? (Gpu.NvidiaGpuControl.Shared.GetClocks(out int core, out int memory) ? new(core, memory, null, null) : null)), running);
         return (state, CpuDriverRuntime.PowerLimitsIfInitialized?.ReadMsrPowerLimits() is { Success: true } live
             ? LocalizationService.Format(UiText.CurrentCpuLimitsEn, live.Pl1Watts, live.Pl2Watts)
             : LocalizationService.Translate(UiText.CpuLimitsUnreadableEn), running);
+    }
+
+    internal static string DescribeGpuClocks(Gpu.GpuCurveReading? now)
+    {
+        if (now is not { } gpu) return LocalizationService.Translate(UiText.GpuClocksUnreadableEn);
+        string core = gpu.CoreOffsetMhz.ToString("+0;-0;0"), memory = gpu.MemoryOffsetMhz.ToString("+0;-0;0");
+        return gpu is { CapMhz: { } cap, CapMillivolts: { } volts }
+            ? LocalizationService.Format(UiText.CurrentGpuUndervoltEn, cap, volts, core, memory)
+            : LocalizationService.Format(UiText.CurrentGpuClocksEn, core, memory);
     }
 
     /// <summary>Writes the saved settings of the current mode again, after another program had been left to manage them.</summary>
