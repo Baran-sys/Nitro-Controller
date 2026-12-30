@@ -520,6 +520,42 @@ public sealed class SimpleSettingsTests
     });
 
     [TestMethod]
+    public void TuningWindow_ListsPowerPlansAddedLater() => RunIsolated(nameof(TuningWindow_ListsPowerPlansAddedLater), () =>
+    {
+        Guid own = Guid.NewGuid(), saver = Guid.NewGuid(), added = Guid.NewGuid(), active = own;
+        List<NitroController.Mode.WindowsPowerPlan> plans = [new(own, "Oyun Canavari AC/DC", true), new(saver, "Güç Tasarrufu", false)];
+        NitroController.Mode.WindowsPowerPlans.ListReader = () => plans.ToArray();
+        NitroController.Mode.WindowsPowerPlans.ActiveReader = () => active;
+        NitroController.Mode.WindowsPowerPlans.Activator = plan => { active = plan; return true; };
+        ExternalMonitorDetector.ProcessNameProvider = () => [];
+        var vm = new MainViewModel(new MockHardwareService()) { CpuBoostWriter = _ => true };
+        LocalizationService.SetLanguage("tr-TR", persist: false);
+        typeof(MainViewModel).GetMethod("SetTuningEnabledState", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(vm, [true]);
+        var window = new ModeSettingsWindow { DataContext = vm, Left = -3000, Top = -3000, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            var row = (NitroController.Frontend.Controls.SettingDropdownRow)window.FindName("DropdownPowerPlan");
+            var mode = (UIElement)window.FindName("DropdownWindowsPowerMode");
+            Assert.IsTrue(PumpUntil(() => row.Items.Count == 3 && row.SelectedIndex == 0));
+            Assert.IsTrue(mode.IsEnabled);
+            Snapshot(window, "tuning-plans");
+
+            plans.Add(new(added, "Yeni Plan", true));
+            row.ComboBox.IsDropDownOpen = true;
+            Assert.IsTrue(PumpUntil(() => row.Items.Count == 4), "A plan added in Windows appears when the list opens.");
+            row.ComboBox.IsDropDownOpen = false;
+            window.Dispatcher.Invoke(() => row.SelectedIndex = 3); // Like a real click, inside the dispatcher.
+            Assert.IsTrue(PumpUntil(() => active == added), "The chosen plan is applied at once.");
+            window.Dispatcher.Invoke(() => row.SelectedIndex = 2);
+            Assert.IsTrue(PumpUntil(() => active == saver && !mode.IsEnabled), "This plan has no power mode.");
+            Assert.AreEqual(2, row.SelectedIndex);
+            Snapshot(window, "tuning-plans-saver");
+        }
+        finally { window.Close(); }
+    });
+
+    [TestMethod]
     public void TuningWindow_LeavesValuesToTheOtherProgram() => RunIsolated(nameof(TuningWindow_LeavesValuesToTheOtherProgram), () =>
     {
         AdvancedSettings.Current.Show = true;

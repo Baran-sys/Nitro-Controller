@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using NitroController.Core.Driver;
@@ -51,6 +53,9 @@ namespace NitroController.Frontend.Views
             foreach (string name in MainViewModel.WindowsPowerModeOverrideOptions)
                 DropdownWindowsPowerMode.Items.Add(name);
             DropdownWindowsPowerMode.SelectionChanged += WindowsPowerModeDropdown_Changed;
+            DropdownPowerPlan.SelectionChanged += PowerPlanDropdown_Changed;
+            // Plans can be added or removed while this window is open.
+            DropdownPowerPlan.ComboBox.DropDownOpened += (_, _) => RefreshPowerPlans();
             Closed += (_, _) =>
             {
                 _verificationTimer.Stop();
@@ -232,6 +237,7 @@ namespace NitroController.Frontend.Views
                 DropdownCpuBoost.SelectedIndex = Math.Clamp(Draft.EffectiveCpuBoostMode ?? vm.CpuBoostForModeIndex(_selectedModeIndex), 0, 6);
             if (DropdownWindowsPowerMode != null)
                 DropdownWindowsPowerMode.SelectedIndex = vm.GetWindowsPowerModeOverrideIndexForModeIndex(_selectedModeIndex);
+            RefreshPowerPlans();
 
             SliderGpuDelta.Value = Draft.GpuDeltaWatts ?? 0;
             SliderGpuDynamicBoost.Value = Draft.GpuDynamicBoostWatts ?? 0;
@@ -653,6 +659,7 @@ namespace NitroController.Frontend.Views
             _isUpdatingUi = true;
             vm.ResetModeToCapturedFactoryDefaults(_selectedModeIndex);
             vm.SetWindowsPowerModeOverrideIndexForModeIndex(_selectedModeIndex, 0);
+            _ = vm.SetPowerPlanForModeAsync(ModeIndexToByte(_selectedModeIndex), null);
             _drafts[_selectedModeIndex] = vm.FactoryTuningMode(_selectedModeIndex) ?? new();
             Draft.WindowsPowerModeOverride = null;
             Draft.ApplyCpuLimits = false;
@@ -975,6 +982,41 @@ namespace NitroController.Frontend.Views
             int idx = Math.Clamp(DropdownWindowsPowerMode.SelectedIndex, 0, 3);
             vm.SetWindowsPowerModeOverrideIndexForModeIndex(_selectedModeIndex, idx);
             Draft.WindowsPowerModeOverride = idx is >= 1 and <= 3 ? idx - 1 : null;
+        }
+
+        private IReadOnlyList<NitroController.Mode.WindowsPowerPlan> _powerPlans = [];
+
+        private void RefreshPowerPlans()
+        {
+            bool wasUpdating = _isUpdatingUi;
+            _isUpdatingUi = true;
+            try
+            {
+                _powerPlans = NitroController.Mode.WindowsPowerPlans.List();
+                Guid? active = NitroController.Mode.WindowsPowerPlans.Active();
+                Guid? chosen = MainViewModel.PowerPlanForMode(ModeIndexToByte(_selectedModeIndex));
+                var names = MainViewModel.PowerPlanChoices(_powerPlans, active);
+                if (!DropdownPowerPlan.Items.Cast<string>().SequenceEqual(names))
+                {
+                    DropdownPowerPlan.Items.Clear();
+                    foreach (string name in names) DropdownPowerPlan.Items.Add(name);
+                }
+                // A plan that was deleted in Windows is no longer selected, which matches what happens.
+                int index = _powerPlans.ToList().FindIndex(p => p.Id == chosen);
+                DropdownPowerPlan.SelectedIndex = index + 1;
+                var used = _powerPlans.FirstOrDefault(p => p.Id == (index >= 0 ? chosen : active));
+                DropdownWindowsPowerMode.IsEnabled = used?.HasPowerMode != false;
+                PowerModeNote.Visibility = used?.HasPowerMode == false ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally { _isUpdatingUi = wasUpdating; }
+        }
+
+        private async void PowerPlanDropdown_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            int index = DropdownPowerPlan.SelectedIndex;
+            if (_isUpdatingUi || DataContext is not MainViewModel vm || index < 0 || index > _powerPlans.Count) return;
+            await vm.SetPowerPlanForModeAsync(ModeIndexToByte(_selectedModeIndex), index == 0 ? null : _powerPlans[index - 1].Id);
+            RefreshPowerPlans();
         }
 
         private static byte ModeIndexToByte(int modeIndex) => modeIndex switch

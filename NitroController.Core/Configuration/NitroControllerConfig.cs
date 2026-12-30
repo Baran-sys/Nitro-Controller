@@ -375,6 +375,9 @@ namespace NitroController.Core.Configuration
         /// <summary>Optional per-mode Windows Power Mode overlay override: null = Auto, 0 = Best Power Efficiency, 1 = Balanced, 2 = Best Performance.</summary>
         public int? WindowsPowerModeOverride { get; set; }
 
+        /// <summary>Windows power plan selected together with this mode; null leaves the active plan alone.</summary>
+        public Guid? WindowsPowerPlan { get; set; }
+
         [System.Text.Json.Serialization.JsonIgnore]
         public bool HasCpuLimitValues => CpuPl1Watts.HasValue && CpuPl2Watts.HasValue && TauSeconds.HasValue;
 

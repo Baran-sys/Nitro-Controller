@@ -132,6 +132,7 @@ public sealed class WindowsProcessorPlan(params (Guid Setting, bool Battery)[] s
 
     public bool Write(Guid scheme, uint[] values)
     {
+        if (WindowsPowerPlans.WritesBlocked) return true;
         for (int i = 0; i < settings.Length; i++)
         {
             Guid setting = settings[i].Setting;
