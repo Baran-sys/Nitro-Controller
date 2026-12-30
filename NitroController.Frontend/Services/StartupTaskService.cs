@@ -237,7 +237,7 @@ namespace NitroController.Frontend.Services
                     <Enabled>true</Enabled>
                     <Hidden>false</Hidden>
                     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-                    <Priority>7</Priority>
+                    <Priority>4</Priority>
                   </Settings>
                   <Triggers>
                     <LogonTrigger>
@@ -427,6 +427,8 @@ namespace NitroController.Frontend.Services
                     ValueOrDefault(settings, ns + "StopIfGoingOnBatteries") == "false" &&
                     ValueOrDefault(settings, ns + "StartWhenAvailable", "true") == "true" &&
                     ValueOrDefault(settings, ns + "ExecutionTimeLimit", "PT0S") == "PT0S" &&
+                    // 7, also the default, runs the app below normal priority: a busy CPU then stalls the fan loop for seconds.
+                    int.TryParse(ValueOrDefault(settings, ns + "Priority", "7"), out int priority) && priority < 7 &&
                     ValueOrDefault(settings, ns + "MultipleInstancesPolicy", "IgnoreNew") == "IgnoreNew" &&
                     ValueOrDefault(settings, ns + "RunOnlyIfIdle", "false") == "false" &&
                     ValueOrDefault(settings, ns + "RunOnlyIfNetworkAvailable", "false") == "false" &&

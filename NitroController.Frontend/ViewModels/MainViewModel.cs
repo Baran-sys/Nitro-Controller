@@ -513,7 +513,8 @@ namespace NitroController.Frontend.ViewModels
             _ = Task.Run(RefreshLcdOverdriveState);
             _ = RefreshDtsStateAsync();
             _ = RunStartupDeviceVerificationAsync();
-            if (IsGpuModeUnknown && !_isDdsConfirmedUnsupported)
+            // At logon Windows may not list the NVIDIA GPU yet, so a missing one is looked for again too.
+            if (IsGpuModeUnknown && (!_isDdsConfirmedUnsupported || _isNvidiaGpuMissing))
                 _startupGpuModeSearch ??= SearchGpuModeAtStartupAsync(TimeSpan.FromSeconds(3), maxChecks: 6);
             if (!IsFirmwareGpuMuxSupported)
                 _ = ConfirmFirmwareGpuMuxAsync(TimeSpan.FromSeconds(3), maxChecks: 3);

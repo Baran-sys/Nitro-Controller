@@ -413,8 +413,23 @@ namespace NitroController.Frontend
         internal const string DamagedSettingsQuestion =
             "The settings file is damaged, so Nitro-Controller cannot start with it.\n\nStart with default settings? The damaged file is kept next to it. Check Anti-Cheat Safe Mode afterwards: it may have been turned on.";
 
+        /// <summary>
+        /// Startup tasks of older versions run the app below normal priority. A game that keeps every core busy then
+        /// stalls fan control for seconds, and the watchdog returns the fans to Auto although nothing is wrong.
+        /// </summary>
+        internal static void EnsureNormalPriority(System.Diagnostics.Process process)
+        {
+            try
+            {
+                if (process.PriorityClass is System.Diagnostics.ProcessPriorityClass.BelowNormal or System.Diagnostics.ProcessPriorityClass.Idle)
+                    process.PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal;
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+
         private void StartApplication(StartupEventArgs e)
         {
+            using (var self = System.Diagnostics.Process.GetCurrentProcess()) EnsureNormalPriority(self);
             base.OnStartup(e);
             try
             {
