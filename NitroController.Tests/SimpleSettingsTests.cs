@@ -559,6 +559,15 @@ public sealed class SimpleSettingsTests
             Assert.IsTrue(Enabled("SwitchApplyCpuLimits") && Enabled("DropdownCpuBoost"));
             Assert.AreEqual(ExternalToolNoteState.Managed, vm.GpuClocksNote.State, "The other choice is separate.");
 
+            // Closed after its scheduled task applied an undervolt: the button starts it.
+            vm.GpuClocksNote.Show(ExternalToolNoteState.Managed, MainViewModel.DescribeGpuClocks(new(279, 1000, 2430, 900)), running: false, canStart: true);
+            window.UpdateLayout();
+            ((ScrollViewer)window.FindName("TuningScroll")).ScrollToTop();
+            var gpuNote = notes.Single(n => ReferenceEquals(n.DataContext, vm.GpuClocksNote));
+            gpuNote.BringIntoView();
+            PumpUntil(() => ((ScrollViewer)window.FindName("TuningScroll")).VerticalOffset > 0);
+            Snapshot(window, "tuning-scheduled");
+
             running = [];
             Refresh();
             Assert.IsFalse(vm.CpuLimitsNote.IsVisible || vm.GpuClocksNote.IsVisible);

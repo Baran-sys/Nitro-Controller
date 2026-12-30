@@ -33,7 +33,7 @@ public sealed partial class ExternalToolNoteViewModel : ObservableObject
         running ? overridden ? skipped ? ExternalToolNoteState.NotAppliedYet : ExternalToolNoteState.ManagedHere : ExternalToolNoteState.Managed
         : skipped ? ExternalToolNoteState.NotAppliedYet : ExternalToolNoteState.None;
 
-    internal void Show(ExternalToolNoteState state, string values, bool running = true)
+    internal void Show(ExternalToolNoteState state, string values, bool running = true, bool canStart = false)
     {
         State = state;
         bool gpu = Area == ExternalTuningArea.GpuClocks;
@@ -46,7 +46,7 @@ public sealed partial class ExternalToolNoteViewModel : ObservableObject
         };
         Values = values;
         HasValues = values.Length > 0;
-        CanOpen = running && state is ExternalToolNoteState.Managed or ExternalToolNoteState.ManagedHere;
+        CanOpen = (running || canStart) && state is ExternalToolNoteState.Managed or ExternalToolNoteState.ManagedHere;
         OpenText = LocalizationService.Format(UiText.OpenToolEn, ToolName);
         ChoiceText = state switch
         {

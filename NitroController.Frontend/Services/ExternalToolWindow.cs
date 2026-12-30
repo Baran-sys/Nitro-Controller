@@ -6,7 +6,7 @@ using NitroController.Core.Diagnostics;
 
 namespace NitroController.Frontend.Services;
 
-/// <summary>Brings a running MSI Afterburner or ThrottleStop to the front. Never closes it or changes its settings.</summary>
+/// <summary>Brings MSI Afterburner or ThrottleStop to the front, and starts Afterburner when it is closed. Never closes it or changes its settings.</summary>
 internal static partial class ExternalToolWindow
 {
     private const int SwRestore = 9;
@@ -32,6 +32,8 @@ internal static partial class ExternalToolWindow
                 catch (Exception ex) { AppLogger.Log($"[ExternalTuning] {name}: {ex.Message}"); }
             }
         }
+        // Closed after its scheduled task applied the clocks.
+        path ??= await Task.Run(() => ExternalTuningLock.FindClosedProgram(area));
         // Hidden in the tray: starting it again asks the running copy to show its window.
         return path is not null && await UnelevatedLauncher.OpenAsync(path);
     }
