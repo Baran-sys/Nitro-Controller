@@ -47,6 +47,27 @@ public class ExternalTuningLockTests
     }
 
     [TestMethod]
+    public void ScheduledAfterburner_LocksGpuClocksWhileItIsClosed()
+    {
+        const string starts = @"<Task><Actions><Exec><Command>C:\Program Files (x86)\MSI Afterburner\msiafterburner.exe</Command><Arguments>/s</Arguments></Exec></Actions></Task>";
+        const string mentions = "<Task><RegistrationInfo><Description>After MSIAfterburner.exe</Description></RegistrationInfo><Actions><Exec><Command>notepad.exe</Command></Exec></Actions></Task>";
+        Run("explorer");
+        ScheduledAfterburner.TaskXmlProvider = () => [mentions];
+        Assert.IsFalse(ExternalTuningLock.IsManagedElsewhere(ExternalTuningArea.GpuClocks));
+
+        ScheduledAfterburner.TaskXmlProvider = () => [mentions, starts];
+        Assert.IsTrue(ExternalTuningLock.SkipWrite(ExternalTuningArea.GpuClocks));
+        Assert.IsFalse(ExternalTuningLock.IsManagedElsewhere(ExternalTuningArea.CpuLimits));
+        ExternalTuningLock.OverrideReader = _ => true;
+        Assert.IsFalse(ExternalTuningLock.SkipWrite(ExternalTuningArea.GpuClocks), "The user can still manage the clocks here.");
+
+        var note = new ExternalToolNoteViewModel(ExternalTuningArea.GpuClocks);
+        note.Show(ExternalToolNoteState.Managed, "x", running: false);
+        Assert.IsTrue(note.IsVisible);
+        Assert.IsFalse(note.CanOpen, "A closed program has no window to bring forward.");
+    }
+
+    [TestMethod]
     public void NothingIsLocked_WithoutRealHardware()
     {
         Run("MSIAfterburner", "ThrottleStop");

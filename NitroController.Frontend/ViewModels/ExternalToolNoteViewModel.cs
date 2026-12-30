@@ -33,20 +33,20 @@ public sealed partial class ExternalToolNoteViewModel : ObservableObject
         running ? overridden ? skipped ? ExternalToolNoteState.NotAppliedYet : ExternalToolNoteState.ManagedHere : ExternalToolNoteState.Managed
         : skipped ? ExternalToolNoteState.NotAppliedYet : ExternalToolNoteState.None;
 
-    internal void Show(ExternalToolNoteState state, string values)
+    internal void Show(ExternalToolNoteState state, string values, bool running = true)
     {
         State = state;
         bool gpu = Area == ExternalTuningArea.GpuClocks;
         Text = state switch
         {
-            ExternalToolNoteState.Managed => LocalizationService.Format(gpu ? UiText.GpuClocksManagedEn : UiText.CpuLimitsManagedEn, ToolName),
-            ExternalToolNoteState.ManagedHere => LocalizationService.Format(UiText.BothToolsManageEn, ToolName),
+            ExternalToolNoteState.Managed => LocalizationService.Format(!gpu ? UiText.CpuLimitsManagedEn : running ? UiText.GpuClocksManagedEn : UiText.GpuClocksScheduledEn, ToolName),
+            ExternalToolNoteState.ManagedHere => LocalizationService.Format(running ? UiText.BothToolsManageEn : UiText.BothToolsScheduledEn, ToolName),
             ExternalToolNoteState.NotAppliedYet => LocalizationService.Format(UiText.ToolSettingsNotAppliedEn, ToolName),
             _ => string.Empty
         };
         Values = values;
         HasValues = values.Length > 0;
-        CanOpen = state is ExternalToolNoteState.Managed or ExternalToolNoteState.ManagedHere;
+        CanOpen = running && state is ExternalToolNoteState.Managed or ExternalToolNoteState.ManagedHere;
         OpenText = LocalizationService.Format(UiText.OpenToolEn, ToolName);
         ChoiceText = state switch
         {
