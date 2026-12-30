@@ -198,8 +198,7 @@ public class V35ThermalAndBugFixTests
         };
         vm.ActiveGpuMuxMode = 1; // Even if WMI/DDS reports Auto (1)
 
-        Assert.IsFalse(vm.IsDgpuOnlySupported, "ANV15-41 must NEVER show dGPU Only even when ActiveGpuMuxMode=1.");
-        Assert.IsFalse(vm.ShowDgpuOnlyTile);
+        Assert.IsFalse(vm.IsDgpuOnlySupported, "ANV15-41 must NEVER offer dGPU Only even when ActiveGpuMuxMode=1.");
         Assert.IsFalse(vm.CanStageBiosDiscreteGpu(out string reason));
         Assert.Contains("hardware display MUX", reason);
     }
@@ -308,6 +307,16 @@ public class V35ThermalAndBugFixTests
     }
 
     [TestMethod]
+    public void BootLighting_FirstWritesAColorThatDiffersByOneStep()
+    {
+        System.Drawing.Color[] saved = [System.Drawing.Color.FromArgb(0x4A, 0, 0xFF), System.Drawing.Color.FromArgb(255, 0, 0)];
+        var nudged = NitroController.Frontend.App.NudgedColors(saved);
+        Assert.AreEqual(System.Drawing.Color.FromArgb(0x4A, 0, 0xFE), nudged[0]);
+        Assert.AreEqual(System.Drawing.Color.FromArgb(255, 0, 1), nudged[1]);
+        Assert.IsLessThan(NitroController.Frontend.App.BootLightingPassesMs.Length, NitroController.Frontend.App.BootLightingRelightPass);
+    }
+
+    [TestMethod]
     public void StartupTaskService_BuildBootLightingTaskXml_UsesBootTriggerSystemAndApplyLightingArg()
     {
         string xml = StartupTaskService.BuildBootLightingTaskXml(@"C:\Program Files\NitroController\NitroController.exe");
@@ -316,6 +325,14 @@ public class V35ThermalAndBugFixTests
 
         Assert.AreEqual("S-1-5-18", doc.Root!.Element(ns + "Principals")!.Element(ns + "Principal")!.Element(ns + "UserId")!.Value);
         Assert.IsNotNull(doc.Root.Element(ns + "Triggers")!.Element(ns + "BootTrigger"));
+        // The task must not be stopped before its last write; waiting for the hardware takes up to 10 s.
+        var limit = System.Xml.XmlConvert.ToTimeSpan(doc.Root.Element(ns + "Settings")!.Element(ns + "ExecutionTimeLimit")!.Value);
+        Assert.IsGreaterThan(10_000 + NitroController.Frontend.App.BootLightingPassesMs[^1] + 30_000, limit.TotalMilliseconds);
+        Assert.IsTrue(AppLogger.ShouldPersist("[BootLighting] Started 12s after Windows."));
+        // Fast Startup only: other resumes leave the app running, and it restores the lighting itself.
+        var query = XDocument.Parse(doc.Root.Element(ns + "Triggers")!.Element(ns + "EventTrigger")!.Element(ns + "Subscription")!.Value);
+        Assert.AreEqual(StartupTaskService.FastStartupEventFilter, query.Root!.Element("Query")!.Element("Select")!.Value);
+        Assert.Contains("[@Name='BootType']=1", StartupTaskService.FastStartupEventFilter);
         var exec = doc.Root.Element(ns + "Actions")!.Element(ns + "Exec")!;
         Assert.AreEqual(Path.Combine(Environment.SystemDirectory, "cmd.exe"), exec.Element(ns + "Command")!.Value);
         Assert.AreEqual(BootRuntimeCache.BuildCommandLine(@"C:\Program Files\NitroController\NitroController.exe", "--apply-lighting"),

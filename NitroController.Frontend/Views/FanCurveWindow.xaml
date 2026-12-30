@@ -30,6 +30,10 @@
                         <RadioButton x:Name="CustomOption" Content="Custom" GroupName="FanControl" Style="{StaticResource SegmentedTabRadioStyle}" Checked="FanMode_Changed"
                                      ToolTip="Follow your custom temperature-to-RPM fan curve using closed-loop speed control."/>
                     </UniformGrid>
+                    <controls:SettingSwitchRow x:Name="CoolBoostRow" Title="CoolBoost" Margin="0,0,0,8"
+                        IsChecked="{Binding IsCoolBoostOn, Mode=TwoWay}"
+                        controls:FeatureSupport.IsSupported="{Binding CanUseCoolBoost}" controls:FeatureSupport.Reason="{Binding CoolBoostBlockedReason}"
+                        ToolTip="Acer's own setting: lets the fans spin faster in Auto. It has no effect in Max and Custom."/>
                     <TextBlock Text="Ready-Made Curves" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
                     <UniformGrid x:Name="PresetPanel" Columns="3" Margin="{StaticResource StandardSectionMargin}">
                         <RadioButton x:Name="PresetQuiet" Tag="Quiet" Content="Quiet" GroupName="FanPreset" Style="{StaticResource SegmentedTabRadioStyle}" Click="Preset_Click"
@@ -173,7 +177,7 @@
                                         ValueChanged="CurveSlider_ValueChanged" Margin="0,0,0,6"/>
                                     <controls:SettingSwitchRow x:Name="UseDirectEcFanControlRow" Title="Direct EC Smooth Fan Control"
                                         ToolTip="Bypass coarse WMI 10% gears and 3000 RPM kick-zone on verified Compal EC laptops with smooth N-step PWM control and automatic thermal/exit safety restore."
-                                        IsChecked="False" Visibility="Collapsed" Margin="0,0,0,2"/>
+                                        controls:FeatureSupport.IsSupported="False" IsChecked="False" Margin="0,0,0,2"/>
                                 </StackPanel>
                             </Expander>
                         </controls:AdvancedOnly>

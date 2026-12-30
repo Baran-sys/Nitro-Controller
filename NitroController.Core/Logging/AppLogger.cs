@@ -10,7 +10,8 @@ namespace NitroController
     {
         public const long DefaultMaxFileSizeBytes = 5L * 1024L * 1024L;
 
-        public static readonly string LogPath = Path.Combine(LogDirectory(AppDomain.CurrentDomain.BaseDirectory, Environment.ProcessPath), "debug.log");
+        public static readonly string LogPath = Path.Combine(
+            Core.Configuration.DataFolder.Current ?? LogDirectory(AppDomain.CurrentDomain.BaseDirectory, Environment.ProcessPath), "debug.log");
         public static string PreviousLogPath { get; } = Path.Combine(Path.GetDirectoryName(LogPath)!, "debug.prev.log");
 
         /// <summary>
@@ -42,6 +43,7 @@ namespace NitroController
             "[PowerMode]",
             "[Startup]",
             "[AutoAdapt]",
+            "[BootLighting]",
             "[Warning]",
             "WARN"
         ];

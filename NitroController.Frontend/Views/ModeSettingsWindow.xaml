@@ -117,10 +117,19 @@
 
                         <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0,0,0,8">
                             <StackPanel>
+                                <controls:ExternalToolNote DataContext="{Binding CpuLimitsNote}"/>
                                 <controls:SettingDropdownRow x:Name="DropdownCpuBoost" Title="CPU Boost" DropdownMinWidth="220"
                                     ToolTip="Controls Windows processor performance boost policy for the selected power mode."/>
+                                <controls:SettingDropdownRow x:Name="DropdownPowerPlan" Title="Windows Power Plan" DropdownMinWidth="220" DropdownWidth="220"
+                                    ToolTip="Windows power plan to select together with this performance mode. The list shows every plan on this computer, including the ones you added. Applied at once."/>
                                 <controls:SettingDropdownRow x:Name="DropdownWindowsPowerMode" Title="OS Power Mode" DropdownMinWidth="220"
                                     ToolTip="Override the OS power overlay (Best Power Efficiency, Balanced, or Best Performance) paired with this performance mode."/>
+                                <TextBlock x:Name="PowerModeNote" Text="Windows offers the power mode only on plans based on Balanced." TextWrapping="Wrap" Margin="0,0,0,6"
+                                    FontSize="{DynamicResource FontSizeBody}" Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed"/>
+                                <controls:SettingDropdownRow x:Name="DropdownCpuSpeedLimit" Title="CPU Speed Limit" DropdownMinWidth="220"
+                                    ToolTip="Highest CPU clock speed, on battery and charger. A lower limit means less heat and noise, but less performance. Applied at once; the earlier Windows value returns when the app closes."
+                                    ItemsSource="{Binding CpuSpeedLimitNames}"
+                                    SelectedIndex="{Binding CpuSpeedLimitIndex, Mode=TwoWay}"/>
                                 <controls:SettingSwitchRow Title="Smart Boost"
                                     ToolTip="Dynamically steps down CPU boost after sustained high temperature near your thermal limit and scales fan floor by power mode, restoring your selected boost mode once cooled."
                                     IsChecked="{Binding IsSmartBoostEnabled, Mode=TwoWay}"/>
@@ -131,7 +140,7 @@
                         <controls:AdvancedOnly>
                             <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0,0,0,8">
                                 <StackPanel>
-                                    <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
+                                    <Grid x:Name="CpuLimitsHeader" Style="{StaticResource OriginalSectionTitlePanelStyle}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
@@ -272,7 +281,8 @@
                         <controls:AdvancedOnly>
                             <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0">
                                 <StackPanel>
-                                    <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
+                                    <controls:ExternalToolNote DataContext="{Binding GpuClocksNote}"/>
+                                    <Grid x:Name="GpuClocksHeader" Style="{StaticResource OriginalSectionTitlePanelStyle}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
@@ -313,10 +323,12 @@
                             </Border>
                         </controls:AdvancedOnly>
 
-                        <!-- GPU THERMAL TARGET (Hidden when NVAPI thermal policy is unsupported) -->
+                        <!-- GPU THERMAL TARGET (Dimmed when NVAPI thermal policy is unsupported) -->
                         <controls:AdvancedOnly>
                             <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="0,8,0,0"
-                                    Visibility="{Binding IsGpuThermalTargetSupported, Converter={StaticResource BoolToVis}}">
+                                    x:Name="GpuThermalTargetSection"
+                                    controls:FeatureSupport.IsSupported="{Binding IsGpuThermalTargetSupported}"
+                                    controls:FeatureSupport.Reason="The NVIDIA driver does not report a temperature limit that can be changed. It can only answer while the NVIDIA GPU is on.">
                                 <StackPanel>
                                     <Grid Style="{StaticResource OriginalSectionTitlePanelStyle}">
                                         <Grid.ColumnDefinitions>
@@ -330,6 +342,8 @@
                                         <controls:RectangularSwitch x:Name="SwitchApplyGpuThermalTarget" Grid.Column="1"
                                             Width="56" Height="28" VerticalAlignment="Center"
                                             ToolTipService.ShowOnDisabled="True"
+                                            controls:FeatureSupport.IsSupported="{Binding IsGpuThermalTargetSupported}" controls:FeatureSupport.DimmedOpacity="1"
+                                            controls:FeatureSupport.Reason="The NVIDIA driver does not report a temperature limit that can be changed. It can only answer while the NVIDIA GPU is on."
                                             ToolTip="Lower the NVIDIA GPU thermal throttle target temperature via NVAPI for cooler operation."
                                             AutomationProperties.AutomationId="EnableGpuThermalTarget"
                                             AutomationProperties.Name="Apply GPU thermal target"

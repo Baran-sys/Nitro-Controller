@@ -229,7 +229,7 @@ namespace NitroController.Frontend.ViewModels
             req =>
             {
                 if (req.Epoch == System.Threading.Volatile.Read(ref _smartBoostEpoch))
-                    NitroController.Mode.PowerLimitController.SetCpuBoost(req.Mode);
+                    WriteSmartBoost(req.Mode);
             },
             (_, latest) => latest);
 
@@ -274,6 +274,7 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [ObservableProperty] private bool _isRunOnStartupEnabled = false;
+        [ObservableProperty] private string _bootLightingNote = string.Empty;
         [ObservableProperty] private bool _isBootSoundEnabled = false;
         [ObservableProperty] private bool _isTrayIconDisabled = false;
         [ObservableProperty] private bool _isFanDiagnosticsLogEnabled = false;
@@ -282,6 +283,7 @@ namespace NitroController.Frontend.ViewModels
         [ObservableProperty] private bool _isShowCpuTempInTrayEnabled = false;
         [ObservableProperty] private bool _isModeFlashEnabled = true;
         [ObservableProperty] private bool _isWindowPinned = false;
+        [ObservableProperty] private bool _isOpenNearTrayEnabled = false;
         [ObservableProperty] private bool _isWinKeyLocked = false;
         [ObservableProperty] private bool _isGlobalHotkeyEnabled = true;
         [ObservableProperty] private bool _isLockKeyOsdEnabled = true;
@@ -597,6 +599,16 @@ namespace NitroController.Frontend.ViewModels
             DiagnosticMessage = value ? "Tray icon now shows live CPU temperature." : "Tray icon restored to Nitro-Controller logo.";
         }
 
+        partial void OnIsOpenNearTrayEnabledChanged(bool value)
+        {
+            if (_disposed) return;
+            try
+            {
+                NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg => cfg.General.OpenNearTray = value);
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+
         partial void OnIsModeFlashEnabledChanged(bool value)
         {
             if (_disposed) return;
@@ -688,7 +700,11 @@ namespace NitroController.Frontend.ViewModels
                 int revision = _startupPreferenceRevision;
                 var read = StartupPreferenceReader ?? StartupTaskService.ReconcileExistingTask;
                 bool enabled = await Task.Run(read);
-                if (!_disposed && revision == _startupPreferenceRevision) IsRunOnStartupEnabled = enabled;
+                if (!_disposed && revision == _startupPreferenceRevision)
+                {
+                    IsRunOnStartupEnabled = enabled;
+                    BootLightingNote = UiText.BootLightingNote(enabled, StartupTaskService.BootLightingState);
+                }
             }
             catch (Exception ex) { AppLogger.Error($"Startup preference read failed: {ex}"); }
             finally
@@ -829,6 +845,11 @@ namespace NitroController.Frontend.ViewModels
                     // Before anything is restored, so an imported Safe Mode closes the drivers first.
                     bool safeModeApplied = ApplyImportedSafeMode();
                     await RestoreSessionSettingsAsync("import");
+                    OnPropertyChanged(nameof(CpuSpeedLimitNames));
+                    OnPropertyChanged(nameof(CpuSpeedLimitIndex));
+                    await ApplyCpuFrequencyCapAsync();
+                    OnPropertyChanged(nameof(BatteryCoreIndex));
+                    await ApplyBatteryCoresAsync();
                     DiagnosticMessage = safeModeApplied
                         ? tuningStaysOff
                             ? "Settings imported. Tuning stays off; check the limits before you turn it on."
@@ -911,6 +932,7 @@ namespace NitroController.Frontend.ViewModels
                 });
                 if (_disposed) return;
                 IsRunOnStartupEnabled = result.enabled;
+                BootLightingNote = UiText.BootLightingNote(result.enabled, StartupTaskService.BootLightingState);
                 bool success = result.success && result.enabled == enable;
                 if (success)
                 {

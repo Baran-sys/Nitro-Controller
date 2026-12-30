@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using NitroController.Core.Driver;
@@ -21,6 +23,11 @@ namespace NitroController.Frontend.Views
             Interval = TimeSpan.FromSeconds(3)
         };
 
+        private readonly System.Windows.Threading.DispatcherTimer _externalToolTimer = new()
+        {
+            Interval = TimeSpan.FromSeconds(3)
+        };
+
         public ModeSettingsWindow()
         {
             InitializeComponent();
@@ -36,6 +43,7 @@ namespace NitroController.Frontend.Views
                 _verificationTimer.Stop();
                 SetVerificationText(string.Empty);
             };
+            _externalToolTimer.Tick += async (_, _) => await RefreshExternalToolsAsync();
             LimitHeight(SystemParameters.WorkArea.Height);
             Services.WindowPlacement.TrackWorkAreaHeight(this, LimitHeight);
             Loaded += ModeSettingsWindow_Loaded;
@@ -45,9 +53,13 @@ namespace NitroController.Frontend.Views
             foreach (string name in MainViewModel.WindowsPowerModeOverrideOptions)
                 DropdownWindowsPowerMode.Items.Add(name);
             DropdownWindowsPowerMode.SelectionChanged += WindowsPowerModeDropdown_Changed;
+            DropdownPowerPlan.SelectionChanged += PowerPlanDropdown_Changed;
+            // Plans can be added or removed while this window is open.
+            DropdownPowerPlan.ComboBox.DropDownOpened += (_, _) => RefreshPowerPlans();
             Closed += (_, _) =>
             {
                 _verificationTimer.Stop();
+                _externalToolTimer.Stop();
                 if (DataContext is MainViewModel vm)
                     vm.PropertyChanged -= OnTuningVmPropertyChanged;
                 DropdownCpuBoost.SelectionChanged -= CpuBoostDropdown_Changed;
@@ -81,6 +93,15 @@ namespace NitroController.Frontend.Views
                 await vm.RefreshProchotLockStateAsync();
             }
             SyncFromViewModel();
+            await RefreshExternalToolsAsync();
+            if (IsLoaded) _externalToolTimer.Start();
+        }
+
+        private async System.Threading.Tasks.Task RefreshExternalToolsAsync()
+        {
+            if (DataContext is not MainViewModel vm) return;
+            await vm.RefreshExternalTuningAsync();
+            UpdateApplyLimitPanels();
         }
 
         private void OnTuningVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -122,7 +143,7 @@ namespace NitroController.Frontend.Views
             _ => 2
         };
 
-        private void ApplySupportedModeVisibility(MainViewModel vm)
+        private void DimUnsupportedModes(MainViewModel vm)
         {
             if (ComboModeSelect == null) return;
             for (int i = 0; i < ComboModeSelect.Items.Count && i < 5; i++)
@@ -130,8 +151,7 @@ namespace NitroController.Frontend.Views
                 if (ComboModeSelect.Items[i] is System.Windows.Controls.ComboBoxItem item)
                 {
                     bool supported = vm.IsPowerModeSupported(ModeByteForEditorIndex(i));
-                    item.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
-                    item.IsEnabled = supported;
+                    Controls.FeatureSupport.SetIsSupported(item, supported);
                 }
             }
         }
@@ -140,7 +160,7 @@ namespace NitroController.Frontend.Views
         {
             if (DataContext is MainViewModel vm)
             {
-                ApplySupportedModeVisibility(vm);
+                DimUnsupportedModes(vm);
                 byte resolvedMode = vm.ResolveSupportedPowerMode(vm.ActivePowerMode);
                 _selectedModeIndex = EditorIndexForModeByte(resolvedMode);
             }
@@ -217,6 +237,7 @@ namespace NitroController.Frontend.Views
                 DropdownCpuBoost.SelectedIndex = Math.Clamp(Draft.EffectiveCpuBoostMode ?? vm.CpuBoostForModeIndex(_selectedModeIndex), 0, 6);
             if (DropdownWindowsPowerMode != null)
                 DropdownWindowsPowerMode.SelectedIndex = vm.GetWindowsPowerModeOverrideIndexForModeIndex(_selectedModeIndex);
+            RefreshPowerPlans();
 
             SliderGpuDelta.Value = Draft.GpuDeltaWatts ?? 0;
             SliderGpuDynamicBoost.Value = Draft.GpuDynamicBoostWatts ?? 0;
@@ -321,17 +342,23 @@ namespace NitroController.Frontend.Views
 
         private void UpdateApplyLimitPanels()
         {
+            var tuning = DataContext as MainViewModel;
+            bool cpuHere = tuning?.CpuLimitsNote.State != ExternalToolNoteState.Managed;
+            bool clocksHere = tuning?.GpuClocksNote.State != ExternalToolNoteState.Managed;
+            if (CpuLimitsHeader != null) CpuLimitsHeader.IsEnabled = cpuHere;
+            if (GpuClocksHeader != null) GpuClocksHeader.IsEnabled = clocksHere;
+            if (DropdownCpuBoost != null) DropdownCpuBoost.IsEnabled = cpuHere;
             if (CpuLimitsPanel != null)
-                CpuLimitsPanel.IsEnabled = SwitchApplyCpuLimits?.IsChecked == true;
+                CpuLimitsPanel.IsEnabled = cpuHere && SwitchApplyCpuLimits?.IsChecked == true;
             bool gpuAvailable = DataContext is MainViewModel { IsGpuProfileTuningAvailable: true };
             if (GpuLimitsPanel != null)
                 GpuLimitsPanel.IsEnabled = gpuAvailable && SwitchApplyGpuLimits?.IsChecked == true;
             bool fallbackAvailable = DataContext is MainViewModel { IsGpuClockLockFallbackAvailable: true };
             if (GpuClockLockPanel != null)
-                GpuClockLockPanel.IsEnabled = fallbackAvailable && SwitchApplyGpuLimits?.IsChecked == true;
+                GpuClockLockPanel.IsEnabled = clocksHere && fallbackAvailable && SwitchApplyGpuLimits?.IsChecked == true;
             bool clocksAvailable = DataContext is MainViewModel { IsGpuClockTuningAvailable: true };
             if (GpuClocksPanel != null)
-                GpuClocksPanel.IsEnabled = clocksAvailable && SwitchApplyGpuClocks?.IsChecked == true;
+                GpuClocksPanel.IsEnabled = clocksHere && clocksAvailable && SwitchApplyGpuClocks?.IsChecked == true;
             bool thermalAvailable = DataContext is MainViewModel { IsGpuThermalTargetSupported: true };
             if (GpuThermalTargetPanel != null)
                 GpuThermalTargetPanel.IsEnabled = thermalAvailable && SwitchApplyGpuThermalTarget?.IsChecked == true;
@@ -632,6 +659,7 @@ namespace NitroController.Frontend.Views
             _isUpdatingUi = true;
             vm.ResetModeToCapturedFactoryDefaults(_selectedModeIndex);
             vm.SetWindowsPowerModeOverrideIndexForModeIndex(_selectedModeIndex, 0);
+            _ = vm.SetPowerPlanForModeAsync(ModeIndexToByte(_selectedModeIndex), null);
             _drafts[_selectedModeIndex] = vm.FactoryTuningMode(_selectedModeIndex) ?? new();
             Draft.WindowsPowerModeOverride = null;
             Draft.ApplyCpuLimits = false;
@@ -674,7 +702,7 @@ namespace NitroController.Frontend.Views
                 if (verified) _drafts.MarkSaved(_selectedModeIndex);
                 LoadModeData();
                 string message = verified
-                    ? Services.LocalizationService.Translate("Applied and read back successfully.")
+                    ? Services.LocalizationService.Translate(vm.AppliedNote)
                     : (string.IsNullOrWhiteSpace(vm.DiagnosticMessage)
                         ? Services.LocalizationService.Translate("Could not apply.")
                         : Services.LocalizationService.Translate(vm.DiagnosticMessage));
@@ -788,7 +816,7 @@ namespace NitroController.Frontend.Views
                 bool boostOk = (vm.ActivePowerMode != boostMode || await vm.ApplyCpuBoostForModeAsync(boostMode)) && released;
                 SetVerificationText(
                     boostOk
-                        ? Services.LocalizationService.Translate("Applied and read back successfully.")
+                        ? Services.LocalizationService.Translate(vm.AppliedNote)
                         : Services.LocalizationService.Translate("Could not apply."),
                     boostOk
                         ? TryFindResource("SuccessTextBrush") as Brush ?? Brushes.LightGreen
@@ -849,8 +877,7 @@ namespace NitroController.Frontend.Views
                 }
 
                 string message = verified
-                    ? Services.LocalizationService.Translate(vm.OwnCpuLimitUntouched
-                        ? MainViewModel.OwnCpuLimitNote : "Applied and read back successfully.")
+                    ? Services.LocalizationService.Translate(vm.AppliedNote)
                     : (string.IsNullOrWhiteSpace(vm.DiagnosticMessage)
                         ? Services.LocalizationService.Translate("Could not apply.")
                         : Services.LocalizationService.Translate(vm.DiagnosticMessage));
@@ -955,6 +982,41 @@ namespace NitroController.Frontend.Views
             int idx = Math.Clamp(DropdownWindowsPowerMode.SelectedIndex, 0, 3);
             vm.SetWindowsPowerModeOverrideIndexForModeIndex(_selectedModeIndex, idx);
             Draft.WindowsPowerModeOverride = idx is >= 1 and <= 3 ? idx - 1 : null;
+        }
+
+        private IReadOnlyList<NitroController.Mode.WindowsPowerPlan> _powerPlans = [];
+
+        private void RefreshPowerPlans()
+        {
+            bool wasUpdating = _isUpdatingUi;
+            _isUpdatingUi = true;
+            try
+            {
+                _powerPlans = NitroController.Mode.WindowsPowerPlans.List();
+                Guid? active = NitroController.Mode.WindowsPowerPlans.Active();
+                Guid? chosen = MainViewModel.PowerPlanForMode(ModeIndexToByte(_selectedModeIndex));
+                var names = MainViewModel.PowerPlanChoices(_powerPlans, active);
+                if (!DropdownPowerPlan.Items.Cast<string>().SequenceEqual(names))
+                {
+                    DropdownPowerPlan.Items.Clear();
+                    foreach (string name in names) DropdownPowerPlan.Items.Add(name);
+                }
+                // A plan that was deleted in Windows is no longer selected, which matches what happens.
+                int index = _powerPlans.ToList().FindIndex(p => p.Id == chosen);
+                DropdownPowerPlan.SelectedIndex = index + 1;
+                var used = _powerPlans.FirstOrDefault(p => p.Id == (index >= 0 ? chosen : active));
+                DropdownWindowsPowerMode.IsEnabled = used?.HasPowerMode != false;
+                PowerModeNote.Visibility = used?.HasPowerMode == false ? Visibility.Visible : Visibility.Collapsed;
+            }
+            finally { _isUpdatingUi = wasUpdating; }
+        }
+
+        private async void PowerPlanDropdown_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            int index = DropdownPowerPlan.SelectedIndex;
+            if (_isUpdatingUi || DataContext is not MainViewModel vm || index < 0 || index > _powerPlans.Count) return;
+            await vm.SetPowerPlanForModeAsync(ModeIndexToByte(_selectedModeIndex), index == 0 ? null : _powerPlans[index - 1].Id);
+            RefreshPowerPlans();
         }
 
         private static byte ModeIndexToByte(int modeIndex) => modeIndex switch

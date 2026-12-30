@@ -59,6 +59,9 @@ namespace NitroController.Core.Configuration
     {
         public bool Enabled { get; set; } = false;
         public List<GameProfile> Profiles { get; set; } = new();
+        /// <summary>Show play time, temperatures and power after a game closes.</summary>
+        public bool SummaryEnabled { get; set; } = true;
+        public NitroController.Core.Services.GameSummaryResult? LastSummary { get; set; }
     }
 
     public sealed class GeneralConfig
@@ -74,6 +77,12 @@ namespace NitroController.Core.Configuration
 
         /// <summary>Whether hardware tuning controls are enabled.</summary>
         public bool HardwareTuningEnabled { get; set; } = false;
+
+        /// <summary>Keep writing GPU clocks while MSI Afterburner runs. Off: they are left to it.</summary>
+        public bool ManageGpuClocksWithAfterburner { get; set; } = false;
+
+        /// <summary>Keep writing CPU limits and Turbo while ThrottleStop runs. Off: they are left to it.</summary>
+        public bool ManageCpuLimitsWithThrottleStop { get; set; } = false;
 
         /// <summary>Whether the system tray icon is disabled (hidden).</summary>
         public bool DisableTrayIcon { get; set; } = false;
@@ -105,11 +114,20 @@ namespace NitroController.Core.Configuration
         /// <summary>Slow down background polling from 1s to 3s when UI is hidden and temperatures are cool/stable.</summary>
         public bool AdaptiveIdlePolling { get; set; } = true;
 
+        /// <summary>The first-start window has been shown.</summary>
+        public bool WelcomeShown { get; set; } = false;
+
+        /// <summary>Notify when the CPU stays at 95°C or higher for 30 seconds.</summary>
+        public bool HeatWarningEnabled { get; set; } = true;
+
         /// <summary>Keep system and display awake while toggled on.</summary>
         public bool KeepAwakeEnabled { get; set; } = false;
 
         /// <summary>Render live CPU temperature on the system tray icon.</summary>
         public bool ShowCpuTempInTray { get; set; } = false;
+
+        /// <summary>Open the main window next to the system tray instead of in the middle of the screen.</summary>
+        public bool OpenNearTray { get; set; } = false;
 
         /// <summary>Briefly flash keyboard in the selected power mode's color on mode switch.</summary>
         public bool ModeFlashEnabled { get; set; } = true;
@@ -199,6 +217,9 @@ namespace NitroController.Core.Configuration
         /// <summary>Automatically engage Windows Energy Saver when on battery.</summary>
         public bool BatteryEnergySaver { get; set; } = false;
 
+        /// <summary>CPU cores used on battery: Windows, PreferEfficiency or OnlyEfficiency.</summary>
+        public string CorePolicy { get; set; } = "Windows";
+
         /// <summary>Opt-in: on sudden AC power loss, downgrade Turbo/Performance to Balanced (keeping fan settings intact) and restore on AC return.</summary>
         public bool AutoDowngradeOnPowerLoss { get; set; } = false;
 
@@ -220,6 +241,12 @@ namespace NitroController.Core.Configuration
 
         /// <summary>Preferred GPU mode index: 0 = Integrated, 1 = Dynamic/Optimus, 2 = Discrete.</summary>
         public int GpuModePreference { get; set; } = 1;
+
+        /// <summary>Whether the NVIDIA driver reported Advanced Optimus (DDS) support; null until it has answered.</summary>
+        public bool? AdvancedOptimusSupported { get; set; }
+
+        /// <summary>Laptop, BIOS and NVIDIA driver that AdvancedOptimusSupported belongs to. It is asked again when one changes.</summary>
+        public string? AdvancedOptimusCheckedOn { get; set; }
     }
 
     public sealed class TuningConfig
@@ -230,6 +257,9 @@ namespace NitroController.Core.Configuration
 
         /// <summary>Optional per-mode Windows Power Mode overlay override: null = Auto, 0 = Best Power Efficiency, 1 = Balanced, 2 = Best Performance.</summary>
         public int? WindowsPowerModeOverride { get; set; }
+
+        /// <summary>Highest CPU frequency in MHz (1000-6000) while tuning is on; null = no limit.</summary>
+        public int? CpuMaxFrequencyMhz { get; set; }
 
         [JsonPropertyOrder(0)]
         public bool ApplyProchotOffset { get; set; }
@@ -344,6 +374,9 @@ namespace NitroController.Core.Configuration
 
         /// <summary>Optional per-mode Windows Power Mode overlay override: null = Auto, 0 = Best Power Efficiency, 1 = Balanced, 2 = Best Performance.</summary>
         public int? WindowsPowerModeOverride { get; set; }
+
+        /// <summary>Windows power plan selected together with this mode; null leaves the active plan alone.</summary>
+        public Guid? WindowsPowerPlan { get; set; }
 
         [System.Text.Json.Serialization.JsonIgnore]
         public bool HasCpuLimitValues => CpuPl1Watts.HasValue && CpuPl2Watts.HasValue && TauSeconds.HasValue;
@@ -490,6 +523,8 @@ namespace NitroController.Core.Configuration
         public int? HardOverrideCpuTempC { get; set; }
         /// <summary>Optional user-configured GPU hard thermal override temperature (°C). Null uses automatic policy (default 86°C / Limit-1).</summary>
         public int? HardOverrideGpuTempC { get; set; }
+        /// <summary>Acer CoolBoost while a mode uses Auto fans. Null leaves the laptop's own setting alone.</summary>
+        public bool? CoolBoost { get; set; }
         public FanCalibrationData? Calibration { get; set; }
         public DirectEcVerificationRecord? DirectEcVerification { get; set; }
         public ModeFanCurveConfig Quiet { get; set; } = ModeFanCurveConfig.CreateDefaultQuiet();

@@ -146,6 +146,7 @@
                 <!-- Fallback Keyboard/Logo tabs when discovery finds no OEM devices. -->
                 <controls:LabeledTabSwitcher x:Name="TabLightingTarget"
                                              Visibility="{Binding ShowLegacyTargetTabs, Converter={StaticResource BoolToVis}}"
+                                             IsRightSupported="{Binding HasCoverLighting}"
                                              Margin="{StaticResource StandardSectionMargin}"
                                              LeftText="Keyboard"
                                              RightText="Logo"

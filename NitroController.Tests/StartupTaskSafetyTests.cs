@@ -94,4 +94,17 @@ public sealed class StartupTaskSafetyTests
         Assert.IsFalse(Directory.Exists(Path.Combine(_dir, "Nitro-Controller.runtime")));
         Assert.IsTrue(Directory.Exists(unrelated));
     }
+
+    [TestMethod]
+    public void MissingBootLighting_IsExplainedOnlyWhileStartupIsOn()
+    {
+        Assert.AreEqual(UiText.BootLightingNeedsProgramFilesEn, UiText.BootLightingNote(true, StartupTaskService.BootLighting.FolderNotProtected));
+        Assert.AreEqual(UiText.BootLightingFailedEn, UiText.BootLightingNote(true, StartupTaskService.BootLighting.Failed));
+        Assert.AreEqual("", UiText.BootLightingNote(true, StartupTaskService.BootLighting.Registered));
+        Assert.AreEqual("", UiText.BootLightingNote(true, StartupTaskService.BootLighting.Unknown));
+        Assert.AreEqual("", UiText.BootLightingNote(false, StartupTaskService.BootLighting.FolderNotProtected));
+        foreach (string language in new[] { "tr-TR", "zh-CN", "hi-IN", "es-ES", "fr-FR" })
+        foreach (string text in new[] { UiText.BootLightingNeedsProgramFilesEn, UiText.BootLightingFailedEn })
+            Assert.IsTrue(UiText.For(language)!.ContainsKey(text), language);
+    }
 }

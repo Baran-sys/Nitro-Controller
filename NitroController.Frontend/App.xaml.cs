@@ -120,6 +120,7 @@ namespace NitroController.Frontend
                 // This also ends fan control for good, so no later tick can take the fans back.
                 try { fansReleased = vm.ReleaseFansForExit(); }
                 catch (Exception ex) { fansReleased = false; AppLogger.Error($"Fan release at exit failed: {ex.Message}"); }
+                try { vm.ReleaseCpuFrequencyCap(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { vm.SmartBoost?.Reset(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
             }
 
@@ -233,8 +234,13 @@ namespace NitroController.Frontend
             };
         }
 
+        /// <summary>Window tests need the app's resources, but its startup would reach the real hardware or the running copy.</summary>
+        internal static bool SkipStartupForTests { get; set; }
+
         protected override void OnStartup(StartupEventArgs e)
         {
+            if (SkipStartupForTests) return;
+            Services.DataFolderSetup.UseSharedFolder();
             try { StartApplication(e); }
             catch (Exception ex)
             {
@@ -243,10 +249,36 @@ namespace NitroController.Frontend
             }
         }
 
+        /// <summary>
+        /// When the lighting is written, counted from the first write. The keyboard controller can appear late and
+        /// can be reset to its factory red while Windows is still starting, so two early writes were not enough.
+        /// </summary>
+        internal static readonly int[] BootLightingPassesMs = [0, 2_500, 5_000, 10_000, 20_000, 35_000, 50_000];
+
+        /// <summary>The app of a signed-in user looks after the lighting itself. This task runs in session 0.</summary>
+        private static bool IsAppRunningForAUser()
+        {
+            var processes = System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Environment.ProcessPath) ?? "NitroController");
+            try { return processes.Any(p => p.Id != Environment.ProcessId && p.SessionId != 0); }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); return false; }
+            finally { foreach (var process in processes) process.Dispose(); }
+        }
+
+        /// <summary>
+        /// The firmware keeps the saved color over a restart while the keyboard itself falls back to red. Writing the
+        /// value it already holds may then change nothing, so a color that differs by one step is written first.
+        /// </summary>
+        internal static System.Drawing.Color[] NudgedColors(System.Drawing.Color[] colors) =>
+            [.. colors.Select(c => System.Drawing.Color.FromArgb(c.R, c.G, c.B == 0 ? 1 : c.B - 1))];
+
+        /// <summary>The write that also turns the light off and on, in case a changed color alone is not enough.</summary>
+        internal const int BootLightingRelightPass = 2;
+
         private static void ApplyBootLightingHeadless()
         {
             try
             {
+                AppLogger.Log($"[BootLighting] Started {Environment.TickCount64 / 1000}s after Windows.");
                 var cfg = NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent();
                 var keyboard = cfg.Lighting.Keyboard;
                 var cover = cfg.Lighting.Cover;
@@ -261,9 +293,24 @@ namespace NitroController.Frontend
                     System.Threading.Thread.Sleep(400);
                 }
 
-                byte appliedBrightness = 0;
-                void ApplyOnce()
+                // Until sign-in the firmware runs the fans, by the rules of the power mode it is in. The saved mode
+                // makes them as quiet as chosen; its own heat protection stays in charge, nothing is written to the fans.
+                if (!IsAppRunningForAUser())
                 {
+                    byte mode = cfg.Session.ActivePowerMode;
+                    AppLogger.Log($"[BootLighting] Power mode 0x{mode:X2} applied: {wmi.SetPowerMode(mode)}.");
+                }
+
+                byte appliedBrightness = 0;
+                void ApplyOnce(bool relight)
+                {
+                    void Show(System.Drawing.Color[] colors, byte level)
+                    {
+                        wmi.SetZoneColors(NudgedColors(colors), relight ? (byte)0 : level);
+                        System.Threading.Thread.Sleep(relight ? 250 : 60);
+                        wmi.SetZoneColors(colors, level);
+                    }
+
                     bool isMode = string.Equals(keyboard.EffectTag, "MODE", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(keyboard.EffectTag, "HW:Mode", StringComparison.OrdinalIgnoreCase);
                     // Read on every pass: the charger can be unplugged while Windows starts.
@@ -278,7 +325,7 @@ namespace NitroController.Frontend
                         var (z1, z2, z3, z4) = NitroController.Rgb.ModeKeyLighting.GetZoneColors(
                             activeMode,
                             new NitroController.Core.Configuration.DeviceLightingConfig { PowerModeColors = cfg.Lighting.PowerModeColors });
-                        wmi.SetZoneColors(new[]
+                        Show(new[]
                         {
                             System.Drawing.ColorTranslator.FromHtml(z1),
                             System.Drawing.ColorTranslator.FromHtml(z2),
@@ -299,7 +346,7 @@ namespace NitroController.Frontend
                     }
                     else
                     {
-                        wmi.SetZoneColors(keyboard.BuildEffectiveZoneColors(), brightness);
+                        Show(keyboard.BuildEffectiveZoneColors(), brightness);
                     }
 
                     wmi.SetLedTimeoutSeconds(timeoutSeconds);
@@ -311,13 +358,22 @@ namespace NitroController.Frontend
                     }
                 }
 
-                // Pass 1: apply immediately as soon as WMI/HID is up.
-                ApplyOnce();
-                // Pass 2: reinforce after 2.5s to override any late Windows ACPI/HID init reset to default Nitro Red.
-                System.Threading.Thread.Sleep(2500);
-                ApplyOnce();
-
-                AppLogger.Log($"[BootLighting] Applied pre-logon lighting with 2-pass verification (effect={keyboard.EffectTag}, brightness={appliedBrightness}%, wait={sw.ElapsedMilliseconds}ms).");
+                long firstPass = sw.ElapsedMilliseconds;
+                for (int pass = 0; pass < BootLightingPassesMs.Length; pass++)
+                {
+                    long wait = firstPass + BootLightingPassesMs[pass] - sw.ElapsedMilliseconds;
+                    if (wait > 0) System.Threading.Thread.Sleep((int)wait);
+                    if (pass > 0 && IsAppRunningForAUser())
+                    {
+                        AppLogger.Log($"[BootLighting] A user signed in and the app took over after {pass} writes.");
+                        break;
+                    }
+                    string before = wmi.DescribeKeyboardLighting();
+                    ApplyOnce(relight: pass == BootLightingRelightPass);
+                    AppLogger.Log($"[BootLighting] Write {pass + 1} at {Environment.TickCount64 / 1000}s after Windows " +
+                        $"(effect={keyboard.EffectTag}, brightness={appliedBrightness}%, keyboard controller={wmi.IsEnekRgbAvailable}, " +
+                        $"before: {before}, after: {wmi.DescribeKeyboardLighting()}, CPU {wmi.CpuTemp}°C, fans {wmi.CpuFanRpm}/{wmi.GpuFanRpm} RPM).");
+                }
             }
             catch (Exception ex)
             {
@@ -357,8 +413,23 @@ namespace NitroController.Frontend
         internal const string DamagedSettingsQuestion =
             "The settings file is damaged, so Nitro-Controller cannot start with it.\n\nStart with default settings? The damaged file is kept next to it. Check Anti-Cheat Safe Mode afterwards: it may have been turned on.";
 
+        /// <summary>
+        /// Startup tasks of older versions run the app below normal priority. A game that keeps every core busy then
+        /// stalls fan control for seconds, and the watchdog returns the fans to Auto although nothing is wrong.
+        /// </summary>
+        internal static void EnsureNormalPriority(System.Diagnostics.Process process)
+        {
+            try
+            {
+                if (process.PriorityClass is System.Diagnostics.ProcessPriorityClass.BelowNormal or System.Diagnostics.ProcessPriorityClass.Idle)
+                    process.PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal;
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+
         private void StartApplication(StartupEventArgs e)
         {
+            using (var self = System.Diagnostics.Process.GetCurrentProcess()) EnsureNormalPriority(self);
             base.OnStartup(e);
             try
             {
@@ -631,7 +702,11 @@ namespace NitroController.Frontend
 
             _startupCompleted = true;
             // Only now: a version that fails to start must leave the previous exe in place.
-            _ = Task.Run(() => Services.UpdateInstaller.CleanUpLeftoversAsync(Environment.ProcessPath, TimeSpan.FromSeconds(2)));
+            _ = Task.Run(() =>
+            {
+                Services.InstalledVersionEntry.Update(Environment.ProcessPath, Services.UpdateCheckService.CurrentVersion);
+                return Services.UpdateInstaller.CleanUpLeftoversAsync(Environment.ProcessPath, TimeSpan.FromSeconds(2));
+            });
         }
 
         private static bool TryAcquireSingleInstanceMutex(int maxWaitMs)

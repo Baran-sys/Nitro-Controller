@@ -194,7 +194,9 @@ namespace NitroController.Frontend.ViewModels
                 IsFanDiagnosticsLogEnabled = cfg.General.FanDiagnosticsLogEnabled;
                 IsAdaptiveIdlePollingEnabled = cfg.General.AdaptiveIdlePolling;
                 IsKeepAwakeEnabled = cfg.General.KeepAwakeEnabled;
+                IsHeatWarningEnabled = cfg.General.HeatWarningEnabled;
                 IsShowCpuTempInTrayEnabled = cfg.General.ShowCpuTempInTray;
+                IsOpenNearTrayEnabled = cfg.General.OpenNearTray;
                 IsModeFlashEnabled = cfg.General.ModeFlashEnabled;
                 IsWindowPinned = cfg.General.WindowPinned;
                 IsGlobalHotkeyEnabled = cfg.General.GlobalToggleShortcutEnabled;
@@ -218,6 +220,7 @@ namespace NitroController.Frontend.ViewModels
                 FanDiagnosticLogger.Shared.Enabled = IsFanDiagnosticsLogEnabled;
                 UpdateFanDemand();
                 SyncSmartBoostEffectiveState();
+                UpdateHeatWarningDemand();
 
                 _suppressPowerProfile = true;
                 if (cfg.Session.AcPowerMode is 0 or 1 or 4 or 5 or 6)
@@ -264,7 +267,9 @@ namespace NitroController.Frontend.ViewModels
                     cfg.General.FanDiagnosticsLogEnabled = IsFanDiagnosticsLogEnabled;
                     cfg.General.AdaptiveIdlePolling = IsAdaptiveIdlePollingEnabled;
                     cfg.General.KeepAwakeEnabled = IsKeepAwakeEnabled;
+                    cfg.General.HeatWarningEnabled = IsHeatWarningEnabled;
                     cfg.General.ShowCpuTempInTray = IsShowCpuTempInTrayEnabled;
+                    cfg.General.OpenNearTray = IsOpenNearTrayEnabled;
                     cfg.General.ModeFlashEnabled = IsModeFlashEnabled;
                     cfg.General.ModeKeyAction = ModeKeyLabelToConfig(SelectedModeKeyAction);
                     cfg.General.ModeKeyProgramPath = ModeKeyProgramPath;
@@ -299,6 +304,8 @@ namespace NitroController.Frontend.ViewModels
             await RefreshBatteryCalibrationStateAsync();
             if (_disposed) return;
             await RestoreSessionSettingsAsync("startup");
+            await ApplyCpuFrequencyCapAsync();
+            await ApplyBatteryCoresAsync();
             await _dispatcher.InvokeAsync(InitializeGameMode);
             if (_disposed)
                 return;

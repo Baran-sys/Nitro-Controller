@@ -230,6 +230,8 @@ public partial class MainViewModel
             {
                 await ApplyFanModeToActiveModeAsync(game.FanControlModeOverride);
             }
+            if (EnableCpuBoostTuningControl && game.CpuMaxFrequencyMhz is int cpuMhz)
+                await SetGameCpuFrequencyAsync(cpuMhz);
             if (game.KeyboardLightingOff is bool kbdOff && _hw.IsRgbAvailable)
                 IsKeyboardLightingOff = kbdOff;
             if (game.LcdOverdriveOverride is bool od && IsLcdOverdriveSupported)
@@ -267,6 +269,8 @@ public partial class MainViewModel
         {
             if (snap.Fans is { } fans)
                 await RestoreGameFanModeAsync(fans);
+            if (_gameCpuMaxFrequencyMhz is not null)
+                await SetGameCpuFrequencyAsync(null);
             if (snap.PreviousKeyboardOff is bool prevKbdOff && _hw.IsRgbAvailable)
                 IsKeyboardLightingOff = prevKbdOff;
             if (snap.PreviousLcdOverdrive is bool prevOd && IsLcdOverdriveSupported)

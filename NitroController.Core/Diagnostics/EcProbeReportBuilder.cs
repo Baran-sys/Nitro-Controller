@@ -26,7 +26,8 @@ public sealed record EcProbeData(
     EcHidProbeSnapshot EcHid,
     string BaseBoardProduct = "",
     string EcVersion = "",
-    CompalEcMmioProbeResult? CompalMmio = null);
+    CompalEcMmioProbeResult? CompalMmio = null,
+    ulong? CoolBoostAnswer = null);
 
 public static class EcProbeReportBuilder
 {
@@ -55,6 +56,8 @@ public static class EcProbeReportBuilder
         sb.AppendLine($"Balanced Reset:   {fp.RequiresBalancedModeReset}");
         sb.AppendLine($"Boost Readback:   {fp.FanBoostReadbackReliable}");
         sb.AppendLine($"Dust Defender:    Supported={data.DustDefenderSupported}, Running={data.DustDefenderRunning}");
+        // The raw answer lets owners of unconfirmed models compare it with CoolBoost switched on and off in NitroSense.
+        sb.AppendLine($"CoolBoost:        Model={CoolBoostControl.ForModel(data.ModelName)}, Raw={(data.CoolBoostAnswer is ulong raw ? $"0x{raw:X}" : "(no answer)")}");
         sb.AppendLine();
 
         sb.AppendLine("--- WMI Surface ---");

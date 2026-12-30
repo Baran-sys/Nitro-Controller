@@ -61,6 +61,7 @@ public partial class FanCurveWindow : Window
         {
             ConstrainWindowHeight();
             if (Vm == null) return;
+            _ = Vm.RefreshCoolBoostAsync();
             _loading = true;
             _mode = Vm.ResolveSupportedPowerMode(Vm.ActivePowerMode);
             ProfileRow.SelectedItem = ProfileManager.ModeToProfileName(_mode);
@@ -176,7 +177,7 @@ public partial class FanCurveWindow : Window
         if (UseDirectEcFanControlRow == null)
             return;
         bool supported = Vm?.IsDirectEcFanControlSupported == true;
-        UseDirectEcFanControlRow.Visibility = supported ? Visibility.Visible : Visibility.Collapsed;
+        Controls.FeatureSupport.SetIsSupported(UseDirectEcFanControlRow, supported);
         var profile = Vm?.ActiveDirectEcProfile;
         if (supported && profile is not null)
         {

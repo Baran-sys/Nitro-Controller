@@ -13,6 +13,22 @@ namespace NitroController.Tests;
 [TestClass]
 public class FanAuditRegressionTests
 {
+    [TestMethod]
+    public void RampDown_FromAHighSpeed_DoesNotTakeSeveralTimesTheChosenSeconds()
+    {
+        static double SecondsUntilQuiet(double rpm)
+        {
+            double seconds = 0;
+            for (; rpm > 1500 && seconds < 120; seconds++) rpm = FanCurveFollower.StepTransitionRpm(rpm, 0, 1.0, 6, 9);
+            return seconds;
+        }
+        Assert.IsLessThan(14.0, SecondsUntilQuiet(5068)); // It was 23.
+        // At a low speed the slow, quiet fall stays as it was.
+        Assert.AreEqual(1300 - 1400.0 / 9, FanCurveFollower.StepTransitionRpm(1300, 0, 1.0, 6, 9), 0.01);
+        // Shorter settings keep their own rate.
+        Assert.AreEqual(5000 - 450, FanCurveFollower.StepTransitionRpm(5000, 0, 1.0, 2, 4), 0.01);
+    }
+
     private sealed class FakeBridgeHardware : IHardwareService
     {
         public List<string> Calls { get; } = new();

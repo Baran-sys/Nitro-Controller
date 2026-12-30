@@ -14,7 +14,7 @@ The main window uses NVIDIA Dynamic Display Switching (DDS), Windows device cont
 | Advanced Optimus | 2 | NVIDIA dGPU via DDS | No |
 | dGPU Only | BIOS | Firmware mux; iGPU absent after POST | Yes |
 
-The window shows only the modes the laptop supports. dGPU Only is hidden and blocked on models known to have no mux (`AcerModel.IsKnownNoMuxModel`), and refused if the firmware mux state cannot be read. While dGPU Only is active, the other modes return after switching back, which also needs a restart.
+The window always shows every mode. A mode the laptop does not have, or that is not confirmed yet, is dimmed and cannot be clicked; its tooltip says why. The app remembers the NVIDIA driver's answer about Advanced Optimus until the BIOS, the GPU, or the driver changes. dGPU Only is dimmed and blocked on models known to have no mux (`AcerModel.IsKnownNoMuxModel`), and refused if the firmware mux state cannot be read. While dGPU Only is active, the other modes return after switching back, which also needs a restart.
 
 ## NVIDIA DDS (`nvcpl.dll`)
 

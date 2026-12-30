@@ -31,7 +31,9 @@ public class HybridGpuModeTests
         await vm.RefreshDisplayAndDdsStateAsync();
         Assert.AreEqual(expected, vm.IsGpuAutoActive);
         Assert.AreEqual(-1, vm.ActiveGpuMuxMode);
-        Assert.IsTrue(vm.ShowDdsGpuTiles, "A sleeping GPU does not prove that DDS is missing.");
+        Assert.AreEqual(expected ? GpuFeatureSupport.Unsupported : GpuFeatureSupport.Unknown, vm.DdsSupportState,
+            "A sleeping GPU does not prove that DDS is missing.");
+        Assert.IsFalse(vm.CanUseHybridGpu || vm.CanUseAdvancedOptimus, "Only confirmed support makes the tiles usable.");
         Assert.AreEqual(0, hardware.DriverCalls, "The sleeping GPU must not be woken.");
     }
 

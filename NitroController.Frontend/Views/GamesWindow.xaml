@@ -104,18 +104,8 @@
                                     SelectedItem="{Binding SelectedGameFanOverride, Mode=TwoWay}"/>
                                 <controls:SettingSwitchRow Title="Keyboard Backlight Off"
                                     ToolTip="Turn off keyboard lighting while this game is running and restore it on exit."
-                                    IsChecked="{Binding SelectedGameProfile.KeyboardLightingOff, Mode=TwoWay, TargetNullValue=False}">
-                                    <controls:SettingSwitchRow.Style>
-                                        <Style TargetType="controls:SettingSwitchRow">
-                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsRgbControlSupported}" Value="True">
-                                                    <Setter Property="Visibility" Value="Visible"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </controls:SettingSwitchRow.Style>
-                                </controls:SettingSwitchRow>
+                                    IsChecked="{Binding SelectedGameProfile.KeyboardLightingOff, Mode=TwoWay, TargetNullValue=False}"
+                                    controls:FeatureSupport.IsSupported="{Binding IsRgbControlSupported}"/>
                             </StackPanel>
                         </Border>
                         <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}" Visibility="{Binding EnableCpuBoostTuningControl, Converter={StaticResource BoolToVis}}">
@@ -123,6 +113,10 @@
                                 <controls:SettingDropdownRow Title="CPU Boost" DropdownMinWidth="220"
                                     ItemsSource="{Binding GameCpuBoostNames}"
                                     SelectedIndex="{Binding SelectedGameProfile.CpuBoostMode, TargetNullValue=1, Mode=TwoWay}"/>
+                                <controls:SettingDropdownRow x:Name="GameCpuSpeedLimit" Title="CPU Speed Limit" DropdownMinWidth="220"
+                                    ToolTip="Used while this game runs. Default follows the tuning window."
+                                    ItemsSource="{Binding GameCpuSpeedLimitNames}"
+                                    SelectedIndex="{Binding SelectedGameCpuSpeedLimitIndex, Mode=TwoWay}"/>
                             </StackPanel>
                         </Border>
                         <controls:AdvancedOnly>
@@ -170,6 +164,23 @@
                             </Border>
                         </controls:AdvancedOnly>
                     </StackPanel>
+                    <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}">
+                        <StackPanel>
+                            <controls:SettingSwitchRow x:Name="GameSummaryRow" Title="Game Summary"
+                                ToolTip="Show play time, temperatures, and power after a game closes. Games under one minute and time asleep are not counted."
+                                IsChecked="{Binding IsGameSummaryEnabled, Mode=TwoWay}"/>
+                            <TextBlock x:Name="LastGameSummary" Text="{Binding LastGameSummaryText}" TextWrapping="Wrap" FontSize="12" Margin="4,2,4,4"
+                                       Foreground="{DynamicResource TextSecondaryBrush}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
                     <TextBlock Text="{Binding GameModeStatus, Converter={StaticResource TranslateConverter}}" TextWrapping="Wrap" Margin="4,4">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">

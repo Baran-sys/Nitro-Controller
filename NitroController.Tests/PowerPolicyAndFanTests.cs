@@ -70,7 +70,7 @@ namespace NitroController.Tests
             Assert.DoesNotContain("SwitchCpuBoost", xaml);
             Assert.DoesNotContain("ComboCpuBoost", xaml);
             Assert.DoesNotContain("CPU Turbo Boost", xaml);
-            Assert.DoesNotContain("Windows Power", xaml);
+            Assert.Contains("DropdownPowerPlan", xaml);
             Assert.DoesNotContain("ApplyOverlayScheme", xaml);
             Assert.DoesNotContain("GpuCoreOffset", xaml);
             Assert.DoesNotContain("GpuMemoryOffset", xaml);

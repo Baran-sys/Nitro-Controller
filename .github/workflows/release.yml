@@ -53,6 +53,17 @@ jobs:
           dotnet test NitroController.Tests/NitroController.Tests.csproj -c Release --no-build --filter "FullyQualifiedName~ReleasePackagingAndStartupTests" -- MSTest.MapInconclusiveToFailed=true RunConfiguration.TreatNoTestsAsError=true
           if ($LASTEXITCODE -ne 0) { throw 'Published single-file verification failed.' }
 
+      - name: Build Setup
+        shell: pwsh
+        run: |
+          # Inno Setup is part of the GitHub Windows image. Setup packs the exe that was verified above.
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q installer\NitroController.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Setup could not be built.' }
+          $setup = "NitroController-$($env:GITHUB_REF_NAME.TrimStart('v'))-Setup.exe"
+          Move-Item "dist\installer\$setup" "dist\$setup"
+          $setupHash = (Get-FileHash -LiteralPath "dist\$setup" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content -LiteralPath dist\SHA256SUMS -Value "$setupHash  $setup" -Encoding ASCII
+
       - name: Read tag message
         id: notes
         shell: pwsh
@@ -72,6 +83,7 @@ jobs:
           files: |
             dist/NitroController.exe
             dist/NitroController-FrameworkDependent.exe
+            dist/NitroController-*-Setup.exe
             dist/SHA256SUMS
             dist/NitroController.exe.sha256
           body_path: release_notes.txt

@@ -170,7 +170,8 @@ public static class LocalizationService
                     LocalizeTree(actions);
                 return;
             case LabeledTabSwitcher tabs:
-                Apply(tabs, LabeledTabSwitcher.LeftTextProperty); Apply(tabs, LabeledTabSwitcher.RightTextProperty); return;
+                Apply(tabs, LabeledTabSwitcher.LeftTextProperty); Apply(tabs, LabeledTabSwitcher.RightTextProperty);
+                tabs.LocalizeToolTips(); return;
             case TextBlock external when GetIsExternalText(external):
                 return;
             case TextBlock text:
@@ -206,6 +207,16 @@ public static class LocalizationService
             else if (inline is Span span)
                 LocalizeInlines(span.Inlines);
         }
+    }
+
+    internal static void LocalizeToolTip(DependencyObject element) => Apply(element, ToolTipService.ToolTipProperty);
+
+    /// <summary>The value before translation.</summary>
+    internal static object? Original(DependencyObject target, DependencyProperty property)
+    {
+        object? value = target.GetValue(property);
+        return value is string shown && Texts.TryGetValue(target, out var properties)
+            && properties.TryGetValue(property, out LocalizedText? text) ? text.OriginalOf(shown) : value;
     }
 
     private static void Apply(DependencyObject target, DependencyProperty property)

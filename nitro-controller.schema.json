@@ -114,6 +114,30 @@
           "title": "Adaptive Idle Polling",
           "description": "Poll sensors less often while the window is hidden and the laptop is cool."
         },
+        "ManageGpuClocksWithAfterburner": {
+          "type": "boolean",
+          "default": false,
+          "title": "Manage GPU Clocks With Afterburner",
+          "description": "Keep writing GPU clocks while MSI Afterburner is running. Off leaves them to it."
+        },
+        "ManageCpuLimitsWithThrottleStop": {
+          "type": "boolean",
+          "default": false,
+          "title": "Manage CPU Limits With ThrottleStop",
+          "description": "Keep writing CPU limits and Turbo while ThrottleStop is running. Off leaves them to it."
+        },
+        "WelcomeShown": {
+          "type": "boolean",
+          "default": false,
+          "title": "Welcome Shown",
+          "description": "The first-start window has been shown."
+        },
+        "HeatWarningEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "High Temperature Warning",
+          "description": "Notify when the CPU stays at 95 degrees Celsius or higher for 30 seconds."
+        },
         "KeepAwakeEnabled": {
           "type": "boolean",
           "default": false,
@@ -125,6 +149,12 @@
           "default": false,
           "title": "Show CPU Temp In Tray",
           "description": "Show the CPU temperature on the tray icon."
+        },
+        "OpenNearTray": {
+          "type": "boolean",
+          "default": false,
+          "title": "Open Near Tray",
+          "description": "Open the main window next to the system tray instead of in the middle of the screen."
         },
         "ModeFlashEnabled": {
           "type": "boolean",
@@ -333,6 +363,17 @@
           "description": "Acer 80% battery charge care limit toggle. Default true (80%).",
           "title": "Charge Limit Enabled"
         },
+        "CorePolicy": {
+          "type": "string",
+          "enum": [
+            "Windows",
+            "PreferEfficiency",
+            "OnlyEfficiency"
+          ],
+          "default": "Windows",
+          "title": "Cores on Battery",
+          "description": "CPU cores used on battery, on CPUs with P-cores and E-cores."
+        },
         "BatteryEnergySaver": {
           "type": "boolean",
           "description": "Automatic Windows energy saver toggle when on battery.",
@@ -406,6 +447,18 @@
           "description": "0 = Integrated, 1 = Dynamic/Optimus, 2 = Discrete.",
           "title": "GPU Mode Preference",
           "default": 1
+        },
+        "AdvancedOptimusSupported": {
+          "type": ["boolean", "null"],
+          "description": "Written by the app: whether the NVIDIA driver reported Advanced Optimus support. Null = not known yet.",
+          "title": "Advanced Optimus Supported",
+          "default": null
+        },
+        "AdvancedOptimusCheckedOn": {
+          "type": ["string", "null"],
+          "description": "Written by the app: the laptop, BIOS and NVIDIA driver the answer belongs to.",
+          "title": "Advanced Optimus Checked On",
+          "default": null
         }
       },
       "title": "Session"
@@ -446,6 +499,16 @@
           "description": "Include the global PROCHOT offset when applying tuning. False leaves it untouched.",
           "title": "Apply PROCHOT Offset",
           "default": false
+        },
+        "CpuMaxFrequencyMhz": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1000,
+          "maximum": 6000,
+          "title": "CPU Speed Limit (MHz)",
+          "description": "Highest CPU frequency while tuning is on. Null means no limit."
         },
         "ProchotOffsetCelsius": {
           "type": [
@@ -584,6 +647,15 @@
           "maximum": 95,
           "default": null,
           "title": "GPU Hard Override Temperature (°C)"
+        },
+        "CoolBoost": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null,
+          "title": "CoolBoost",
+          "description": "Acer CoolBoost while a mode uses Auto fans. Null leaves the laptop's own setting alone. Ignored on laptops without it."
         },
         "Quiet": {
           "$ref": "#/definitions/ModeFanCurve",
@@ -1087,6 +1159,20 @@
           "default": false,
           "title": "Enabled",
           "description": "Apply game profiles automatically."
+        },
+        "SummaryEnabled": {
+          "type": "boolean",
+          "default": true,
+          "title": "Game Summary",
+          "description": "Show play time, temperatures and power after a game closes."
+        },
+        "LastSummary": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "title": "Last Game Summary",
+          "description": "Written by the app."
         },
         "Profiles": {
           "type": "array",
@@ -1942,6 +2028,16 @@
           "type": "boolean",
           "default": false,
           "title": "Apply CPU Boost"
+        },
+        "CpuMaxFrequencyMhz": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 6000,
+          "title": "CPU Speed Limit (MHz)",
+          "description": "Null follows the tuning setting, 0 means no limit."
         },
         "CpuBoostMode": {
           "type": [

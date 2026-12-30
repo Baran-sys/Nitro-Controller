@@ -46,7 +46,7 @@ behavior. Firmware **Auto** remains the way to run Acer's own fan policy.
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | Ramp up | 2 s | How fast the fan may speed up, 0–10 s. A short median filter removes single-sample temperature spikes; it is off when this is 0. |
-| Ramp down | 4 s | How fast the fan may slow down, 0–10 s. |
+| Ramp down | 4 s | How fast the fan may slow down, 0–10 s. From a high speed it falls faster, and gently near the end. |
 | Cooldown dwell | 3 s | How long the temperature must stay lower before the fan slows down, 0–10 s. |
 | Hysteresis | 2 °C | Temperature drop needed before the fan slows down, 0–5 °C. |
 | Minimum speed (`MinRpmFloor`) | 1800 RPM | Lowest speed the curve asks for, 0–4000 RPM. By default the fan is handed back to firmware Auto below it. |
@@ -104,6 +104,31 @@ Boost is on. Otherwise Acer's firmware alone is in charge in Auto and Max.
 
 Identical targets are not rewritten on a timer. Writes pause while Dust Defender
 runs. The Fans window warns when another monitoring tool may be using the EC.
+
+## CoolBoost
+
+CoolBoost is Acer's own setting that raises the highest fan speed the firmware
+uses in Auto. The switch is in the Fans window. The choice is saved as
+`Fans.CoolBoost`; as long as you have not made one, the app leaves the laptop's
+own setting alone.
+
+It is on only while the active mode uses Auto fans. The app switches it off for
+Max, Custom and calibration, and checks it again after mode changes and sleep.
+Every change is read back. When the app exits, your choice is applied again,
+because the firmware then runs the fans in Auto. After a crash in Max or Custom
+it stays off until the app runs again.
+
+| Models | Switch |
+|---|---|
+| AN515-45, AN515-57 | Works if the firmware answers. Switching and reading back were confirmed on these models by other open-source projects, not yet with this app. |
+| AN515-44, AN515-55, AN515-56, AN517-41, AN517-52, AN517-53, AN517-54 | Dimmed. Acer's manuals name CoolBoost, but the firmware call has not been confirmed. |
+| All others | Dimmed. AN515-58 and PHN16-71 are known to refuse it. |
+
+If you own a dimmed model that has CoolBoost in NitroSense, you can help without
+changing anything through this app: save an **EC Probe** report from the Diagnostics
+window with CoolBoost off in
+NitroSense and another one with it on, and post both. The `CoolBoost` line should
+change from `Raw=0x0` to `Raw=0x100`.
 
 ## Calibration
 

@@ -62,11 +62,7 @@ public static class ExternalMonitorDetector
         var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            IEnumerable<string> names = ProcessNameProvider != null
-                ? ProcessNameProvider()
-                : EnumerateOsProcessNames();
-
-            foreach (string name in names)
+            foreach (string name in GetProcessNames())
             {
                 if (string.IsNullOrWhiteSpace(name))
                     continue;
@@ -91,7 +87,10 @@ public static class ExternalMonitorDetector
             : found.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    private static IEnumerable<string> EnumerateOsProcessNames()
+    public static IReadOnlyCollection<string> GetProcessNames() =>
+        ProcessNameProvider is { } provider ? provider().ToArray() : EnumerateOsProcessNames();
+
+    private static List<string> EnumerateOsProcessNames()
     {
         var list = new List<string>();
         Process[] procs;

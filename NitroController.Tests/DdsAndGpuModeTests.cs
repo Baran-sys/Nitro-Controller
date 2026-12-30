@@ -218,8 +218,8 @@ namespace NitroController.Tests
             Assert.IsFalse(vm.IsGpuAutoActive);
             Assert.IsFalse(vm.IsGpuOptimusActive);
             Assert.IsFalse(vm.IsGpuNvidiaOnlyActive);
-            Assert.IsFalse(vm.ShowDdsGpuTiles);
-            Assert.AreEqual(2, vm.GpuModeTileColumns);
+            Assert.IsFalse(vm.CanUseHybridGpu || vm.CanUseAdvancedOptimus || vm.CanUseIgpuOnly);
+            Assert.IsTrue(vm.IsDgpuOnlySupported, "The active mode is never dimmed.");
         }
 
         [TestMethod]
@@ -238,7 +238,7 @@ namespace NitroController.Tests
         }
 
         [TestMethod]
-        public async System.Threading.Tasks.Task Test_NonDdsLaptopWithWmiMuxStub_HidesDgpuOnlyTile_And_BlocksSetBiosDiscreteGpuAsync()
+        public async System.Threading.Tasks.Task Test_NonDdsLaptopWithWmiMuxStub_DimsDgpuOnlyTile_And_BlocksSetBiosDiscreteGpuAsync()
         {
             // Reproduces Acer Nitro V15 (ANV15-41): no hardware MUX / no NVIDIA DDS,
             // yet Acer WMI GetGamingMiscSetting(0x02) still returns Optimus (0) or Auto (1).
@@ -252,8 +252,7 @@ namespace NitroController.Tests
             Assert.IsFalse(vm.IsBiosDiscreteGpuActive);
             Assert.AreEqual(-1, vm.ActiveGpuMuxMode);
             Assert.IsTrue(vm.IsFirmwareGpuMuxSupported);
-            Assert.IsFalse(vm.IsDgpuOnlySupported, "Known no-MUX laptops (ANV15-41) must NOT show dGPU Only even if WMI returns Optimus/Auto.");
-            Assert.IsFalse(vm.ShowDgpuOnlyTile);
+            Assert.IsFalse(vm.IsDgpuOnlySupported, "Known no-MUX laptops (ANV15-41) must NOT offer dGPU Only even if WMI returns Optimus/Auto.");
             Assert.IsFalse(vm.CanStageBiosDiscreteGpu(out string reason));
             Assert.Contains("hardware display MUX", reason);
 
@@ -262,7 +261,7 @@ namespace NitroController.Tests
         }
 
         [TestMethod]
-        public void Test_BiosMuxLaptopWithoutDds_LikeNitroAn51558_ShowsDgpuOnlyTile_And_AllowsCanStageBiosDiscreteGpu()
+        public void Test_BiosMuxLaptopWithoutDds_LikeNitroAn51558_OffersDgpuOnlyTile_And_AllowsCanStageBiosDiscreteGpu()
         {
             // Nitro AN515-58 has a real BIOS hardware MUX switch without NVIDIA DDS/Advanced Optimus.
             var hw = new UnsupportedMuxHardware { DdsAvailable = false, DdsSupported = false, FirmwareMuxMode = 0 };
@@ -274,13 +273,12 @@ namespace NitroController.Tests
             Assert.IsFalse(vm.IsBiosDiscreteGpuActive);
             Assert.AreEqual(-1, vm.ActiveGpuMuxMode);
             Assert.IsTrue(vm.IsFirmwareGpuMuxSupported);
-            Assert.IsTrue(vm.IsDgpuOnlySupported, "BIOS MUX laptops (like Nitro AN515-58) must show dGPU Only even without NVIDIA DDS.");
-            Assert.IsTrue(vm.ShowDgpuOnlyTile);
+            Assert.IsTrue(vm.IsDgpuOnlySupported, "BIOS MUX laptops (like Nitro AN515-58) must offer dGPU Only even without NVIDIA DDS.");
             Assert.IsTrue(vm.CanStageBiosDiscreteGpu(out _));
         }
 
         [TestMethod]
-        public async System.Threading.Tasks.Task Test_UnsupportedFirmwareMuxDevice_HidesDgpuOnlyTile_And_BlocksSetBiosDiscreteGpuAsync()
+        public async System.Threading.Tasks.Task Test_UnsupportedFirmwareMuxDevice_DimsDgpuOnlyTile_And_BlocksSetBiosDiscreteGpuAsync()
         {
             var hw = new UnsupportedMuxHardware { DdsAvailable = false, DdsSupported = false, FirmwareMuxMode = null };
             var vm = new NitroController.Frontend.ViewModels.MainViewModel(hw);
@@ -289,7 +287,6 @@ namespace NitroController.Tests
             Assert.AreEqual(-1, vm.ActiveGpuMuxMode);
             Assert.IsFalse(vm.IsFirmwareGpuMuxSupported);
             Assert.IsFalse(vm.IsDgpuOnlySupported);
-            Assert.IsFalse(vm.ShowDgpuOnlyTile);
 
             await vm.SetBiosDiscreteGpuAsync();
 

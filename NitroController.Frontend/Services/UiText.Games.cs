@@ -9,6 +9,10 @@ internal static partial class UiText
         AddNitroFanControls();
         AddPawnIoSetup();
         AddStartupSafety();
+        AddExternalTuning();
+        AddPowerPlans();
+        AddCpuSpeedAndHeat();
+        AddSummaryCoresWelcome();
         AddPhase2Localization();
         AddV360Localization();
         AddCompetitiveFeaturesLocalization();

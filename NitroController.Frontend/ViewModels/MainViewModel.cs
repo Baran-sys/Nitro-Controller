@@ -398,6 +398,8 @@ namespace NitroController.Frontend.ViewModels
             _ = InitializeTuningAndSessionAsync();
             SmartBoost.SetBaseMode(CpuBoostMode);
             TelemetryCoordinator.SnapshotAvailable += OnSmartBoostTelemetry;
+            TelemetryCoordinator.SnapshotAvailable += OnHeatWarningTelemetry;
+            TelemetryCoordinator.SnapshotAvailable += OnGameSummaryTelemetry;
             UpdateSmartBoostDemand();
             if (_hw is MockHardwareService)
                 InitializeMockHardwareDiscovery();
@@ -466,6 +468,8 @@ namespace NitroController.Frontend.ViewModels
                         liveDdsMode = status.IsAutomatic ? 1 : status.ActiveMux == DdsActiveMux.dGPU ? 2 : 0;
                 }
                 catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                string? hardwareKey = DdsSupport.HardwareKey(CurrentSystemModel, Core.Hardware.AcerModel.BiosVersion,
+                    NitroController.Helpers.DeviceHelper.GetDisplayDriverId("VEN_10DE"));
                 try { biosDiscrete = _hw.IsBiosDiscreteGpuActive; } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { firmwareMuxSupported = _hw.GetGpuMuxMode() is 0 or 1 or 2; } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { igpuOnly = _hw.IsDiscreteGpuDisabled; } catch (Exception ignored) { AppLogger.Ignored(ignored); }
@@ -477,13 +481,14 @@ namespace NitroController.Frontend.ViewModels
                 catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { bootSoundEnabled = _hw.GetBootSound(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
                 try { usbChargingSupported = _hw.GetUsbChargingLevel() >= 0; } catch { usbChargingSupported = false; }
-                return (liveDdsMode, liveDdsStatus, ddsUnsupported, biosDiscrete, firmwareMuxSupported, igpuOnly, rates, refreshRate, bootSoundEnabled, usbChargingSupported, integratedDisplay: IsIntegratedGpuDrivingDisplay());
+                return (liveDdsMode, liveDdsStatus, ddsUnsupported, biosDiscrete, firmwareMuxSupported, igpuOnly, rates, refreshRate, bootSoundEnabled, usbChargingSupported, integratedDisplay: IsIntegratedGpuDrivingDisplay(), hardwareKey);
             });
 
             if (_disposed) return;
             await _dispatcher.InvokeAsync(() =>
             {
                 if (_disposed || revision != Volatile.Read(ref _gpuDisplayRevision)) return;
+                RecallDdsSupport(result.hardwareKey);
                 if (result.liveDdsMode.HasValue)
                 {
                     ActiveGpuMuxMode = result.liveDdsMode.Value;
@@ -508,12 +513,16 @@ namespace NitroController.Frontend.ViewModels
             _ = Task.Run(RefreshLcdOverdriveState);
             _ = RefreshDtsStateAsync();
             _ = RunStartupDeviceVerificationAsync();
-            if (IsGpuModeUnknown && !_isDdsConfirmedUnsupported)
+            // At logon Windows may not list the NVIDIA GPU yet, so a missing one is looked for again too.
+            if (IsGpuModeUnknown && (!_isDdsConfirmedUnsupported || _isNvidiaGpuMissing))
                 _startupGpuModeSearch ??= SearchGpuModeAtStartupAsync(TimeSpan.FromSeconds(3), maxChecks: 6);
+            if (!IsFirmwareGpuMuxSupported)
+                _ = ConfirmFirmwareGpuMuxAsync(TimeSpan.FromSeconds(3), maxChecks: 3);
         }
 
         internal void ApplyStartupGpuState(bool? biosDiscrete, bool? igpuOnly, DdsStatus? dds, bool ddsUnsupported, bool integratedDisplay)
         {
+            _isNvidiaGpuMissing = igpuOnly is null;
             IsGpuIgpuOnlyActive = igpuOnly == true && !IsBiosDiscreteGpuActive;
             if (IsGpuIgpuOnlyActive)
             {
@@ -577,6 +586,9 @@ namespace NitroController.Frontend.ViewModels
                     RefreshStartupVerificationBanner();
                 });
 
+                if (Views.WelcomeWindow.IsNeeded(NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().General))
+                    _ = _dispatcher.InvokeAsync(() => WelcomeHandler?.Invoke(verification));
+
                 if (verification.IsFirstRunOrHardwareChanged)
                 {
                     try
@@ -598,6 +610,8 @@ namespace NitroController.Frontend.ViewModels
                 AppLogger.Log($"[DeviceVerify] Startup verification failed: {ex.Message}");
             }
         }
+
+        internal Action<NitroController.Core.Diagnostics.DeviceVerificationResult>? WelcomeHandler { get; set; }
 
         private void OnPowerModeChanged(object? sender, byte mode)
         {
@@ -648,6 +662,11 @@ namespace NitroController.Frontend.ViewModels
             DrainAndDisposeModeSwitchGate();
             _applicationReady.TrySetResult();
             TelemetryCoordinator.SnapshotAvailable -= OnSmartBoostTelemetry;
+            TelemetryCoordinator.SnapshotAvailable -= OnHeatWarningTelemetry;
+            TelemetryCoordinator.SnapshotAvailable -= OnGameSummaryTelemetry;
+            TelemetryCoordinator.SetDemand(TelemetryDemand.GameSummary, false);
+            UpdateHeatWarningDemand();
+            ReleaseCpuFrequencyCap();
             TelemetryCoordinator.SetDemand(TelemetryDemand.SmartBoost, false);
             SmartBoost.Reset();
             DisposeFanTelemetry();

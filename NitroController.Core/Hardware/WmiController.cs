@@ -47,13 +47,6 @@ namespace NitroController.Helpers
 
         public event EventHandler<PowerSourceKind>? PowerSourceChanged;
 
-        [DllImport("powrprof.dll")]
-        private static extern uint PowerSetActiveOverlayScheme(Guid scheme);
-
-        private static readonly Guid OVERLAY_EFFICIENCY = AcerWmi.WindowsPowerOverlayEfficiency;
-        private static readonly Guid OVERLAY_BALANCED = AcerWmi.WindowsPowerOverlayBalanced;
-        private static readonly Guid OVERLAY_PERFORMANCE = AcerWmi.WindowsPowerOverlayPerformance;
-
         private byte _lastR = 0, _lastG = 150, _lastB = 255;
         private byte _brightness = 100;
         private byte _speed = 5;       
@@ -411,6 +404,18 @@ namespace NitroController.Helpers
             }
 
             return null;
+        }
+
+        /// <summary>What the firmware says the keyboard shows now, for the log. Only reads.</summary>
+        public string DescribeKeyboardLighting()
+        {
+            var zones = new string[4];
+            for (int i = 0; i < 4; i++)
+            {
+                ulong raw = SendCommand("GetGamingRgbKb", 1uL << i).output;
+                zones[i] = $"{(raw >> 8) & 0xFF:X2}{(raw >> 16) & 0xFF:X2}{(raw >> 24) & 0xFF:X2}";
+            }
+            return $"zones={string.Join("/", zones)}, brightness={TryReadHardwareKeyboardBrightness()?.ToString() ?? "N/A"}";
         }
 
         public int? GetKeyboardBrightness()
@@ -1385,7 +1390,8 @@ namespace NitroController.Helpers
                 EcHid: ecHidSnap,
                 BaseBoardProduct: AcerModel.BaseBoardProduct,
                 EcVersion: AcerModel.EcVersion,
-                CompalMmio: compalMmio);
+                CompalMmio: compalMmio,
+                CoolBoostAnswer: SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, CoolBoostControl.Query));
         }
 
         private static System.Collections.Generic.IReadOnlyList<string> GetWmiClassMethods(ManagementObject? obj)
@@ -1406,13 +1412,7 @@ namespace NitroController.Helpers
         {
             try
             {
-                Guid overlay = modeIndex switch
-                {
-                    0 => OVERLAY_EFFICIENCY,
-                    2 => OVERLAY_PERFORMANCE,
-                    _ => OVERLAY_BALANCED
-                };
-                PowerSetActiveOverlayScheme(overlay);
+                NitroController.Mode.WindowsPowerPolicy.ApplyOverlay(modeIndex);
             }
             catch (Exception ex)
             {
@@ -1485,6 +1485,19 @@ namespace NitroController.Helpers
 
             ulong? raw = SendApgeCommand(AcerWmi.ApgeMethods.GetFunction, AcerWmi.ApgeFunctions.DustDefenderStatusQuery);
             return raw.HasValue && ((raw.Value >> 24) & 0xFF) == 1;
+        }
+
+        private CoolBoostControl? _coolBoost;
+        private CoolBoostControl CoolBoost => _coolBoost ??= new CoolBoostControl(SendApgeCommand, AcerModel.ProductName);
+
+        public CoolBoostState ReadCoolBoost()
+        {
+            lock (_lock) return CoolBoost.Read();
+        }
+
+        public CoolBoostState SetCoolBoost(bool enabled)
+        {
+            lock (_lock) return CoolBoost.Set(enabled);
         }
 
         public bool GetLedTimeout()

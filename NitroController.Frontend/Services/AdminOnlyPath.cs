@@ -38,6 +38,20 @@ internal static class AdminOnlyPath
         }
     }
 
+    /// <summary>True when the folder is a real folder that only administrators can change. Its parents are not checked.</summary>
+    internal static bool IsProtectedFolder(string path)
+    {
+        try
+        {
+            var folder = new DirectoryInfo(path);
+            return folder.Exists && IsProtected(folder, folder.GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return false; // Not logged: this runs before the place of the log is known.
+        }
+    }
+
     private static bool IsProtected(FileSystemInfo item, FileSystemSecurity security)
     {
         // A link's own rules say nothing about the place it leads to.

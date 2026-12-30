@@ -83,10 +83,6 @@ namespace NitroController.Frontend.ViewModels
         }
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(ShowIgpuOnlyTile))]
-        [NotifyPropertyChangedFor(nameof(ShowDgpuOnlyTile))]
-        [NotifyPropertyChangedFor(nameof(IsDgpuOnlySupported))]
-        [NotifyPropertyChangedFor(nameof(GpuModeTileColumns))]
         [NotifyPropertyChangedFor(nameof(IsGpuOptimusActive))]
         [NotifyPropertyChangedFor(nameof(IsGpuAutoActive))]
         [NotifyPropertyChangedFor(nameof(IsGpuNvidiaOnlyActive))]
@@ -100,22 +96,13 @@ namespace NitroController.Frontend.ViewModels
         [NotifyPropertyChangedFor(nameof(IsGpuEnduranceActive))]
         [NotifyPropertyChangedFor(nameof(IsGpuStandardActive))]
         [NotifyPropertyChangedFor(nameof(IsGpuUltimateActive))]
-        [NotifyPropertyChangedFor(nameof(ShowIgpuOnlyTile))]
-        [NotifyPropertyChangedFor(nameof(ShowAdvancedOptimusTile))]
-        [NotifyPropertyChangedFor(nameof(ShowDgpuOnlyTile))]
-        [NotifyPropertyChangedFor(nameof(IsDgpuOnlySupported))]
-        [NotifyPropertyChangedFor(nameof(GpuModeTileColumns))]
         [NotifyPropertyChangedFor(nameof(IsGpuOptimusActive))]
         [NotifyPropertyChangedFor(nameof(IsGpuAutoActive))]
         [NotifyPropertyChangedFor(nameof(IsGpuNvidiaOnlyActive))]
         [NotifyPropertyChangedFor(nameof(IsGpuAdvancedOptimusActive))]
-        [NotifyPropertyChangedFor(nameof(ShowDdsGpuTiles))]
         private bool _isBiosDiscreteGpuActive;
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(ShowDgpuOnlyTile))]
-        [NotifyPropertyChangedFor(nameof(IsDgpuOnlySupported))]
-        [NotifyPropertyChangedFor(nameof(GpuModeTileColumns))]
         private bool _isFirmwareGpuMuxSupported;
 
         private bool _isDdsConfirmedUnsupported;
@@ -124,10 +111,7 @@ namespace NitroController.Frontend.ViewModels
         {
             if (_isDdsConfirmedUnsupported == unsupported) return;
             _isDdsConfirmedUnsupported = unsupported;
-            OnPropertyChanged(nameof(ShowDdsGpuTiles));
-            OnPropertyChanged(nameof(ShowIgpuOnlyTile));
-            OnPropertyChanged(nameof(ShowAdvancedOptimusTile));
-            OnPropertyChanged(nameof(GpuModeTileColumns));
+            NotifyGpuAvailabilityChanged();
         }
 
         // On laptops without DDS the driver never reports a mode, so ActiveGpuMuxMode stays -1 and
@@ -136,8 +120,68 @@ namespace NitroController.Frontend.ViewModels
         private bool _integratedGpuDroveDisplay;
         internal Func<bool>? IntegratedGpuDisplayProvider { get; set; }
 
-        private bool HasNoDds => _lastDdsStatus is { IsSupported: false }
-            || (_lastDdsStatus is null && HybridGpuMode.IsKnownModelWithoutDds(CurrentSystemModel));
+        // The driver's answer from an earlier start, and what it belongs to. Null when there is none.
+        private bool? _rememberedDdsSupport;
+        private string? _ddsHardwareKey;
+        private bool _isNvidiaGpuMissing;
+
+        /// <summary>Unknown until something certain says yes or no; a failed or skipped driver read says neither.</summary>
+        internal GpuFeatureSupport DdsSupportState =>
+            _isDdsConfirmedUnsupported ? GpuFeatureSupport.Unsupported
+            : ActiveGpuMuxMode >= 0 ? GpuFeatureSupport.Supported
+            : DdsSupport.Evaluate(_lastDdsStatus, _rememberedDdsSupport, CurrentSystemModel);
+
+        private bool HasNoDds => DdsSupport.Evaluate(_lastDdsStatus, _rememberedDdsSupport, CurrentSystemModel) == GpuFeatureSupport.Unsupported;
+
+        private void MarkNvidiaGpuFound()
+        {
+            if (!_isNvidiaGpuMissing) return;
+            _isNvidiaGpuMissing = false;
+            // Without a driver answer, "no Advanced Optimus" came only from the missing GPU.
+            if (_lastDdsStatus is null) _isDdsConfirmedUnsupported = false;
+        }
+
+        internal void RecallDdsSupport(string? hardwareKey)
+        {
+            _ddsHardwareKey = hardwareKey;
+            var session = NitroController.Core.Configuration.ConfigurationService.Instance.GetCurrent().Session;
+            _rememberedDdsSupport = hardwareKey is not null && session.AdvancedOptimusCheckedOn == hardwareKey
+                ? session.AdvancedOptimusSupported : null;
+        }
+
+        private void RememberDdsSupport(bool supported)
+        {
+            if (_ddsHardwareKey is not { } key || _rememberedDdsSupport == supported) return;
+            _rememberedDdsSupport = supported;
+            try
+            {
+                NitroController.Core.Configuration.ConfigurationService.Instance.Update(cfg =>
+                {
+                    cfg.Session.AdvancedOptimusSupported = supported;
+                    cfg.Session.AdvancedOptimusCheckedOn = key;
+                });
+            }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
+
+        /// <summary>Asks the firmware, not the NVIDIA GPU. False also when the read failed, so it only ever adds support.</summary>
+        private bool ReadFirmwareGpuMuxSupport()
+        {
+            if (IsFirmwareGpuMuxSupported) return true;
+            try { return _hw.GetGpuMuxMode() is 0 or 1 or 2; }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); return false; }
+        }
+
+        // One refused read at startup must not take dGPU Only away until the next start.
+        internal async Task ConfirmFirmwareGpuMuxAsync(TimeSpan interval, int maxChecks)
+        {
+            for (int check = 0; check < maxChecks && !_disposed && !IsFirmwareGpuMuxSupported; check++)
+            {
+                await Task.Delay(interval).ConfigureAwait(false);
+                if (await Task.Run(ReadFirmwareGpuMuxSupport).ConfigureAwait(false) && !_disposed)
+                    await _dispatcher.InvokeAsync(() => IsFirmwareGpuMuxSupported = true);
+            }
+        }
 
         /// <summary>Passive user32 query; does not touch the NVIDIA driver.</summary>
         private bool IsIntegratedGpuDrivingDisplay() => IntegratedGpuDisplayProvider?.Invoke()
@@ -153,30 +197,45 @@ namespace NitroController.Frontend.ViewModels
 
         private bool IsHybridWithoutDdsActive => _isHybridWithoutDds && IsGpuModeUnknown;
 
-        public bool ShowDdsGpuTiles => !IsBiosDiscreteGpuActive && !_isDdsConfirmedUnsupported;
-        public bool ShowIgpuOnlyTile => !IsBiosDiscreteGpuActive && !IsGpuNvidiaOnlyActive;
-        public bool ShowAdvancedOptimusTile => ShowDdsGpuTiles && !IsGpuIgpuOnlyActive;
+        // Every tile stays visible. One that this laptop cannot use, or cannot use right now, is dimmed and says why.
+        public bool CanUseHybridGpu => HybridGpuBlockedReason is null;
+        public bool CanUseAdvancedOptimus => AdvancedOptimusBlockedReason is null;
+        public bool CanUseIgpuOnly => IgpuOnlyBlockedReason is null;
+
+        public string? HybridGpuBlockedReason =>
+            IsBiosDiscreteGpuActive ? "Not available in dGPU Only mode. Switch to Auto first; the laptop will restart."
+            : DdsSupportState switch
+            {
+                GpuFeatureSupport.Supported => null,
+                GpuFeatureSupport.Unsupported => "This laptop does not have NVIDIA Advanced Optimus. Use Auto, iGPU Only, or dGPU Only.",
+                _ => "The NVIDIA driver has not confirmed Advanced Optimus on this laptop yet. The app checks again when the NVIDIA GPU is in use."
+            };
+
+        public string? AdvancedOptimusBlockedReason => HybridGpuBlockedReason ?? (IsGpuIgpuOnlyActive ? NvidiaGpuOffReason : null);
+
+        public string? IgpuOnlyBlockedReason =>
+            IsBiosDiscreteGpuActive ? "Not available in dGPU Only mode. Switch to Auto first; the laptop will restart."
+            : IsGpuNvidiaOnlyActive ? "Not available while Advanced Optimus is active. Switch to Auto first."
+            : _isNvidiaGpuMissing ? "Windows does not list an NVIDIA GPU on this laptop."
+            : null;
+
+        public string? DgpuOnlyBlockedReason =>
+            IsBlockedNoMuxDevice || (!IsFirmwareGpuMuxSupported && !IsBiosDiscreteGpuActive)
+                ? "This laptop's firmware does not offer a display switch (MUX) that the app can change."
+            : IsGpuIgpuOnlyActive && !IsBiosDiscreteGpuActive ? NvidiaGpuOffReason
+            : null;
+
+        private const string NvidiaGpuOffReason = "Not available while the NVIDIA GPU is off. Switch to Auto first.";
+
         internal Func<string>? SystemModelProvider { get; set; }
         private string CurrentSystemModel => SystemModelProvider?.Invoke() ?? NitroController.Core.Hardware.AcerModel.ProductName;
         private bool IsBlockedNoMuxDevice => NitroController.Core.Hardware.AcerModel.IsKnownNoMuxModel(CurrentSystemModel);
 
         // Allow BIOS-only hardware MUX laptops (e.g. Nitro AN515-58 without NVIDIA DDS) when firmware MUX
-        // readback succeeds or NVIDIA DDS is active, while strictly hiding and blocking known non-MUX models
-        // (e.g. Nitro V15 ANV15-41) regardless of what WMI/DDS reports, preventing black-screen POST bricks.
-        public bool IsDgpuOnlySupported => !IsBlockedNoMuxDevice && (IsBiosDiscreteGpuActive || (!IsGpuIgpuOnlyActive && (IsFirmwareGpuMuxSupported || ActiveGpuMuxMode >= 0)));
-        public bool ShowDgpuOnlyTile => IsDgpuOnlySupported;
-        public int GpuModeTileColumns
-        {
-            get
-            {
-                int count = 1; // Auto
-                if (ShowIgpuOnlyTile) count += 1; // iGPU Only
-                if (ShowDdsGpuTiles) count += 1; // Hybrid
-                if (ShowAdvancedOptimusTile) count += 1; // Advanced Optimus
-                if (ShowDgpuOnlyTile) count += 1; // dGPU Only
-                return Math.Max(1, count);
-            }
-        }
+        // readback succeeds, while strictly blocking known non-MUX models (e.g. Nitro V15 ANV15-41)
+        // regardless of what WMI/DDS reports, preventing black-screen POST bricks. Switching needs the
+        // readback too, so an active DDS mode alone does not make the tile usable.
+        public bool IsDgpuOnlySupported => DgpuOnlyBlockedReason is null;
 
         // GPU selection flags (0=Optimus, 1=Automatic, 2=NVIDIA Only)
         public bool IsGpuEnduranceActive => !IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && ActiveGpuMuxMode == 0;
@@ -196,8 +255,24 @@ namespace NitroController.Frontend.ViewModels
             NotifyGpuSelectionsChanged();
         }
 
+        partial void OnActiveGpuMuxModeChanged(int value) => NotifyGpuAvailabilityChanged();
+        partial void OnIsFirmwareGpuMuxSupportedChanged(bool value) => NotifyGpuAvailabilityChanged();
+
+        private void NotifyGpuAvailabilityChanged()
+        {
+            OnPropertyChanged(nameof(HybridGpuBlockedReason));
+            OnPropertyChanged(nameof(CanUseHybridGpu));
+            OnPropertyChanged(nameof(AdvancedOptimusBlockedReason));
+            OnPropertyChanged(nameof(CanUseAdvancedOptimus));
+            OnPropertyChanged(nameof(IgpuOnlyBlockedReason));
+            OnPropertyChanged(nameof(CanUseIgpuOnly));
+            OnPropertyChanged(nameof(DgpuOnlyBlockedReason));
+            OnPropertyChanged(nameof(IsDgpuOnlySupported));
+        }
+
         partial void OnIsBiosDiscreteGpuActiveChanged(bool value)
         {
+            NotifyGpuAvailabilityChanged();
             if (value)
                 GpuMuxModeName = "dGPU Only";
         }
@@ -243,7 +318,10 @@ namespace NitroController.Frontend.ViewModels
                     // Do not clear a confirmed state when WMI is temporarily
                     // unavailable during a device restart.
                     if (state.nvidiaDisabled.HasValue)
+                    {
                         IsGpuIgpuOnlyActive = state.nvidiaDisabled.Value && !state.biosDiscrete;
+                        MarkNvidiaGpuFound();
+                    }
                     if (IsBiosDiscreteGpuActive)
                         GpuMuxModeName = "dGPU Only";
                     else if (IsGpuIgpuOnlyActive)
@@ -263,12 +341,7 @@ namespace NitroController.Frontend.ViewModels
 
         private void NotifyGpuSelectionsChanged()
         {
-            OnPropertyChanged(nameof(ShowDdsGpuTiles));
-            OnPropertyChanged(nameof(ShowIgpuOnlyTile));
-            OnPropertyChanged(nameof(ShowAdvancedOptimusTile));
-            OnPropertyChanged(nameof(IsDgpuOnlySupported));
-            OnPropertyChanged(nameof(ShowDgpuOnlyTile));
-            OnPropertyChanged(nameof(GpuModeTileColumns));
+            NotifyGpuAvailabilityChanged();
             OnPropertyChanged(nameof(IsGpuEnduranceActive));
             OnPropertyChanged(nameof(IsGpuStandardActive));
             OnPropertyChanged(nameof(IsGpuUltimateActive));
@@ -284,8 +357,11 @@ namespace NitroController.Frontend.ViewModels
 
         internal void RetryGpuDiscoveryIfUnknown()
         {
+            // A "no" that is only remembered is still checked once, or a wrong one would dim the modes for good.
+            bool onlyRemembered = _lastDdsStatus is null && _rememberedDdsSupport == false
+                && !HybridGpuMode.IsKnownModelWithoutDds(CurrentSystemModel);
             if (_disposed || ActiveGpuMuxMode >= 0 ||
-                IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive || IsHybridWithoutDdsActive ||
+                IsBiosDiscreteGpuActive || IsGpuIgpuOnlyActive || (IsHybridWithoutDdsActive && !onlyRemembered) ||
                 IsDdsUnsupported(_lastDdsStatus) ||
                 System.Threading.Volatile.Read(ref _gpuSwitchInProgress) != 0)
                 return;
@@ -308,7 +384,7 @@ namespace NitroController.Frontend.ViewModels
                 await timer.WaitForNextTickAsync().ConfigureAwait(false);
 
                 bool switching = System.Threading.Volatile.Read(ref _gpuSwitchInProgress) != 0;
-                bool onlyFirmwareMux = _isDdsConfirmedUnsupported && IsFirmwareGpuMuxSupported;
+                bool onlyFirmwareMux = _isDdsConfirmedUnsupported && IsFirmwareGpuMuxSupported && !_isNvidiaGpuMissing;
                 if (_disposed || switching || onlyFirmwareMux || !IsGpuModeUnknown)
                     break;
 
@@ -330,6 +406,10 @@ namespace NitroController.Frontend.ViewModels
             {
                 _lastDdsStatus = status;
                 _isDdsConfirmedUnsupported = !status.IsSupported;
+                // With the BIOS MUX on the NVIDIA GPU there is no second GPU to switch to, and a failed request says
+                // nothing either. Neither "no" holds for the next start.
+                if (status.IsSupported || (!IsBiosDiscreteGpuActive && status.KmdResponse == 0))
+                    RememberDdsSupport(status.IsSupported);
             }
             if (!IsBiosDiscreteGpuActive && !IsGpuIgpuOnlyActive && status is { IsSupported: true, KmdResponse: 0 })
             {
@@ -443,7 +523,8 @@ namespace NitroController.Frontend.ViewModels
                 {
                     if (leavingIgpuOnly)
                     {
-                        SetDdsConfirmedUnsupported(true);
+                        // Only a real answer counts: a driver that is still starting gives none.
+                        if (current is not null) ApplyDdsStatus(current);
                         DiagnosticMessage = "GPU mode set to Auto (Hybrid).";
                         return;
                     }

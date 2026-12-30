@@ -28,6 +28,7 @@ public class GameTuningTests
         Set("_hw", hardware);
         Set("_modeSwitchGate", new SemaphoreSlim(1, 1));
         Set("_modeSwitchLock", new object());
+        Set("_cpuFrequencyGate", new object());
         Set("_gameModeSession", new GameModeSession());
         Set("_isHardwareTuningEnabled", true);
         Set("_pendingHardwareMode", (byte)0xFF);
@@ -287,6 +288,31 @@ public class GameTuningTests
         Assert.AreEqual(1, writes);
         Assert.IsTrue(await vm.RestoreModeAfterGameAsync(), vm.GameModeStatus);
         Assert.AreEqual(1, restores);
+    }
+
+    [TestMethod]
+    public async Task ModeChange_ThatSelectsAnotherPowerPlan_TakesTheCpuSpeedLimitAlong()
+    {
+        var folder = Directory.CreateTempSubdirectory("nitro-plan");
+        try
+        {
+            var (vm, config, _) = Create();
+            config.Tuning.CpuMaxFrequencyMhz = 3000;
+            vm.CpuBoostWriter = _ => true;
+            var windows = new CpuFrequencyCapTests.FakePolicy();
+            vm.CpuFrequency = new CpuFrequencyCap(windows, Path.Combine(folder.FullName, "backup.json"));
+            Guid first = windows.Active, second = Guid.NewGuid();
+            await vm.ApplyCpuFrequencyCapAsync();
+            Assert.AreEqual(3000u, windows.Values[first][0]);
+
+            windows.Values[second] = new uint[4];
+            windows.Active = second;
+            await vm.ApplyCpuBoostForModeAsync(5);
+
+            Assert.AreEqual(3000u, windows.Values[second][0], "The limit must hold in the new plan.");
+            CollectionAssert.AreEqual(new uint[4], windows.Values[first], "The earlier plan gets its own values back.");
+        }
+        finally { folder.Delete(recursive: true); }
     }
 
     [TestMethod]

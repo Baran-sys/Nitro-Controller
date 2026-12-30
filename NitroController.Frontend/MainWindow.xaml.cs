@@ -45,6 +45,7 @@ namespace NitroController.Frontend
                     viewModel.SetMainWindowTelemetryVisible(IsVisible && WindowState != WindowState.Minimized);
             }
             StateChanged += (_, _) => SyncMainWindowTelemetry();
+            _trayAnchor = new TrayAnchor(this);
             WindowPlacement.KeepGrowthOnScreen(this);
             IsVisibleChanged += (_, _) =>
             {
@@ -100,6 +101,7 @@ namespace NitroController.Frontend
                 }
             }
 
+            NitroController.Core.Diagnostics.ExternalTuningLock.Enabled = hw is not MockHardwareService;
             var vm = new MainViewModel(hw);
             if (hardwareFallbackWarning is not null)
             {
@@ -111,6 +113,7 @@ namespace NitroController.Frontend
             }
             if (!isTestHost)
             {
+                vm.WelcomeHandler = ShowWelcome;
                 vm.TrayIconVisibilityHandler = visible => _trayIconManager?.SetVisible(visible);
                 vm.TrayCpuTempDisplayHandler = show =>
                 {
@@ -122,14 +125,11 @@ namespace NitroController.Frontend
                 {
                     GetState = () =>
                     {
-                        var modes = new List<(byte, string)>();
+                        var modes = new List<(byte, string, bool)>();
                         foreach (byte m in NitroController.Mode.ProfileManager.AllModes)
-                        {
-                            if (vm.IsPowerModeSupported(m))
-                                modes.Add((m, LocalizationService.Translate(NitroController.Mode.ProfileManager.ModeToProfileName(m))));
-                        }
+                            modes.Add((m, LocalizationService.Translate(NitroController.Mode.ProfileManager.ModeToProfileName(m)), vm.IsPowerModeSupported(m)));
                         return new Services.TrayIconManager.TrayMenuSnapshot(
-                            SupportedModes: modes,
+                            Modes: modes,
                             ActiveMode: (byte)vm.ActivePowerMode,
                             ActiveFanMode: vm.GetActiveFanControlModeLabel(),
                             IsBatteryLimitEnabled: vm.IsBatteryLimitEnabled,

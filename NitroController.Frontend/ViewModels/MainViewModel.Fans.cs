@@ -398,6 +398,7 @@ public partial class MainViewModel
             }
         }
         UpdateFanDemand();
+        SyncCoolBoost();
         DiagnosticMessage = saved
             ? $"{ProfileManager.ModeToProfileName(mode)} fan settings saved."
             : $"{ProfileManager.ModeToProfileName(mode)} fan settings could not be saved. The settings file cannot be written.";
@@ -2456,6 +2457,13 @@ public partial class MainViewModel
 
     private void RestoreFanMode()
     {
+        RestoreFanModeCore();
+        // The mode may use other fans now, and a mode change or sleep may have reset the firmware's setting.
+        SyncCoolBoost();
+    }
+
+    private void RestoreFanModeCore()
+    {
         if (_fanControlGate == null || _fanFollower == null)
             return;
 
@@ -2572,7 +2580,8 @@ public partial class MainViewModel
             try { _fanCalibrationCts?.Cancel(); } catch (Exception ignored) { AppLogger.Ignored(ignored); }
 
             bool released = false;
-            for (int attempt = 0; attempt < 3 && !released; attempt++)
+            int attempt = 0;
+            for (; attempt < 3 && !released; attempt++)
             {
                 if (attempt > 0)
                     (FanRetryWait ?? Thread.Sleep)(200);
@@ -2593,7 +2602,10 @@ public partial class MainViewModel
             released &= !_calibratingFans;
             if (!released)
                 AppLogger.Error("[FanControl] The fans could not be verified back in Auto at exit; leaving the recovery to FanGuard.");
+            else if (attempt > 1)
+                AppLogger.Log($"[FanControl] The fans are verified back in Auto at exit after {attempt} tries.");
             _fansReleasedForExit = released;
+            RestoreCoolBoostForExitLocked();
             return released;
         }
     }
@@ -2859,6 +2871,9 @@ public partial class MainViewModel
             UpdateFanDemand();
         }
 
+        // It would raise the Auto speeds that the calibration measures.
+        await Task.Run(SyncCoolBoost);
+
         if (restoredDirectEc)
         {
             // Give EC fans a brief window to settle after leaving Direct-EC (e.g. 0 RPM -> Auto)
@@ -2868,6 +2883,7 @@ public partial class MainViewModel
             {
                 lock (_fanControlGate) { _calibratingFans = false; _fanCalibrationCts = null; }
                 UpdateFanDemand();
+                await Task.Run(RestoreFanMode);
                 return new FanCalibrationResult(false, FanCalibrationStatus.Cancelled, null, "Fan calibration cancelled.");
             }
         }

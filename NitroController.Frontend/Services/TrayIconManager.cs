@@ -29,6 +29,7 @@ namespace NitroController.Frontend.Services
         private const uint TPM_RETURNCMD = 0x0100;
         private const uint TPM_RIGHTBUTTON = 0x0002;
         private const uint MF_STRING = 0x00000000;
+        private const uint MF_GRAYED = 0x00000001; // dimmed and not clickable
         private const uint MF_CHECKED = 0x00000008;
         private const uint MF_POPUP = 0x00000010;
         private const uint MF_SEPARATOR = 0x00000800;
@@ -50,7 +51,7 @@ namespace NitroController.Frontend.Services
         private const uint CMD_WIN_LOCK = 2305;
 
         public sealed record TrayMenuSnapshot(
-            IReadOnlyList<(byte Mode, string Label)> SupportedModes,
+            IReadOnlyList<(byte Mode, string Label, bool IsSupported)> Modes,
             byte ActiveMode,
             string ActiveFanMode,
             bool IsBatteryLimitEnabled,
@@ -635,9 +636,9 @@ namespace NitroController.Frontend.Services
             IntPtr hFanSubMenu = IntPtr.Zero;
             if (state is not null)
             {
-                foreach (var (mode, label) in state.SupportedModes)
+                foreach (var (mode, label, supported) in state.Modes)
                 {
-                    uint flags = MF_STRING | (state.ActiveMode == mode ? MF_CHECKED : 0);
+                    uint flags = MF_STRING | (state.ActiveMode == mode ? MF_CHECKED : 0) | (supported ? 0 : MF_GRAYED);
                     AppendMenu(hMenu, flags, (UIntPtr)(CMD_MODE_BASE + mode), label);
                 }
                 AppendMenu(hMenu, MF_SEPARATOR, UIntPtr.Zero, string.Empty);
@@ -665,11 +666,8 @@ namespace NitroController.Frontend.Services
                     (UIntPtr)CMD_OVERLAY, LocalizationService.Translate("Overlay"));
                 AppendMenu(hMenu, MF_STRING | (state.IsKeepAwakeEnabled ? MF_CHECKED : 0),
                     (UIntPtr)CMD_KEEP_AWAKE, LocalizationService.Translate("Keep Awake"));
-                if (state.IsRgbAvailable)
-                {
-                    AppendMenu(hMenu, MF_STRING | (state.IsKeyboardOff ? MF_CHECKED : 0),
-                        (UIntPtr)CMD_KBD_OFF, LocalizationService.Translate("Keyboard Backlight Off"));
-                }
+                AppendMenu(hMenu, MF_STRING | (state.IsKeyboardOff ? MF_CHECKED : 0) | (state.IsRgbAvailable ? 0 : MF_GRAYED),
+                    (UIntPtr)CMD_KBD_OFF, LocalizationService.Translate("Keyboard Backlight Off"));
                 AppendMenu(hMenu, MF_STRING | (state.IsWinKeyLocked ? MF_CHECKED : 0),
                     (UIntPtr)CMD_WIN_LOCK, LocalizationService.Translate("Win Key Lock"));
                 AppendMenu(hMenu, MF_SEPARATOR, UIntPtr.Zero, string.Empty);

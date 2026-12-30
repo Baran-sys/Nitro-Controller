@@ -954,7 +954,8 @@ public sealed class FanCurveFollower
             ? Math.Min(maxUpRatePerSec, 1200.0 / rampSec)
             : rampSec <= 4
                 ? Math.Min(maxDownRatePerSec, 1800.0 / rampSec)
-                : Math.Min(maxDownRatePerSec, 1400.0 / rampSec);
+                // From a high speed the fixed rate took several times the chosen seconds, long after the heat was gone.
+                : Math.Min(maxDownRatePerSec, Math.Max(1400.0, currentRpm) / rampSec);
         double maxStep = maxRatePerSec * dtSec;
         if (Math.Abs(step) > maxStep)
             step = Math.Sign(step) * maxStep;

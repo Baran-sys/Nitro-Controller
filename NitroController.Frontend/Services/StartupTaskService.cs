@@ -59,8 +59,16 @@ namespace NitroController.Frontend.Services
             return ok;
         }
 
+        // With Fast Startup, turning the laptop on is a resume to Windows, so the boot trigger stays silent.
+        // Only that boot type is matched: after sleep and hibernation the app is still running and restores
+        // the lighting itself, and a second writer would fight with it.
+        internal const string FastStartupEventFilter =
+            "*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and EventID=27] and EventData[Data[@Name='BootType']=1]]";
+
         public static string BuildBootLightingTaskXml(string exePath)
         {
+            string fastStartup = SecurityElement.Escape(
+                $"<QueryList><Query Id=\"0\" Path=\"System\"><Select Path=\"System\">{FastStartupEventFilter}</Select></Query></QueryList>");
             string command = SecurityElement.Escape(AdminOnlyPath.SystemTool("cmd.exe"));
             string arguments = SecurityElement.Escape(BootRuntimeCache.BuildCommandLine(exePath, "--apply-lighting"));
             string workingDirectory = SecurityElement.Escape(Path.GetDirectoryName(exePath)) ?? "";
@@ -87,13 +95,17 @@ namespace NitroController.Frontend.Services
                     <AllowStartOnDemand>true</AllowStartOnDemand>
                     <Enabled>true</Enabled>
                     <Hidden>true</Hidden>
-                    <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
-                    <Priority>6</Priority>
+                    <ExecutionTimeLimit>PT3M</ExecutionTimeLimit>
+                    <Priority>2</Priority>
                   </Settings>
                   <Triggers>
                     <BootTrigger>
                       <Enabled>true</Enabled>
                     </BootTrigger>
+                    <EventTrigger>
+                      <Enabled>true</Enabled>
+                      <Subscription>{fastStartup}</Subscription>
+                    </EventTrigger>
                   </Triggers>
                   <Actions Context="Author">
                     <Exec>
@@ -140,8 +152,15 @@ namespace NitroController.Frontend.Services
             return exe is not null && !IsPathTrustedForSystemTask(exe);
         }
 
+        /// <summary>Whether the keyboard gets its color before sign-in, as of the last registration.</summary>
+        internal enum BootLighting { Unknown, Registered, FolderNotProtected, Failed }
+
+        private static volatile BootLighting _bootLightingState;
+        internal static BootLighting BootLightingState => _bootLightingState;
+
         public static bool SetBootLightingEnabled(bool enable)
         {
+            _bootLightingState = enable ? BootLighting.Failed : BootLighting.Unknown;
             try
             {
                 if (!enable)
@@ -163,6 +182,7 @@ namespace NitroController.Frontend.Services
                     // Remove any previously registered unsafe SYSTEM task if one existed.
                     _ = RunSchtasks($"/Delete /F /TN \"{BootLightingTaskName}\"");
                     _ = RunSchtasks($"/Delete /F /TN \"{LegacyBootLightingTaskName}\"");
+                    _bootLightingState = BootLighting.FolderNotProtected;
                     return false;
                 }
 
@@ -173,6 +193,7 @@ namespace NitroController.Frontend.Services
                     return false;
                 }
                 _ = RunSchtasks($"/Delete /F /TN \"{LegacyBootLightingTaskName}\"");
+                _bootLightingState = BootLighting.Registered;
                 return true;
             }
             catch (Exception ex)
@@ -216,7 +237,7 @@ namespace NitroController.Frontend.Services
                     <Enabled>true</Enabled>
                     <Hidden>false</Hidden>
                     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-                    <Priority>7</Priority>
+                    <Priority>4</Priority>
                   </Settings>
                   <Triggers>
                     <LogonTrigger>
@@ -406,6 +427,8 @@ namespace NitroController.Frontend.Services
                     ValueOrDefault(settings, ns + "StopIfGoingOnBatteries") == "false" &&
                     ValueOrDefault(settings, ns + "StartWhenAvailable", "true") == "true" &&
                     ValueOrDefault(settings, ns + "ExecutionTimeLimit", "PT0S") == "PT0S" &&
+                    // 7, also the default, runs the app below normal priority: a busy CPU then stalls the fan loop for seconds.
+                    int.TryParse(ValueOrDefault(settings, ns + "Priority", "7"), out int priority) && priority < 7 &&
                     ValueOrDefault(settings, ns + "MultipleInstancesPolicy", "IgnoreNew") == "IgnoreNew" &&
                     ValueOrDefault(settings, ns + "RunOnlyIfIdle", "false") == "false" &&
                     ValueOrDefault(settings, ns + "RunOnlyIfNetworkAvailable", "false") == "false" &&

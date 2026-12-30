@@ -72,8 +72,12 @@ public static class GpuThermalTargetController
         return result;
     }
 
+    /// <summary>Test hook: the real driver answers only while the GPU is awake.</summary>
+    internal static Func<GpuThermalTargetLimits?>? LimitsReader { get; set; }
+
     public static GpuThermalTargetLimits? TryReadLimits()
     {
+        if (LimitsReader is not null) return LimitsReader();
         if (!IsGpuAwake()) return null;
         try
         {

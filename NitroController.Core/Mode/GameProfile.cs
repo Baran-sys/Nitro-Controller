@@ -21,6 +21,8 @@ public sealed class GameProfile
     [JsonIgnore] public bool HasGpuOffsets => GpuDeltaWatts.HasValue && GpuDynamicBoostWatts.HasValue && PlatformPowerOffsetWatts.HasValue;
     public bool ApplyCpuBoost { get; set; }
     public int? CpuBoostMode { get; set; }
+    /// <summary>null = the limit from the tuning window, 0 = no limit, otherwise MHz.</summary>
+    public int? CpuMaxFrequencyMhz { get; set; }
     public string? FanControlModeOverride { get; set; } // null = Default, or "Auto" / "Max" / "Custom"
     public int? GpuThermalTargetCelsius { get; set; }
     public int? RefreshRateHz { get; set; }
