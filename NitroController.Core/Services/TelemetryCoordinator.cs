@@ -628,7 +628,8 @@ public static class TelemetryCoordinator
             metrics = RequestedMetrics;
             wantsFrames = (metrics & TelemetryMetrics.FrameRate) != 0;
             metrics &= TelemetryMetrics.Hardware;
-            uiDemand = HasUiDemand;
+            // The game summary needs the power readings too, and it runs while the window is closed.
+            uiDemand = HasUiDemand || ActiveDemand.HasFlag(TelemetryDemand.GameSummary);
             fullSampler = _customFullSampler;
             fanOnlySampler = _customFanOnlySampler;
             metricSampler = _metricSampler;

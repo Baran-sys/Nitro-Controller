@@ -10,6 +10,35 @@ namespace NitroController.Tests;
 public class SharedTelemetryDemandTests
 {
     [TestMethod]
+    public void GameSummaryCountsReadingsWhileTheWindowIsClosed()
+    {
+        TelemetryCoordinator.Reset();
+        try
+        {
+            long ticks = 1;
+            var samples = new List<TelemetrySnapshot>();
+            TelemetryCoordinator.ConfigureMetricSampler((metrics, fanOnly) => TelemetrySnapshot.Empty with
+            {
+                TimestampTicks = fanOnly ? 0 : ticks, ThermalTimestampTicks = ticks, IsValid = true, IsFanOnly = fanOnly,
+                CpuTemp = 80, GpuTemp = 70, CpuPkgPowerWatts = (metrics & TelemetryMetrics.CpuPower) != 0 ? 45 : null
+            }, () => ticks);
+            TelemetryCoordinator.SnapshotAvailable += samples.Add;
+            TelemetryCoordinator.SetDemand(TelemetryDemand.FanController, true);
+            TelemetryCoordinator.Poll();
+            Assert.IsTrue(samples[^1].IsFanOnly, "Fan control alone keeps the light readings.");
+
+            TelemetryCoordinator.SetDemand(TelemetryDemand.GameSummary, true);
+            ticks += Stopwatch.Frequency * 3;
+            TelemetryCoordinator.Poll();
+            Assert.IsFalse(TelemetryCoordinator.HasUiDemand, "A running game must not raise the polling rate.");
+            Assert.IsTrue(samples[^1].IsValid);
+            Assert.IsFalse(samples[^1].IsFanOnly, "The summary leaves fan-only readings out.");
+            Assert.AreEqual(45d, (double)samples[^1].CpuPkgPowerWatts!.Value, 0.01);
+        }
+        finally { TelemetryCoordinator.Reset(); }
+    }
+
+    [TestMethod]
     public void VisibleMainOverlayAndCustomFansShareOnePhysicalPassAndFrameSnapshotPerSecond()
     {
         TelemetryCoordinator.Reset();
