@@ -246,6 +246,7 @@ public sealed class SimpleSettingsTests
         string snapshot, Func<Window, FrameworkElement> find)
     {
         AdvancedSettings.Current.Show = true;
+        NitroController.Gpu.GpuThermalTargetController.LimitsReader = () => null;
         Window window = create(new NitroController.Frontend.ViewModels.MainViewModel(new NoDdsLaptop()));
         window.Left = window.Top = -3000;
         window.ShowInTaskbar = false;
@@ -551,7 +552,8 @@ public sealed class SimpleSettingsTests
             PumpUntil(() => ((ScrollViewer)window.FindName("TuningScroll")).VerticalOffset > 0);
             Snapshot(window, "tuning-managed-end");
 
-            vm.CpuLimitsNote.ChoiceCommand!.Execute(null);
+            // Like a real click: outside the dispatcher the command would finish on another thread and end the process.
+            window.Dispatcher.Invoke(() => vm.CpuLimitsNote.ChoiceCommand!.Execute(null));
             Assert.IsTrue(PumpUntil(() => vm.CpuLimitsNote.State == ExternalToolNoteState.ManagedHere));
             Refresh();
             Assert.IsTrue(Enabled("SwitchApplyCpuLimits") && Enabled("DropdownCpuBoost"));
