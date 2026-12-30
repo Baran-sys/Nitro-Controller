@@ -235,4 +235,18 @@ public class FanGuardWatchdogTests
         Assert.IsTrue(restored);
         Assert.IsFalse(children[0].Killed);
     }
+
+    [TestMethod]
+    [DataRow(1, true, 1)]
+    [DataRow(3, true, 3)]
+    [DataRow(99, false, 5)]
+    public void FailedFanRelease_IsRepeated(int succeedsAt, bool expected, int tries)
+    {
+        int releases = 0, resets = 0, waited = 0;
+        Assert.AreEqual(expected, FanGuardClient.ReleaseWithRetries(
+            () => ++releases >= succeedsAt, () => resets++, ms => waited += ms));
+        Assert.AreEqual(tries, releases);
+        Assert.AreEqual(tries, resets, "The WMI reset must follow every try.");
+        Assert.IsLessThanOrEqualTo(2000, waited, "A restarted app must not lose its fans to a late retry.");
+    }
 }
