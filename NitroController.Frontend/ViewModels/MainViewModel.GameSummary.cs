@@ -17,6 +17,11 @@ public partial class MainViewModel
     {
         IsGameSummaryEnabled = saved.SummaryEnabled;
         LastGameSummaryText = saved.LastSummary is { } last ? FormatGameSummary(last) : "";
+        if (saved.LastSummary is { } seed && GameSessionHistoryStore.Instance.GetAll().Count == 0)
+        {
+            try { GameSessionHistoryStore.Instance.Add(seed); }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
+        }
     }
 
     partial void OnIsGameSummaryEnabledChanged(bool value)
@@ -56,6 +61,8 @@ public partial class MainViewModel
             LastGameSummaryText = FormatGameSummary(result);
             AppLogger.Log($"[GameSummary] {result}");
             ConfigurationService.Instance.Update(cfg => (cfg.Games ??= new()).LastSummary = result);
+            try { GameSessionHistoryStore.Instance.Add(result); }
+            catch (Exception ignored) { AppLogger.Ignored(ignored); }
             if (show) Views.ModeToastWindow.ShowNotice(LastGameSummaryText, "IconForegroundBrush");
         }
         catch (Exception ex) { AppLogger.Error($"[GameSummary] {ex.Message}"); }

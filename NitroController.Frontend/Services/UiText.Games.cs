@@ -13,6 +13,7 @@ internal static partial class UiText
         AddPowerPlans();
         AddCpuSpeedAndHeat();
         AddSummaryCoresWelcome();
+        AddHistoryAndCharts();
         AddPhase2Localization();
         AddV360Localization();
         AddCompetitiveFeaturesLocalization();

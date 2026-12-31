@@ -112,6 +112,12 @@ public partial class GamesWindow : Window, Services.ILocalizedLabels
         _viewModel?.SaveSelectedGameProfile();
     }
 
+    private void OpenGameHistory_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new GameHistoryWindow { Owner = this };
+        dialog.ShowDialog();
+    }
+
     private void CommitPowerLimits()
     {
         GamePl1.CommitText(); GamePl2.CommitText();

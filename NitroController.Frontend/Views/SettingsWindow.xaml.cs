@@ -100,6 +100,12 @@ namespace NitroController.Frontend.Views
                 await vm.SetUsbChargingAsync((int)UsbChargingSlider.Value);
         }
 
+        private void OpenBatteryHistory_Click(object sender, RoutedEventArgs e)
+        {
+            var dialog = new BatteryHealthHistoryWindow { Owner = this };
+            dialog.ShowDialog();
+        }
+
         private void LanguageSelector_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (LanguageSelector.SelectedItem is ComboBoxItem item && item.Tag is string language)

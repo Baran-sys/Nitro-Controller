@@ -211,7 +211,13 @@ namespace NitroController.Frontend.ViewModels
             if (_disposed) return;
             try
             {
-                var health = await Task.Run(NitroController.Battery.BatteryHealthReader.Read);
+                var health = await Task.Run(() =>
+                {
+                    var snapshot = NitroController.Battery.BatteryHealthReader.Read();
+                    try { NitroController.Battery.BatteryHealthHistoryStore.Instance.Record(snapshot); }
+                    catch (Exception ignored) { AppLogger.Ignored(ignored); }
+                    return snapshot;
+                });
                 if (_disposed) return;
                 BatteryHealthSummary = health.FormatSummary();
             }
