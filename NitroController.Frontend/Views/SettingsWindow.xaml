@@ -175,15 +175,21 @@
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" Text="{Binding BatteryHealthSummary, Converter={StaticResource TranslateConverter}}"
                                            VerticalAlignment="Center" FontSize="11.5"
                                            Foreground="{DynamicResource TextSecondaryBrush}"
                                            TextWrapping="Wrap"/>
-                                <Button Grid.Column="1" Content="Refresh"
-                                        Command="{Binding RefreshBatteryHealthCommand}"
+                                <Button Grid.Column="1" Content="History"
+                                        Click="OpenBatteryHistory_Click"
+                                        ToolTip="View battery health and wear level chart over time and export CSV."
                                         Style="{StaticResource WindowFooterButtonStyle}"
                                         Height="22" Padding="8,0" Margin="8,0,0,0" FontSize="11"/>
+                                <Button Grid.Column="2" Content="Refresh"
+                                        Command="{Binding RefreshBatteryHealthCommand}"
+                                        Style="{StaticResource WindowFooterButtonStyle}"
+                                        Height="22" Padding="8,0" Margin="6,0,0,0" FontSize="11"/>
                             </Grid>
 
                             <controls:SettingActionRow Title="Battery Calibration" services:SettingsFilter.IsAdvanced="True"

@@ -1,0 +1,120 @@
+<Window Style="{DynamicResource AppWindowRenderingStyle}" x:Class="NitroController.Frontend.Views.BatteryHealthHistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:NitroController.Frontend.Controls"
+        Title="Nitro-Controller • Battery Health History" Width="620" Height="590"
+        WindowStartupLocation="CenterOwner" Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="{StaticResource AppFontFamily}" ResizeMode="NoResize">
+    <Border Style="{DynamicResource AppWindowShellStyle}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <controls:WindowTitleBar Grid.Row="0" Title="Battery Health History"/>
+
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Margin="{StaticResource WindowContentMargin}">
+                    <!-- Trend Summary Cards -->
+                    <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}">
+                        <UniformGrid Columns="4">
+                            <StackPanel Margin="4,2">
+                                <TextBlock Text="Current Health" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock x:Name="CurrentHealthText" Text="-" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Margin="4,2">
+                                <TextBlock Text="Current Wear" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock x:Name="CurrentWearText" Text="-" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Margin="4,2">
+                                <TextBlock Text="Total Change" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock x:Name="ChangeText" Text="-" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                            </StackPanel>
+                            <StackPanel Margin="4,2">
+                                <TextBlock Text="Cycles" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock x:Name="CyclesText" Text="-" FontSize="15" FontWeight="SemiBold" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </UniformGrid>
+                    </Border>
+
+                    <!-- Chart Card -->
+                    <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}">
+                        <StackPanel>
+                            <DockPanel Margin="2,0,2,8">
+                                <TextBlock DockPanel.Dock="Left" Text="Battery Trend" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button x:Name="BtnShowHealth" Content="Health %" Height="24" Padding="10,0" FontSize="11"
+                                            Style="{StaticResource WindowFooterButtonStyle}" Click="BtnShowHealth_Click"/>
+                                    <Button x:Name="BtnShowWear" Content="Wear %" Height="24" Padding="10,0" FontSize="11" Margin="6,0,0,0"
+                                            Style="{StaticResource WindowFooterButtonStyle}" Click="BtnShowWear_Click"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <controls:BatteryHealthChartControl x:Name="HealthChart" Height="190"/>
+
+                            <TextBlock x:Name="HoverDetailText" FontSize="11.5" Margin="2,6,2,0"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Measurements List -->
+                    <Border Style="{StaticResource OriginalSectionPanelStyle}" Margin="{StaticResource StandardSectionMargin}">
+                        <StackPanel>
+                            <TextBlock Text="Recorded Readings" FontSize="12.5" FontWeight="SemiBold" Margin="2,0,0,6"/>
+                            <ListBox x:Name="ReadingsList" AutomationProperties.Name="Recorded Readings"
+                                     Height="132" Background="{DynamicResource ControlTrackBrush}" BorderThickness="1" Padding="2"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                        <Setter Property="Padding" Value="8,4"/>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120"/>
+                                                <ColumnDefinition Width="90"/>
+                                                <ColumnDefinition Width="85"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding DateText}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding HealthText}" FontSize="11.5" FontWeight="SemiBold"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding WearText}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding CapacityText}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding CycleText}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Footer -->
+            <StackPanel Grid.Row="2" Margin="14,0,14,14">
+                <TextBlock x:Name="StatusText" FontSize="11.5" Margin="2,0,2,6" Foreground="{DynamicResource TextSecondaryBrush}"
+                           TextTrimming="CharacterEllipsis"/>
+                <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <Button x:Name="BtnRecordNow" Content="Record Now" Height="30" Padding="12,0"
+                                Style="{StaticResource WindowFooterButtonStyle}" Click="BtnRecordNow_Click"/>
+                        <Button x:Name="BtnExportCsv" Content="Export CSV" Height="30" Padding="12,0" Margin="6,0,0,0"
+                                Style="{StaticResource WindowFooterButtonStyle}" Click="BtnExportCsv_Click"/>
+                    </StackPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button x:Name="BtnClearHistory" Content="Clear All" Height="30" Padding="12,0" Margin="6,0,0,0"
+                                Style="{StaticResource WindowFooterButtonStyle}" Click="BtnClearHistory_Click"/>
+                        <Button Content="Close" Height="30" Padding="12,0" Margin="6,0,0,0"
+                                Style="{StaticResource WindowFooterButtonStyle}" Click="BtnClose_Click"/>
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>
